@@ -710,30 +710,23 @@ public struct HomeScreenView: View {
                 onNavigate(.supportHub)
             }
 
-            // Thẻ 3: Điểm danh GPS (Khóa với User thường trừ khi có quyền ACCESS_PERSONNEL)
+            // Thẻ 3: Điểm danh GPS (Luôn hiển thị Điểm danh, khóa với Nhân viên thường trừ khi có quyền ACCESS_PERSONNEL)
             let hasCustomPersonnelPerm = viewModel.user.hasPermission("ACCESS_PERSONNEL")
-            let hasCustomReportsPerm = viewModel.user.hasPermission("ACCESS_REPORTS")
-            if viewModel.enableAttendance && (!viewModel.user.isStaff || viewModel.user.isTechnician || viewModel.user.isSpecialist || hasCustomPersonnelPerm) {
-                statsCardItem(
-                    title: "Điểm danh",
-                    count: "GPS",
-                    subtitle: "Vào / Ra ca",
-                    icon: "clock.fill",
-                    accentColor: Color(hex: "#0D9488"),
-                    bgColor: Color(hex: "#F0FDFA")
-                ) {
+            let canUseAttendance = viewModel.enableAttendance && (!viewModel.user.isStaff || viewModel.user.isTechnician || viewModel.user.isSpecialist || hasCustomPersonnelPerm)
+            statsCardItem(
+                title: "Điểm danh",
+                count: "GPS",
+                subtitle: canUseAttendance ? "Vào / Ra ca" : "Đã khóa",
+                icon: canUseAttendance ? "clock.fill" : "lock.fill",
+                accentColor: canUseAttendance ? Color(hex: "#0D9488") : Color(hex: "#64748B"),
+                bgColor: canUseAttendance ? Color(hex: "#F0FDFA") : Color(hex: "#F1F5F9")
+            ) {
+                if canUseAttendance {
                     onNavigate(.attendance)
-                }
-            } else {
-                statsCardItem(
-                    title: "Tài khoản",
-                    count: "User",
-                    subtitle: "Hồ sơ cá nhân",
-                    icon: "person.fill",
-                    accentColor: Color(hex: "#0D9488"),
-                    bgColor: Color(hex: "#F0FDFA")
-                ) {
-                    onNavigate(.appInfo)
+                } else if !viewModel.enableAttendance {
+                    accessRestrictedMessage = "Phân hệ Chấm công & Nhân sự đang tạm khóa cho toàn bộ doanh nghiệp."
+                } else {
+                    accessRestrictedMessage = "Phân hệ Điểm danh GPS đã được quản trị viên khóa đối với tài khoản Nhân viên thường.\nBạn không có quyền truy cập chức năng này."
                 }
             }
         }
