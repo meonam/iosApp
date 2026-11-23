@@ -63,6 +63,8 @@ public class HomeViewModel: ObservableObject {
     @Published public var showOverflowMenu: Bool = false
 
     private var syncTimer: Timer? = nil
+    private var sseObserver: NSObjectProtocol? = nil
+    private var lastSseRefreshAt: Date = .distantPast
 
     public init(user: User, companyId: String, idToken: String) {
         self.user = user
@@ -72,11 +74,45 @@ public class HomeViewModel: ObservableObject {
 
     deinit {
         syncTimer?.invalidate()
+        if let obs = sseObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
 
     public func startRealtimeSync() {
         stopRealtimeSync()
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
+        SseRealtimeClient.shared.start(idToken: idToken)
+
+        sseObserver = NotificationCenter.default.addObserver(
+            forName: SseRealtimeClient.didReceiveChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let col = note.userInfo?["collectionPath"] as? String else { return }
+            let lower = col.lowercased()
+            let isRelevant = lower.contains("system_config") ||
+                lower.hasSuffix("/config") ||
+                lower == "config" ||
+                lower == "companies" ||
+                lower.contains("notifications")
+            guard isRelevant else { return }
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                let now = Date()
+                if now.timeIntervalSince(self.lastSseRefreshAt) < 0.4 { return }
+                self.lastSseRefreshAt = now
+                await self.fetchCompanyBanner()
+                await self.fetchGlobalControls()
+                await self.fetchSystemToggleConfig()
+                if lower.contains("notifications") {
+                    await self.fetchUnreadNotifications()
+                }
+            }
+        }
+
+        // Fallback định kỳ 60s (khi SSE ổn định) để bảo toàn đồng bộ tuyệt đối
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 await self.fetchUnreadNotifications()
@@ -90,6 +126,10 @@ public class HomeViewModel: ObservableObject {
     public func stopRealtimeSync() {
         syncTimer?.invalidate()
         syncTimer = nil
+        if let obs = sseObserver {
+            NotificationCenter.default.removeObserver(obs)
+            sseObserver = nil
+        }
     }
 
     // MARK: - TẢI TOÀN BỘ DỮ LIỆU DASHBOARD TRANG CHỦ

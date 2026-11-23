@@ -122,6 +122,24 @@ public class SupportViewModel: ObservableObject {
             self?.fetchTicketsSilent()
         }
 
+        // Lắng nghe sự kiện SSE Realtime từ Server → cập nhật cấu hình & phiếu hỗ trợ tức thì (< 0.5s)
+        NotificationCenter.default.addObserver(
+            forName: SseRealtimeClient.didReceiveChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let col = note.userInfo?["collectionPath"] as? String else { return }
+            let lower = col.lowercased()
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if lower.contains("system_config") || lower.hasSuffix("/config") || lower == "config" {
+                    self.refreshAllConfigs()
+                } else if lower.contains("support_tickets") {
+                    self.fetchTicketsSilent()
+                }
+            }
+        }
+
         fetchSystemToggleConfig()
         fetchTravelExpenseConfig()
         fetchSlaConfig()
@@ -577,7 +595,7 @@ public class SupportViewModel: ObservableObject {
     private var firestoreListenTask: Task<Void, Never>?
     private var isFetchingSilent: Bool = false
 
-    public func startAutoPolling(interval: TimeInterval = 45.0) {
+    public func startAutoPolling(interval: TimeInterval = 60.0) {
         stopAutoPolling()
 
         // Sử dụng DispatchSourceTimer trên background queue với tần suất vừa phải (45s) khi người dùng đang mở App

@@ -199,6 +199,7 @@ public struct MainContainerView: View {
                         CallView()
                     }
                     .onAppear {
+                        SseRealtimeClient.shared.start(idToken: token)
                         incomingCallManager.startListening(user: user, companyId: compId, idToken: token)
                         WebRtcCallManager.shared.companyId = compId
                         WebRtcCallManager.shared.idToken = token
@@ -231,6 +232,7 @@ public struct MainContainerView: View {
                             let cid = authViewModel.currentCompanyId
                             let tok = authViewModel.currentIdToken
 
+                            SseRealtimeClient.shared.start(idToken: tok)
                             incomingCallManager.startListening(user: u, companyId: cid, idToken: tok)
                             WebRtcCallManager.shared.companyId = cid
                             WebRtcCallManager.shared.idToken = tok
@@ -256,6 +258,7 @@ public struct MainContainerView: View {
                             deviceViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
                             deviceViewModel.idToken = tok
                         } else {
+                            SseRealtimeClient.shared.stop()
                             incomingCallManager.stopListening()
                             supportViewModel.stopAutoPolling()
                             BackgroundKeepAliveService.shared.stop()
@@ -265,7 +268,8 @@ public struct MainContainerView: View {
                         guard authViewModel.isAuthenticated, let user = authViewModel.currentUser else { return }
                         switch newPhase {
                         case .active:
-                            // Foreground: Cập nhật trạng thái online và nạp lại vé mới nhất một lần
+                            // Foreground: Nối lại SSE realtime, cập nhật trạng thái online và nạp lại vé mới nhất
+                            SseRealtimeClient.shared.start(idToken: authViewModel.currentIdToken)
                             PresenceHelper.shared.setPresence(
                                 companyId: authViewModel.currentCompanyId,
                                 email: user.email,
@@ -274,11 +278,11 @@ public struct MainContainerView: View {
                             )
                             supportViewModel.refreshAllConfigs()
                             supportViewModel.fetchTickets()
-                            supportViewModel.startAutoPolling(interval: 45.0)
+                            supportViewModel.startAutoPolling(interval: 60.0)
                         case .background:
-                            // Background: Dừng hoàn toàn polling và Keep-Alive âm thanh
-                            // Giúp máy ngủ sâu (Deep Sleep), không tiêu tốn pin và không đốt hạn mức đọc Firestore
+                            // Background: Dừng hoàn toàn SSE, polling và Keep-Alive âm thanh để tối ưu pin
                             // Việc nhận lệnh khi app đóng/nền được đảm nhiệm 100% bởi Apple Push Notification (APNs/FCM)
+                            SseRealtimeClient.shared.stop()
                             supportViewModel.keepPollingInBackground()
                         case .inactive:
                             break

@@ -250,3 +250,102 @@ public struct DatabaseHelper {
         return getFirstNonEmptyString(fields, keys: ["phone", "phoneNumber", "soDienThoai", "sdt", "soDT"])
     }
 }
+
+// MARK: - SHARED SSE REALTIME CLIENT (1 KẾT NỐI DUY NHẤT + FALLBACK 60s)
+public final class SseRealtimeClient {
+    public static let shared = SseRealtimeClient()
+    public static let didReceiveChangeNotification = Notification.Name("QLTB_SseRealtimeChange")
+
+    public private(set) var isConnected: Bool = false
+    private var streamTask: Task<Void, Never>? = nil
+    private var currentToken: String = ""
+
+    private lazy var sseSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 300
+        cfg.timeoutIntervalForResource = 0
+        cfg.waitsForConnectivity = true
+        return URLSession(configuration: cfg)
+    }()
+
+    private init() {}
+
+    public func start(idToken: String = "") {
+        if !idToken.isEmpty {
+            let changed = !currentToken.isEmpty && currentToken != idToken
+            currentToken = idToken
+            if changed {
+                stop()
+            }
+        }
+        guard streamTask == nil else { return }
+        streamTask = Task.detached(priority: .utility) { [weak self] in
+            var backoffSec: UInt64 = 2
+            while !Task.isCancelled {
+                guard let self = self else { break }
+                let saved = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
+                let tok = !self.currentToken.isEmpty ? self.currentToken : saved
+                if tok.isEmpty {
+                    self.isConnected = false
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    continue
+                }
+                let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                guard let url = URL(string: "\(base)/api/realtime/stream") else {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    continue
+                }
+                var req = URLRequest(url: url)
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+                req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                req.timeoutInterval = 300
+
+                do {
+                    let (bytes, response) = try await self.sseSession.bytes(for: req)
+                    if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                        self.isConnected = true
+                        backoffSec = 2
+                        for try await line in bytes.lines {
+                            if Task.isCancelled { break }
+                            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed.isEmpty || trimmed.hasPrefix(":") { continue }
+                            if trimmed.hasPrefix("data:") {
+                                let jsonStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+                                if let data = jsonStr.data(using: .utf8),
+                                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                                   let col = obj["collectionPath"] as? String, !col.isEmpty {
+                                    let docId = obj["docId"] as? String ?? ""
+                                    let cleanCol = col.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                                    DispatchQueue.main.async {
+                                        NotificationCenter.default.post(
+                                            name: SseRealtimeClient.didReceiveChangeNotification,
+                                            object: nil,
+                                            userInfo: [
+                                                "collectionPath": cleanCol,
+                                                "docId": docId
+                                            ]
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    // Tự động nối lại theo backoff; fallback timer vẫn giữ đồng bộ an toàn
+                }
+                self.isConnected = false
+                if Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds: backoffSec * 1_000_000_000)
+                backoffSec = min(backoffSec * 2, 15)
+            }
+            self?.isConnected = false
+        }
+    }
+
+    public func stop() {
+        streamTask?.cancel()
+        streamTask = nil
+        isConnected = false
+    }
+}
