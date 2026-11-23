@@ -573,7 +573,7 @@ public struct CreateTicketSheetView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(Color(hex: "#F1F5F9"))
+                .background(Color(.secondarySystemBackground))
 
                 if currentStep == 0 {
                     step0View
@@ -687,10 +687,10 @@ public struct CreateTicketSheetView: View {
         }) {
             Text(title)
                 .font(.system(size: 12, weight: isSel ? .bold : .medium))
-                .foregroundColor(isSel ? Color.white : Color.gray)
+                .foregroundColor(isSel ? Color.white : Color.secondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .background(isSel ? Color.appPrimaryPink : Color.white)
+                .background(isSel ? Color.appPrimaryPink : Color(.tertiarySystemBackground))
                 .cornerRadius(8)
         }
     }
@@ -737,10 +737,10 @@ public struct CreateTicketSheetView: View {
                     Text("Cố định tài khoản")
                         .font(.system(size: 9.5, weight: .semibold))
                 }
-                .foregroundColor(Color(hex: "#475569"))
+                .foregroundColor(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2.5)
-                .background(Color(hex: "#E2E8F0"))
+                .background(Color(.tertiarySystemFill))
                 .cornerRadius(5)
             }) {
                 // 1. Đơn vị / Vị trí yêu cầu (Cố định tài khoản)
@@ -757,14 +757,14 @@ public struct CreateTicketSheetView: View {
                                 .foregroundColor(.secondary)
                             Text(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có đơn vị được gán cho tài khoản" : donVi)
                                 .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundColor(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : Color(hex: "#0B2545"))
+                                .foregroundColor(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
                         }
 
                         Spacer()
 
                         Image(systemName: "lock.fill")
                             .font(.system(size: 12))
-                            .foregroundColor(Color(hex: "#94A3B8"))
+                            .foregroundColor(.secondary)
                     }
                     .padding(.vertical, 2)
 
@@ -772,15 +772,15 @@ public struct CreateTicketSheetView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "building.2.fill")
                                 .font(.system(size: 10))
-                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                .foregroundColor(.blue)
                             Text("🏢 Đơn vị: \(donVi)")
                                 .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                .foregroundColor(.blue)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(hex: "#EFF6FF"))
+                        .background(Color.blue.opacity(0.14))
                         .cornerRadius(6)
                     }
                 }
@@ -798,7 +798,7 @@ public struct CreateTicketSheetView: View {
                             .foregroundColor(.secondary)
                         Text(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có SĐT đăng ký trong hồ sơ" : phone)
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : Color(hex: "#0B2545"))
+                            .foregroundColor(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
                     }
 
                     Spacer()
