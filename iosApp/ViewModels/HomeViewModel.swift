@@ -25,17 +25,36 @@ public class HomeViewModel: ObservableObject {
     // Cấu hình tính năng phân quyền Helpdesk
     @Published public var allowHelpdeskUserManagement: Bool = false
 
-    // Cấu hình Bật/Tắt module Quản lý thiết bị & Chấm công (đồng bộ Web/Desktop/Android/iOS)
+    // Cấu hình Bật/Tắt module Quản lý thiết bị, Chấm công & Chế độ Bảo trì (đồng bộ Web/Desktop/Android/iOS)
     @Published public var enableDeviceManagement: Bool = UserDefaults.standard.object(forKey: "enableDeviceManagement") as? Bool ?? false
     @Published public var enableAttendance: Bool = true
+    @Published public var isMaintenanceMode: Bool = false
+    @Published public var maintenanceMessage: String = "Hệ thống đang bảo trì định kỳ. Vui lòng quay lại sau."
+    @Published public var lockUserRatingReport: Bool = true
+    @Published public var lockUserAttendance: Bool = true
     private var isCompanyDeviceEnabled: Bool = UserDefaults.standard.object(forKey: "enableDeviceManagement") as? Bool ?? false
     private var isGlobalDeviceEnabled: Bool = true
+    private var isCompanyMaint: Bool = false
+    private var isGlobalMaint: Bool = false
+    private var companyMaintMsg: String = ""
+    private var globalMaintMsg: String = ""
 
     private func updateDeviceManagementState() {
-        let newState = isCompanyDeviceEnabled
+        let newState = isCompanyDeviceEnabled && isGlobalDeviceEnabled
         if self.enableDeviceManagement != newState {
             self.enableDeviceManagement = newState
             UserDefaults.standard.set(newState, forKey: "enableDeviceManagement")
+        }
+    }
+
+    private func updateMaintenanceState() {
+        self.isMaintenanceMode = isCompanyMaint || isGlobalMaint
+        if isGlobalMaint && !globalMaintMsg.isEmpty {
+            self.maintenanceMessage = globalMaintMsg
+        } else if isCompanyMaint && !companyMaintMsg.isEmpty {
+            self.maintenanceMessage = companyMaintMsg
+        } else {
+            self.maintenanceMessage = "Hệ thống đang bảo trì định kỳ. Vui lòng quay lại sau."
         }
     }
 
@@ -114,13 +133,18 @@ public class HomeViewModel: ObservableObject {
         let type = DatabaseHelper.getString(fields["bannerType"] as? [String: Any])
         let devMgmt = DatabaseHelper.getBool(fields["enableDeviceManagement"] as? [String: Any], defaultValue: true)
         let attMgmt = DatabaseHelper.getBool(fields["enableAttendance"] as? [String: Any], defaultValue: true)
+        let compMaint = DatabaseHelper.getBool(fields["isMaintenance"] as? [String: Any], defaultValue: false)
+        let compMaintMsgStr = DatabaseHelper.getString(fields["maintenanceMsg"] as? [String: Any])
 
         self.isCompanyBannerActive = active
         self.companyBannerText = text
         self.companyBannerType = type.isEmpty ? "INFO" : type
         self.isCompanyDeviceEnabled = devMgmt
         self.enableAttendance = attMgmt
+        self.isCompanyMaint = compMaint
+        self.companyMaintMsg = compMaintMsgStr
         self.updateDeviceManagementState()
+        self.updateMaintenanceState()
     }
 
     // MARK: - TẢI CẤU HÌNH PHÂN QUYỀN HELPDESK (SYSTEM_TOGGLE_CONFIG)
@@ -168,7 +192,12 @@ public class HomeViewModel: ObservableObject {
         } else {
             self.isGlobalDeviceEnabled = true
         }
+        self.isGlobalMaint = DatabaseHelper.getBool(fields["masterMaintenance"] as? [String: Any], defaultValue: false)
+        self.globalMaintMsg = DatabaseHelper.getString(fields["masterMaintenanceMsg"] as? [String: Any])
+        self.lockUserRatingReport = DatabaseHelper.getBool(fields["lockUserRatingReport"] as? [String: Any], defaultValue: true)
+        self.lockUserAttendance = DatabaseHelper.getBool(fields["lockUserAttendance"] as? [String: Any], defaultValue: true)
         self.updateDeviceManagementState()
+        self.updateMaintenanceState()
     }
 
     // MARK: - CẬP NHẬT BANNER DOANH NGHIỆP

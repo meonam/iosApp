@@ -205,8 +205,12 @@ public class SupportViewModel: ObservableObject {
                 let hcOut = DatabaseHelper.getString(fields["standardCheckOutTime"] as? [String: Any]).isEmpty ? "17:00" : DatabaseHelper.getString(fields["standardCheckOutTime"] as? [String: Any])
                 let nightIn = DatabaseHelper.getString(fields["nightCheckInTime"] as? [String: Any]).isEmpty ? "22:00" : DatabaseHelper.getString(fields["nightCheckInTime"] as? [String: Any])
                 let nightOut = DatabaseHelper.getString(fields["nightCheckOutTime"] as? [String: Any]).isEmpty ? "06:00" : DatabaseHelper.getString(fields["nightCheckOutTime"] as? [String: Any])
+                let arrRad = DatabaseHelper.getDouble(fields["arrivalRadiusMeters"] as? [String: Any])
 
                 await MainActor.run {
+                    if arrRad > 0 {
+                        LiveSlaConfigHolder.arrivalRadiusMeters = arrRad
+                    }
                     self.shiftHours = [
                         "shift1": (s1In, s1Out),
                         "shift2": (s2In, s2Out),
@@ -301,9 +305,17 @@ public class SupportViewModel: ObservableObject {
                 }
                 await MainActor.run {
                     self.slaConfig = cfg
+                    LiveSlaConfigHolder.current = cfg
                 }
             }
         }
+    }
+
+    /// Đồng bộ lại toàn bộ cấu hình từ Web sau khi đăng nhập hoặc theo chu kỳ polling
+    public func refreshAllConfigs() {
+        fetchSystemToggleConfig()
+        fetchTravelExpenseConfig()
+        fetchSlaConfig()
     }
 
     public func fetchCompanyUnits() {
@@ -575,6 +587,7 @@ public class SupportViewModel: ObservableObject {
         timer.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
                 self?.fetchTicketsSilent()
+                self?.refreshAllConfigs()
             }
         }
         timer.resume()

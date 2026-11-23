@@ -630,7 +630,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         isWithinQualityTrackingWindow()
     }
 
-    public func getSlaTargetMinutes(deptResolveMinutes: Int? = nil, slaConfig: SlaConfig? = nil) -> Int {
+    public func getSlaTargetMinutes(deptResolveMinutes: Int? = nil, slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Int {
         if let d = deptResolveMinutes {
             if d == 0 { return 0 }
             if d > 0 { return d }
@@ -650,7 +650,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         }
     }
 
-    public func getQualityTrackingWindowHours(slaConfig: SlaConfig? = nil) -> Int64 {
+    public func getQualityTrackingWindowHours(slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Int64 {
         if let cfg = slaConfig {
             switch priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
             case "CRITICAL", "URGENT", "KHANCAP": return Int64(cfg.qualityTrackingHoursUrgent)
@@ -668,7 +668,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         }
     }
 
-    public func isWithinQualityTrackingWindow(eventTimeMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), slaConfig: SlaConfig? = nil) -> Bool {
+    public func isWithinQualityTrackingWindow(eventTimeMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Bool {
         let finishTime = closedAt > 0 ? closedAt : (resolvedAt > 0 ? resolvedAt : 0)
         if finishTime <= 0 { return true }
         let windowMs = getQualityTrackingWindowHours(slaConfig: slaConfig) * 3600 * 1000
@@ -679,7 +679,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         getRemainingQualityTrackingHours()
     }
 
-    public func getRemainingQualityTrackingHours(eventTimeMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), slaConfig: SlaConfig? = nil) -> Int64 {
+    public func getRemainingQualityTrackingHours(eventTimeMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Int64 {
         let finishTime = closedAt > 0 ? closedAt : (resolvedAt > 0 ? resolvedAt : 0)
         if finishTime <= 0 { return getQualityTrackingWindowHours(slaConfig: slaConfig) }
         let windowMs = getQualityTrackingWindowHours(slaConfig: slaConfig) * 3600 * 1000
@@ -708,7 +708,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         return diffMs / (60 * 1000)
     }
 
-    public func isSlaBreached(deptResolveMinutes: Int? = nil, slaConfig: SlaConfig? = nil) -> Bool {
+    public func isSlaBreached(deptResolveMinutes: Int? = nil, slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Bool {
         if isInvalid || status.uppercased() == "CANCELED" || status.uppercased() == "REJECTED" || status.uppercased() == "TU_CHOI" {
             return false
         }
@@ -718,7 +718,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         return actualMin > Int64(targetMin)
     }
 
-    public func isResponseSlaBreached(slaConfig: SlaConfig? = nil) -> Bool {
+    public func isResponseSlaBreached(slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Bool {
         if isInvalid || status.uppercased() == "CANCELED" || status.uppercased() == "REJECTED" || status.uppercased() == "TU_CHOI" {
             return false
         }
@@ -963,4 +963,10 @@ public struct SlaConfig: Codable, Hashable {
         self.escalationTimeoutMinutes = escalationTimeoutMinutes
         self.holidaysList = holidaysList
     }
+}
+
+/// Bộ nhớ trạng thái SLA & bán kính đến nơi live đồng bộ từ Web
+public final class LiveSlaConfigHolder {
+    public static var current: SlaConfig = SlaConfig()
+    public static var arrivalRadiusMeters: Double = 150.0
 }

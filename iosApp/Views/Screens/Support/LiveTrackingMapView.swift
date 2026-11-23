@@ -472,8 +472,8 @@ public struct LiveTrackingMapView: View {
     @State private var resolvedDestCoordinate: CLLocationCoordinate2D? = nil
     @State private var resolvedDestName: String = ""
 
-    // Bán kính đến nơi cho phép (chuẩn Android: 150m - 200m)
-    @State private var arrivalRadiusMeters: Double = 200.0
+    // Bán kính đến nơi cho phép (đồng bộ live từ travel_expense_config trên Web)
+    @State private var arrivalRadiusMeters: Double = LiveSlaConfigHolder.arrivalRadiusMeters
 
     // Vị trí đã biết gần nhất của KTV từ technician_locations (đồng bộ 1:1 Android)
     @State private var techLastKnownCoordinate: CLLocationCoordinate2D? = nil

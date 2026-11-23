@@ -68,6 +68,25 @@ public struct MainContainerView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(.systemBackground))
+                    } else if homeViewModel.isMaintenanceMode && !user.isAdmin {
+                        VStack(spacing: 16) {
+                            Image(systemName: "wrench.and.screwdriver.fill")
+                                .font(.system(size: 56))
+                                .foregroundColor(.orange)
+                            Text("Hệ Thống Đang Bảo Trì")
+                                .font(.title3.bold())
+                            Text(homeViewModel.maintenanceMessage)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            Button("Kiểm tra lại") {
+                                homeViewModel.loadDashboardData()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(.systemBackground))
                     } else {
                         ZStack(alignment: .leading) {
                             // MÀN HÌNH CHÍNH THEO DESTINATION + BOTTOM BAR + FAB
@@ -193,6 +212,7 @@ public struct MainContainerView: View {
                         supportViewModel.companyId = compId
                         supportViewModel.idToken = token
                         if authViewModel.isAuthenticated {
+                            supportViewModel.refreshAllConfigs()
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling()
                         }
@@ -223,6 +243,7 @@ public struct MainContainerView: View {
                             supportViewModel.user = u
                             supportViewModel.companyId = cid
                             supportViewModel.idToken = tok
+                            supportViewModel.refreshAllConfigs()
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling()
 
@@ -251,6 +272,7 @@ public struct MainContainerView: View {
                                 isOnline: true,
                                 idToken: authViewModel.currentIdToken
                             )
+                            supportViewModel.refreshAllConfigs()
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling(interval: 45.0)
                         case .background:
