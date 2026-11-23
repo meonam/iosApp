@@ -57,8 +57,8 @@ jobs:
           fi
           VERSION=$(sed -n '/MARKETING_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
           BUILD_NUM=$(sed -n '/CURRENT_PROJECT_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
-          [ -z "$VERSION" ] && VERSION="1.2.9"
-          [ -z "$BUILD_NUM" ] && BUILD_NUM="129"
+          [ -z "$VERSION" ] && VERSION="1.5.6"
+          [ -z "$BUILD_NUM" ] && BUILD_NUM="156"
           echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "APP_BUILD=$BUILD_NUM" >> $GITHUB_ENV
           IPA_NAME="IT-Service-and-Assets_iOS_v${VERSION}-${BUILD_NUM}.ipa"

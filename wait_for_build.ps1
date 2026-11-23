@@ -1,4 +1,5 @@
-$headers = @{ "Authorization" = "token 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"; "Accept" = "application/vnd.github.v3+json" }
+$ghToken = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN.Trim() } elseif (Test-Path "$PSScriptRoot\token_github.txt") { (Get-Content "$PSScriptRoot\token_github.txt" -Raw).Trim() } else { throw "Missing GitHub token (set GITHUB_TOKEN or iosApp/token_github.txt)" }
+$headers = @{ "Authorization" = "token $ghToken"; "Accept" = "application/vnd.github.v3+json" }
 $runId = 36283738787
 Write-Output "Waiting for build $runId to complete..."
 while ($true) {
