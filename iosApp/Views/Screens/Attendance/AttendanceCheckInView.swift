@@ -349,13 +349,14 @@ public struct AttendanceCheckInView: View {
 
                 if let dist = viewModel.distanceToWorkMeters {
                     Divider().background(Color.white.opacity(0.15))
-                    let maxR = viewModel.travelConfig.geofenceRadiusMeters
+                    let maxR = viewModel.effectiveGeofenceRadius > 0 ? viewModel.effectiveGeofenceRadius : viewModel.travelConfig.geofenceRadiusMeters
+                    let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở công ty" : viewModel.nearestCheckInTargetName
                     if viewModel.isWithinGeofence {
-                        Text("✅ Trong bán kính hợp lệ (\(Int(dist))m / \(Int(maxR))m)")
+                        Text("✅ Trong bán kính • \(targetLabel) (\(Int(dist))m / \(Int(maxR))m)")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(Color(hex: "#4ADE80"))
                     } else {
-                        Text("⛔ Ngoài bán kính cho phép (\(Int(dist))m > \(Int(maxR))m)")
+                        Text("⛔ Ngoài bán kính • Gần nhất: \(targetLabel) (\(Int(dist))m > \(Int(maxR))m)")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(Color(hex: "#F87171"))
                     }

@@ -1,5 +1,21 @@
 import Foundation
 
+public struct CheckInLocation: Identifiable, Codable, Hashable {
+    public var id: String
+    public var name: String
+    public var lat: Double
+    public var lng: Double
+    public var radiusMeters: Double?
+
+    public init(id: String = UUID().uuidString, name: String, lat: Double, lng: Double, radiusMeters: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.lat = lat
+        self.lng = lng
+        self.radiusMeters = radiusMeters
+    }
+}
+
 // MARK: - TRAVEL EXPENSE CONFIG (ĐỒNG BỘ 1:1 VỚI TRAVEL_EXPENSE_CONFIG TRÊN ANDROID)
 public struct TravelExpenseConfig: Codable {
     public var standardCheckInTime: String = "08:00"
@@ -16,6 +32,7 @@ public struct TravelExpenseConfig: Codable {
     public var targetLatitude: Double = 0.0
     public var targetLongitude: Double = 0.0
     public var targetAddress: String = ""
+    public var checkInLocationsJson: String = ""
     public var pricePerKm: Double = 1500.0
     public var tripBaseAllowance: Double = 50000.0
     public var overtimeMultiplier: Double = 0.0
@@ -41,6 +58,7 @@ public struct TravelExpenseConfig: Codable {
         targetLatitude: Double = 0.0,
         targetLongitude: Double = 0.0,
         targetAddress: String = "",
+        checkInLocationsJson: String = "",
         pricePerKm: Double = 1500.0,
         tripBaseAllowance: Double = 50000.0,
         overtimeMultiplier: Double = 0.0,
@@ -65,6 +83,7 @@ public struct TravelExpenseConfig: Codable {
         self.targetLatitude = targetLatitude
         self.targetLongitude = targetLongitude
         self.targetAddress = targetAddress
+        self.checkInLocationsJson = checkInLocationsJson
         self.pricePerKm = pricePerKm
         self.tripBaseAllowance = tripBaseAllowance
         self.overtimeMultiplier = overtimeMultiplier
@@ -74,6 +93,31 @@ public struct TravelExpenseConfig: Codable {
         self.underThresholdPolicy = underThresholdPolicy
         self.underThresholdFlatFee = underThresholdFlatFee
         self.aboveThresholdPolicy = aboveThresholdPolicy
+    }
+
+    /// Trả về toàn bộ danh sách điểm check-in hợp lệ (gồm Trụ sở chính + danh sách đa điểm bổ sung)
+    public func allCheckInLocations() -> [CheckInLocation] {
+        var result: [CheckInLocation] = []
+        if targetLatitude != 0.0 && targetLongitude != 0.0 {
+            result.append(CheckInLocation(
+                id: "primary_office",
+                name: targetAddress.isEmpty ? "Trụ sở công ty" : targetAddress,
+                lat: targetLatitude,
+                lng: targetLongitude,
+                radiusMeters: geofenceRadiusMeters
+            ))
+        }
+        let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([CheckInLocation].self, from: data) {
+            for loc in decoded where loc.lat != 0.0 && loc.lng != 0.0 {
+                let isDup = result.contains { abs($0.lat - loc.lat) < 0.00001 && abs($0.lng - loc.lng) < 0.00001 }
+                if !isDup {
+                    result.append(loc)
+                }
+            }
+        }
+        return result
     }
 }
 

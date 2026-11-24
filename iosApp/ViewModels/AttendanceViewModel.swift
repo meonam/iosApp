@@ -48,6 +48,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var travelConfig: TravelExpenseConfig = TravelExpenseConfig()
     @Published public var distanceToWorkMeters: Double? = nil
     @Published public var isWithinGeofence: Bool = true
+    @Published public var nearestCheckInTargetName: String = ""
+    @Published public var effectiveGeofenceRadius: Double = 250.0
     @Published public var isLoadingConfig: Bool = false
     @Published public var allowWeekendOvertimeCheckIn: Bool = true
     @Published public var alertLateCheckIn: Bool = true
@@ -767,19 +769,53 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
-        if travelConfig.targetLatitude != 0 && travelConfig.targetLongitude != 0 {
-            let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
-            let target = CLLocation(latitude: travelConfig.targetLatitude, longitude: travelConfig.targetLongitude)
-            let dist = current.distance(from: target)
-            self.distanceToWorkMeters = dist
-            self.isWithinGeofence = dist <= travelConfig.geofenceRadiusMeters
-        } else {
+        let targets = travelConfig.allCheckInLocations()
+        guard !targets.isEmpty else {
             self.distanceToWorkMeters = nil
             self.isWithinGeofence = true
+            self.nearestCheckInTargetName = ""
+            self.effectiveGeofenceRadius = travelConfig.geofenceRadiusMeters
+            return
+        }
+        let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
+        var matchedTarget: CheckInLocation? = nil
+        var matchedDist: Double = .greatestFiniteMagnitude
+        var matchedRadius: Double = travelConfig.geofenceRadiusMeters
+
+        var nearestTarget: CheckInLocation? = nil
+        var minDist: Double = .greatestFiniteMagnitude
+        var nearestRadius: Double = travelConfig.geofenceRadiusMeters
+
+        for item in targets {
+            let target = CLLocation(latitude: item.lat, longitude: item.lng)
+            let dist = current.distance(from: target)
+            let effR = (item.radiusMeters ?? 0) > 0 ? (item.radiusMeters ?? travelConfig.geofenceRadiusMeters) : travelConfig.geofenceRadiusMeters
+            if dist < minDist {
+                minDist = dist
+                nearestTarget = item
+                nearestRadius = effR
+            }
+            if dist <= effR && dist < matchedDist {
+                matchedDist = dist
+                matchedTarget = item
+                matchedRadius = effR
+            }
+        }
+
+        if let matched = matchedTarget {
+            self.distanceToWorkMeters = matchedDist
+            self.isWithinGeofence = true
+            self.nearestCheckInTargetName = matched.name
+            self.effectiveGeofenceRadius = matchedRadius
+        } else {
+            self.distanceToWorkMeters = minDist
+            self.isWithinGeofence = false
+            self.nearestCheckInTargetName = nearestTarget?.name ?? (travelConfig.targetAddress.isEmpty ? "Trụ sở công ty" : travelConfig.targetAddress)
+            self.effectiveGeofenceRadius = nearestRadius
         }
     }
 
-    // MARK: - VALIDATE LOCATION FOR ATTENDANCE (ĐỒNG BỘ ANDROID lines 247-270)
+    // MARK: - VALIDATE LOCATION FOR ATTENDANCE (HỖ TRỢ ĐA ĐIỂM CHECK-IN — ĐỒNG BỘ ANDROID)
     public func validateLocationForAttendance() -> Bool {
         if !travelConfig.strictGeofenceBlocking {
             return true
@@ -792,14 +828,34 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             return false
         }
 
-        if travelConfig.targetLatitude != 0 && travelConfig.targetLongitude != 0 {
+        let targets = travelConfig.allCheckInLocations()
+        if !targets.isEmpty {
             let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
-            let target = CLLocation(latitude: travelConfig.targetLatitude, longitude: travelConfig.targetLongitude)
-            let dist = current.distance(from: target)
-            if dist > travelConfig.geofenceRadiusMeters {
-                let targetAddr = travelConfig.targetAddress.isEmpty ? "Trụ sở công ty" : travelConfig.targetAddress
+            var withinAny = false
+            var nearestLoc: CheckInLocation? = nil
+            var minDist: Double = .greatestFiniteMagnitude
+            var nearestRadius: Double = travelConfig.geofenceRadiusMeters
+
+            for item in targets {
+                let target = CLLocation(latitude: item.lat, longitude: item.lng)
+                let dist = current.distance(from: target)
+                let effR = (item.radiusMeters ?? 0) > 0 ? (item.radiusMeters ?? travelConfig.geofenceRadiusMeters) : travelConfig.geofenceRadiusMeters
+                if dist <= effR {
+                    withinAny = true
+                    break
+                }
+                if dist < minDist {
+                    minDist = dist
+                    nearestLoc = item
+                    nearestRadius = effR
+                }
+            }
+
+            if !withinAny {
+                let targetAddr = (nearestLoc?.name.isEmpty == false) ? (nearestLoc?.name ?? "Trụ sở công ty") : "Trụ sở công ty"
+                let countInfo = targets.count > 1 ? "\n(Hệ thống đang cấu hình \(targets.count) điểm check-in hợp lệ)" : ""
                 geofenceAlertTitle = "Ngoài Vùng Chấm Công Hợp Lệ"
-                geofenceAlertMessage = "Bạn đang ở cách địa điểm làm việc quy định \(Int(dist))m (vượt quá bán kính cho phép \(Int(travelConfig.geofenceRadiusMeters))m).\n\n📍 Điểm làm việc chuẩn: \(targetAddr)\n\nVui lòng di chuyển đến đúng vị trí để điểm danh ca làm việc!"
+                geofenceAlertMessage = "Bạn đang ở cách điểm check-in gần nhất \(Int(minDist))m (vượt quá bán kính cho phép \(Int(nearestRadius))m).\n\n📍 Điểm gần nhất: \(targetAddr)\(countInfo)\n\nVui lòng di chuyển đến đúng vị trí quy định để điểm danh ca làm việc!"
                 showGeofenceAlert = true
                 return false
             }
@@ -924,6 +980,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 cfg.targetLatitude = DatabaseHelper.getDouble(fields["targetLatitude"] as? [String: Any])
                 cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
                 cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
+                cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
                 cfg.strictGeofenceBlocking = (fields["strictGeofenceBlocking"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 cfg.autoCaptureGpsOnOpen = (fields["autoCaptureGpsOnOpen"] as? [String: Any])?["booleanValue"] as? Bool ?? true
 
@@ -2491,6 +2548,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             cfg.targetLatitude = DatabaseHelper.getDouble(fields["targetLatitude"] as? [String: Any])
             cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
             cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
+            cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
 
             let pKm = DatabaseHelper.getDouble(fields["pricePerKm"] as? [String: Any])
             cfg.pricePerKm = pKm > 0 ? pKm : 1500.0
@@ -2574,6 +2632,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "maxCheckInLateMinutes": ["integerValue": String(maxLate)],
                 "geofenceRadiusMeters": ["doubleValue": geofenceR],
                 "targetAddress": ["stringValue": cfgTargetAddress],
+                "checkInLocationsJson": ["stringValue": self.travelConfig.checkInLocationsJson],
                 "targetLatitude": ["doubleValue": lat],
                 "targetLongitude": ["doubleValue": lng],
                 "arrivalRadiusMeters": ["doubleValue": arrRadius],
