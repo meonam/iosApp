@@ -686,10 +686,9 @@ public struct SystemSettingsView: View {
     
     @ViewBuilder
     private func sectionDevices() -> some View {
-        collapsibleCard(id: "devices", title: "THIẾT BỊ & GIẤY PHÉP", icon: "ipad.and.iphone", iconColor: Color(hex: "#7C3AED")) {
+        collapsibleCard(id: "devices", title: "THIẾT BỊ ĐĂNG NHẬP", icon: "ipad.and.iphone", iconColor: Color(hex: "#7C3AED")) {
             VStack(spacing: 12) {
                 settingNumberField(title: "Số thiết bị tối đa / người", value: $maxDevicesPerUser)
-                Toggle("Bật Paywall / Giấy phép", isOn: $paywallEnabled).font(.system(size: 13))
             }
         }
     }

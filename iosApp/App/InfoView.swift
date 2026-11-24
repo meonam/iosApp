@@ -214,24 +214,11 @@ public struct InfoView: View {
                 }()
                 licenseRow(title: "Hạn bản quyền", value: expFormatted, valueColor: Color.dynamic(light: "#15803D", dark: "#4ADE80"))
                 Divider().background(Color.appCardBorder)
-                licenseRow(title: "Số máy cài đặt", value: companyLicense.maxDevices >= 999999 ? "Không giới hạn" : "\(companyLicense.maxDevices) máy")
+                licenseRow(title: "Số máy cài đặt", value: "Không giới hạn")
             }
             .padding(12)
             .background(Color.appSurfaceVariant)
             .cornerRadius(10)
-
-            Button(action: { showLicenseSheet = true }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "key.fill")
-                    Text("Quản lý gói cước / Nhập Key")
-                }
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
-                .background(Color.appPrimaryPink)
-                .cornerRadius(10)
-            }
         }
         .padding(16)
         .background(Color.appSurface)
@@ -566,26 +553,18 @@ public struct InfoView: View {
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let fields = json["fields"] as? [String: Any] {
 
-                let tierStr = DatabaseHelper.getString(fields["licenseTier"] as? [String: Any])
-                let tierEnum = LicenseTier(rawValue: tierStr.uppercased()) ?? (tierStr.uppercased().contains("ENT") ? .ENTERPRISE : .TRIAL)
-                let code = DatabaseHelper.getString(fields["licenseCode"] as? [String: Any])
-                let rawCode = code.isEmpty ? DatabaseHelper.getString(fields["activationCode"] as? [String: Any]) : code
-                let exp1 = DatabaseHelper.getInt64(fields["licenseExpiresAt"] as? [String: Any])
-                let exp2 = DatabaseHelper.getInt64(fields["expiresAt"] as? [String: Any])
-                let effectiveExpiresAt = exp1 > 0 ? exp1 : exp2
                 let compName = DatabaseHelper.getString(fields["companyName"] as? [String: Any])
-                let maxDev = DatabaseHelper.getInt(fields["maxDevices"] as? [String: Any])
-                let maxAss = DatabaseHelper.getInt(fields["maxAssets"] as? [String: Any])
 
+                // Bản Enterprise Standalone (Saigon Co.op): luôn duy trì Enterprise Vĩnh viễn
                 await MainActor.run {
                     self.companyLicense = LicenseInfo(
-                        tier: tierEnum,
+                        tier: .ENTERPRISE,
                         companyName: compName.isEmpty ? compId.uppercased() : compName,
-                        activationCode: rawCode.isEmpty ? (tierEnum == .ENTERPRISE ? "ITSA-ENT-F8CF2F" : "") : rawCode,
-                        activatedAt: DatabaseHelper.getInt64(fields["activatedAt"] as? [String: Any]),
-                        expiresAt: effectiveExpiresAt,
-                        maxDevices: tierEnum == .ENTERPRISE ? 999999 : (maxDev > 0 ? maxDev : 50),
-                        maxAssets: tierEnum == .ENTERPRISE ? 999999 : (maxAss > 0 ? maxAss : 500)
+                        activationCode: "SGCOOP-ENTERPRISE-PERPETUAL",
+                        activatedAt: 0,
+                        expiresAt: 0,
+                        maxDevices: 999999,
+                        maxAssets: 999999
                     )
                 }
             }

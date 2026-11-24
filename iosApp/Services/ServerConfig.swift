@@ -9,11 +9,9 @@ public struct ServerConfig {
     public static let projectId = "qltb-81f4c"
     public static let apiKey = "AIzaSyAehFfYkaZZnaOw3zXQNxokB21D2XcUG6A"
 
-    // MÁY CHỦ BẢN QUYỀN TRUNG TÂM (MASTER LICENSE CLOUD) CỦA TÁC GIẢ
-    // Quản lý `license_keys`, `license_codes`, SuperAdmin tạo key và xác thực bản quyền toàn cầu.
-    // Tách biệt hoàn toàn khỏi máy chủ nghiệp vụ của công ty khách hàng.
-    public static let masterLicenseHost = "103.179.172.229"
-    public static let masterLicenseBaseUrl = "https://\(masterLicenseHost).sslip.io/v1/projects/\(projectId)/databases/(default)/documents"
+    // BẢN ENTERPRISE STANDALONE (SAIGON CO.OP): Toàn bộ định tuyến trỏ về chính `serverHost` của doanh nghiệp
+    public static let masterLicenseHost = serverHost
+    public static let masterLicenseBaseUrl = documentsBaseUrl
 
     // ĐÃ CHUYỂN HOÀN TOÀN SANG MÁY CHỦ QLTB ENTERPRISE (POSTGRESQL + EXPRESS)
     public static let serverBaseUrl = "https://\(serverHost).sslip.io"
@@ -31,17 +29,9 @@ public struct ServerConfig {
     public static let turnPassword = "QltbTurn2026!"
     public static let wsSignalingUrl = "wss://\(serverHost).sslip.io/ws"
 
-    // Định tuyến thông minh theo collection: dữ liệu bản quyền đi tới Master License Cloud
+    // Định tuyến toàn bộ về máy chủ Backend nội bộ của doanh nghiệp
     public static func resolveFirestoreUrl(for path: String) -> String {
         let clean = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if clean == "license_keys" || clean.hasPrefix("license_keys/") ||
-           clean == "license_codes" || clean.hasPrefix("license_codes/") ||
-           clean == "app_versions" || clean.hasPrefix("app_versions/") ||
-           clean == "system_config/android_version" ||
-           clean == "system_config/desktop_version" ||
-           clean == "system_config/web_version" {
-            return "\(masterLicenseBaseUrl)/\(clean)"
-        }
         return "\(documentsBaseUrl)/\(clean)"
     }
 }

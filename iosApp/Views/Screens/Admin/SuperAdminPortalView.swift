@@ -8,7 +8,7 @@ public struct SuperAdminPortalView: View {
     @StateObject private var viewModel = SuperAdminViewModel()
     @State private var selectedTab = 0
     
-    let tabs = ["Tổng quan", "Công ty", "Doanh thu SaaS", "Tài khoản", "Cấu hình"]
+    let tabs = ["Tổng quan", "Công ty", "Tài khoản", "Cấu hình"]
     
     public init(authViewModel: AuthViewModel, onBack: @escaping () -> Void) {
         self.authViewModel = authViewModel
@@ -115,12 +115,10 @@ public struct SuperAdminPortalView: View {
                                 .tag(0)
                             CompaniesTab(viewModel: viewModel, token: authViewModel.currentIdToken)
                                 .tag(1)
-                            SaaSBillingTab(viewModel: viewModel, token: authViewModel.currentIdToken)
-                                .tag(2)
                             AccountsTab(viewModel: viewModel, token: authViewModel.currentIdToken)
-                                .tag(3)
+                                .tag(2)
                             ConfigTab(viewModel: viewModel, token: authViewModel.currentIdToken)
-                                .tag(4)
+                                .tag(3)
                         }
                         .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
                     }

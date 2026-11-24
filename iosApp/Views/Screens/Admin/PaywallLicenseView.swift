@@ -24,16 +24,17 @@ public enum LicenseTier: String {
 }
 
 public struct LicenseInfo {
-    public var tier: LicenseTier = .TRIAL
-    public var companyName: String = ""
-    public var activationCode: String = ""
+    public var tier: LicenseTier = .ENTERPRISE
+    public var companyName: String = "Saigon Co.op"
+    public var activationCode: String = "SGCOOP-ENTERPRISE-PERPETUAL"
     public var activatedAt: Int64 = 0
     public var expiresAt: Int64 = 0
-    public var maxDevices: Int = 5
-    public var maxAssets: Int = 50
+    public var maxDevices: Int = 999999
+    public var maxAssets: Int = 999999
     
+    // Bản Enterprise Standalone (Saigon Co.op): không bao giờ hết hạn
     var isExpired: Bool {
-        return expiresAt > 0 && Int64(Date().timeIntervalSince1970 * 1000) > expiresAt
+        return false
     }
 }
 

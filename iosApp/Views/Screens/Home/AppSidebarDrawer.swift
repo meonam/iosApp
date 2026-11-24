@@ -519,9 +519,9 @@ public struct AppSidebarDrawer: View {
                         }
                         }
 
-                        // --- NHÓM 5: HỆ THỐNG & BẢN QUYỀN ---
+                        // --- NHÓM 5: HỆ THỐNG & CÀI ĐẶT ---
                         DrawerSectionHeader(
-                            title: "HỆ THỐNG & BẢN QUYỀN",
+                            title: "HỆ THỐNG & CÀI ĐẶT",
                             headerColor: Color(hex: "#64748B"),
                             isExpanded: $isSystemExpanded
                         )
@@ -554,14 +554,6 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.superAdmin)
                                     }
-                                }
-                                drawerItemRow(
-                                    title: "Gói cước & Bản quyền",
-                                    icon: "crown.fill",
-                                    color: Color(hex: "#F59E0B"),
-                                    isSelected: currentDestination == .paywallLicense
-                                ) {
-                                    onSelect(.paywallLicense)
                                 }
                                 drawerItemRow(
                                     title: "Cẩm nang trợ giúp",
