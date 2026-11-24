@@ -6,13 +6,15 @@ public struct CheckInLocation: Identifiable, Codable, Hashable {
     public var lat: Double
     public var lng: Double
     public var radiusMeters: Double?
+    public var assignedEmails: [String]?
 
-    public init(id: String = UUID().uuidString, name: String, lat: Double, lng: Double, radiusMeters: Double? = nil) {
+    public init(id: String = UUID().uuidString, name: String, lat: Double, lng: Double, radiusMeters: Double? = nil, assignedEmails: [String]? = nil) {
         self.id = id
         self.name = name
         self.lat = lat
         self.lng = lng
         self.radiusMeters = radiusMeters
+        self.assignedEmails = assignedEmails
     }
 }
 
@@ -95,11 +97,30 @@ public struct TravelExpenseConfig: Codable {
         self.aboveThresholdPolicy = aboveThresholdPolicy
     }
 
-    /// Trả về toàn bộ danh sách điểm check-in hợp lệ (gồm Trụ sở chính + danh sách đa điểm bổ sung)
-    public func allCheckInLocations() -> [CheckInLocation] {
-        var result: [CheckInLocation] = []
+    /// Trả về danh sách điểm check-in áp dụng cho 1 KTV cụ thể:
+    /// - Nếu KTV có ít nhất 1 điểm gán riêng (`assignedEmails` chứa email KTV) -> CHỈ áp dụng các điểm gán riêng đó.
+    /// - Ngược lại -> áp dụng các điểm CHUNG (Trụ sở chính + các điểm có `assignedEmails` rỗng).
+    public func checkInLocationsForUser(_ userEmail: String?) -> [CheckInLocation] {
+        let cleanEmail = (userEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var extra: [CheckInLocation] = []
+        let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([CheckInLocation].self, from: data) {
+            extra = decoded.filter { $0.lat != 0.0 && $0.lng != 0.0 }
+        }
+
+        if !cleanEmail.isEmpty {
+            let personal = extra.filter { loc in
+                (loc.assignedEmails ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail }
+            }
+            if !personal.isEmpty {
+                return personal
+            }
+        }
+
+        var shared: [CheckInLocation] = []
         if targetLatitude != 0.0 && targetLongitude != 0.0 {
-            result.append(CheckInLocation(
+            shared.append(CheckInLocation(
                 id: "primary_office",
                 name: targetAddress.isEmpty ? "Trụ sở công ty" : targetAddress,
                 lat: targetLatitude,
@@ -107,17 +128,17 @@ public struct TravelExpenseConfig: Codable {
                 radiusMeters: geofenceRadiusMeters
             ))
         }
-        let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([CheckInLocation].self, from: data) {
-            for loc in decoded where loc.lat != 0.0 && loc.lng != 0.0 {
-                let isDup = result.contains { abs($0.lat - loc.lat) < 0.00001 && abs($0.lng - loc.lng) < 0.00001 }
-                if !isDup {
-                    result.append(loc)
-                }
+        for loc in extra where (loc.assignedEmails ?? []).isEmpty {
+            let isDup = shared.contains { abs($0.lat - loc.lat) < 0.00001 && abs($0.lng - loc.lng) < 0.00001 }
+            if !isDup {
+                shared.append(loc)
             }
         }
-        return result
+        return shared
+    }
+
+    public func allCheckInLocations() -> [CheckInLocation] {
+        return checkInLocationsForUser(nil)
     }
 }
 

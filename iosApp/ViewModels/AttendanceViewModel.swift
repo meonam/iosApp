@@ -769,7 +769,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
-        let targets = travelConfig.allCheckInLocations()
+        let targets = travelConfig.checkInLocationsForUser(self.user.email)
         guard !targets.isEmpty else {
             self.distanceToWorkMeters = nil
             self.isWithinGeofence = true
@@ -828,7 +828,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             return false
         }
 
-        let targets = travelConfig.allCheckInLocations()
+        let targets = travelConfig.checkInLocationsForUser(self.user.email)
         if !targets.isEmpty {
             let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
             var withinAny = false
@@ -1512,7 +1512,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     "checkInTime": ["integerValue": String(now)],
                     "checkInLat": ["doubleValue": lat],
                     "checkInLng": ["doubleValue": lng],
-                    "checkInAddress": ["stringValue": self.currentAddress],
+                    "checkInAddress": ["stringValue": (self.distanceToWorkMeters != nil && self.isWithinGeofence && !self.nearestCheckInTargetName.isEmpty) ? "[\(self.nearestCheckInTargetName)] \(self.currentAddress)" : self.currentAddress],
                     "checkInStatus": ["stringValue": isLate ? "LATE" : "ON_TIME"],
                     "shiftType": ["stringValue": self.selectedShiftType],
                     "scheduledShiftCode": ["stringValue": self.scheduledShiftCode],
