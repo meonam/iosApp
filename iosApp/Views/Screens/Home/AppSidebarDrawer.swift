@@ -545,16 +545,7 @@ public struct AppSidebarDrawer: View {
                                         onSelect(.systemSettings)
                                     }
                                 }
-                                if isSuperAdmin {
-                                    drawerItemRow(
-                                        title: "Quản trị Nền tảng (Super Admin)",
-                                        icon: "shield.checkered",
-                                        color: Color(hex: "#4338CA"),
-                                        isSelected: currentDestination == .superAdmin
-                                    ) {
-                                        onSelect(.superAdmin)
-                                    }
-                                }
+                                // Bản Enterprise Standalone (Saigon Co.op): đã bỏ Cổng Super Admin riêng biệt
                                 drawerItemRow(
                                     title: "Cẩm nang trợ giúp",
                                     icon: "questionmark.circle.fill",
