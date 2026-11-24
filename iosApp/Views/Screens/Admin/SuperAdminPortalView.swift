@@ -869,37 +869,6 @@ struct ConfigTab: View {
                     .cornerRadius(12)
                 }
                 .padding(.horizontal)
-
-                // Trial & Paywall Quotas
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("HẠN MỨC DÙNG THỬ MẶC ĐỊNH (TRIAL & PAYWALL)")
-                        .font(.caption)
-                        .fontWeight(.black)
-                        .foregroundColor(.secondary)
-
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Số ngày dùng thử:")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                            TextField("14", text: $defaultTrialDays)
-                                .textFieldStyle(RoundedBorderTextFieldStyle())
-                                .keyboardType(.numberPad)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Hạn mức thiết bị:")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                            TextField("50", text: $defaultTrialMaxDevices)
-                                .textFieldStyle(RoundedBorderTextFieldStyle())
-                                .keyboardType(.numberPad)
-                        }
-                    }
-                    .padding()
-                    .background(Color(.systemGray6))
-                    .cornerRadius(12)
-                }
-                .padding(.horizontal)
                 .padding(.bottom, 24)
             }
         }
