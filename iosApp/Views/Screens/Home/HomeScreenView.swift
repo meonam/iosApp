@@ -828,14 +828,14 @@ public struct HomeScreenView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                 Spacer()
-                Text("6 lối tắt chính")
+                Text("5 lối tắt chính")
                     .font(.system(size: 11))
                     .foregroundColor(Color.gray)
             }
             .padding(.horizontal, 4)
 
             if viewModel.enableDeviceManagement {
-                // Hàng 1: Quét QR | Thêm TB | In tem QR
+                // Hàng 1: Quét QR | Thêm TB (In tem QR chỉ thực hiện trên Web & Desktop)
                 HStack(spacing: 8) {
                     quickAccessCard(
                         icon: "qrcode.viewfinder",
@@ -853,15 +853,6 @@ public struct HomeScreenView: View {
                         bgColor: Color(hex: "#DBEAFE")
                     ) {
                         activeSheet = .addDevice(initialId: "")
-                    }
-
-                    quickAccessCard(
-                        icon: "printer.fill",
-                        label: "In tem QR",
-                        iconColor: Color(hex: "#4F46E5"),
-                        bgColor: Color(hex: "#E0E7FF")
-                    ) {
-                        activeSheet = .printQr
                     }
                 }
 

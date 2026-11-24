@@ -362,8 +362,8 @@ public struct MainContainerView: View {
             }
 
             bottomNavItem(
-                title: "Ngoại vi",
-                icon: "printer.fill",
+                title: "Máy quét",
+                icon: "qrcode.viewfinder",
                 isSelected: currentDestination == .peripherals
             ) {
                 currentDestination = .peripherals

@@ -50,7 +50,7 @@ public struct ScannerSettingsView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                            Text("Cài đặt máy in & máy quét")
+                            Text("Cài đặt máy quét")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(.white)
                             Spacer()
@@ -62,11 +62,8 @@ public struct ScannerSettingsView: View {
 
                     ScrollView {
                         VStack(spacing: 16) {
-                            // SECTION 1: CẤU HÌNH MÁY QUÉT MÃ VẠCH
+                            // SECTION 1: CẤU HÌNH MÁY QUÉT MÃ VẠCH (In tem QR chỉ trên Web & Desktop)
                             scannerSection()
-
-                            // SECTION 2: CẤU HÌNH MÁY IN TEM / BIÊN BẢN
-                            printerSection()
                         }
                         .padding(16)
                     }

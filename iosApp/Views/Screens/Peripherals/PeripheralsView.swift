@@ -28,7 +28,7 @@ public struct PeripheralsView: View {
     @AppStorage("printer_paper_size") private var paperSize = "Khổ A4"
     @AppStorage("printer_bt_device") private var selectedBtDevice = ""
     
-    @State private var isScannerExpanded = false
+    @State private var isScannerExpanded = true
     @State private var isPrinterExpanded = false
     @State private var showingTestAlert = false
     @State private var isTestingConnection = false
@@ -55,7 +55,6 @@ public struct PeripheralsView: View {
                     ScrollView {
                         VStack(spacing: 16) {
                             scannerSection
-                            printerSection
                         }
                         .padding(16)
                         .padding(.bottom, 40)
@@ -79,7 +78,7 @@ public struct PeripheralsView: View {
                     .foregroundColor(.white)
             }
             
-            Text("Cài đặt máy in & máy quét")
+            Text("Cài đặt máy quét")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)

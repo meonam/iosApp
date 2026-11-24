@@ -528,8 +528,8 @@ public struct AppSidebarDrawer: View {
                         if isSystemExpanded {
                             VStack(spacing: 2) {
                                 drawerItemRow(
-                                    title: "Cài đặt máy in & máy quét",
-                                    icon: "printer.dotmatrix.fill",
+                                    title: "Cài đặt máy quét",
+                                    icon: "qrcode.viewfinder",
                                     color: Color(hex: "#64748B"),
                                     isSelected: currentDestination == .peripherals
                                 ) {

@@ -284,21 +284,6 @@ public struct AssetStatisticsView: View {
             }
 
             Spacer()
-
-            Button(action: onNavigateToPrint) {
-                VStack(spacing: 3) {
-                    Image(systemName: "printer.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.white)
-                    Text("In tem")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .frame(width: 48, height: 48)
-                .background(Color.appPrimaryPink)
-                .clipShape(Circle())
-                .shadow(color: Color.black.opacity(0.2), radius: 4, x: 0, y: 2)
-            }
         }
         .padding(16)
         .background(Color.appHeaderDarkNavy)
