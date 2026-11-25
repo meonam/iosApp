@@ -219,9 +219,11 @@ public struct TicketChatDetailView: View {
     private var effectiveInitialMsg: String {
         let isDispatchOrSystemText: (String) -> Bool = { str in
             let t = str.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.hasPrefix("🔄") || t.hasPrefix("📢") || t.contains("[Điều phối") || t.contains("Điều phối") ||
+            return t.hasPrefix("🔄") || t.hasPrefix("📢") || t.hasPrefix("💡") || t.hasPrefix("✅") ||
+                   t.contains("[Điều phối") || t.contains("Điều phối") ||
                    t.contains("chuyển giao yêu cầu") || t.contains("Chuyển giao tới") || t.contains("[Hệ thống") ||
-                   t.contains("tự động điều phối") || t.contains("điều phối ngoài giờ")
+                   t.contains("tự động điều phối") || t.contains("điều phối ngoài giờ") ||
+                   t.contains("đã tự xử lý xong sự cố") || t.contains("Dừng KTV")
         }
         // 1. Ưu tiên initialMessage nếu có và không phải tin điều phối
         let initMsg = currentTicket.initialMessage.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1205,7 +1207,7 @@ public struct TicketChatDetailView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     // Mô tả ban đầu (kèm hình ảnh, tệp đính kèm, thông tin thiết bị)
-                    let hasInitContent = !currentTicket.initialMessage.isEmpty || !currentTicket.lastMessage.isEmpty || !currentTicket.images.isEmpty || !currentTicket.attachments.isEmpty
+                    let hasInitContent = !currentTicket.subject.isEmpty || !currentTicket.initialMessage.isEmpty || !currentTicket.images.isEmpty || !currentTicket.attachments.isEmpty
                     if hasInitContent {
                         initialMessageCard
                             .id("topTicketHeader")
