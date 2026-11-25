@@ -117,43 +117,49 @@ public class OsrmRoutingHelper {
     }
 
     private func fetchOsrmRoute(startLat: Double, startLng: Double, destLat: Double, destLng: Double) async -> RouteResult? {
-        let urlStr = "https://router.project-osrm.org/route/v1/driving/\(startLng),\(startLat);\(destLng),\(destLat)?overview=full&geometries=geojson"
-        guard let url = URL(string: urlStr) else { return nil }
+        // Ưu tiên proxy OSRM nội bộ trên Backend QLTB (dùng OSRM Việt Nam self-hosted + LRU cache), dự phòng OSRM công cộng
+        let candidateUrls = [
+            "\(ServerConfig.serverBaseUrl)/api/osrm/route/v1/driving/\(startLng),\(startLat);\(destLng),\(destLat)?overview=full&geometries=geojson",
+            "https://router.project-osrm.org/route/v1/driving/\(startLng),\(startLat);\(destLng),\(destLat)?overview=full&geometries=geojson"
+        ]
+        for urlStr in candidateUrls {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 8
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) ITServiceAssets/2.0", forHTTPHeaderField: "User-Agent")
 
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) ITServiceAssets/2.0", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { continue }
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let code = json["code"] as? String, code == "Ok",
+                      let routes = json["routes"] as? [[String: Any]], let firstRoute = routes.first else {
+                    continue
+                }
 
-        do {
-            let (data, response) = try await URLSession.shared.data(for: req)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let code = json["code"] as? String, code == "Ok",
-                  let routes = json["routes"] as? [[String: Any]], let firstRoute = routes.first else {
-                return nil
-            }
+                let distMeters = (firstRoute["distance"] as? Double) ?? (Double(firstRoute["distance"] as? Int ?? 0))
+                let durSec = (firstRoute["duration"] as? Double) ?? (Double(firstRoute["duration"] as? Int ?? 0))
 
-            let distMeters = (firstRoute["distance"] as? Double) ?? (Double(firstRoute["distance"] as? Int ?? 0))
-            let durSec = (firstRoute["duration"] as? Double) ?? (Double(firstRoute["duration"] as? Int ?? 0))
-
-            var coords: [[Double]] = []
-            if let geometry = firstRoute["geometry"] as? [String: Any],
-               let coordinatesArray = geometry["coordinates"] as? [[Double]] {
-                for pt in coordinatesArray {
-                    if pt.count >= 2 {
-                        // GeoJSON format is [lng, lat] -> convert to [lat, lng]
-                        coords.append([pt[1], pt[0]])
+                var coords: [[Double]] = []
+                if let geometry = firstRoute["geometry"] as? [String: Any],
+                   let coordinatesArray = geometry["coordinates"] as? [[Double]] {
+                    for pt in coordinatesArray {
+                        if pt.count >= 2 {
+                            // GeoJSON format is [lng, lat] -> convert to [lat, lng]
+                            coords.append([pt[1], pt[0]])
+                        }
                     }
                 }
+
+                let distKm = Double(round((distMeters / 1000.0) * 10) / 10)
+                let durMin = max(1, Int(durSec / 60.0))
+
+                return RouteResult(distanceKm: distKm, durationMinutes: durMin, coordinates: coords)
+            } catch {
+                continue
             }
-
-            let distKm = Double(round((distMeters / 1000.0) * 10) / 10)
-            let durMin = max(1, Int(durSec / 60.0))
-
-            return RouteResult(distanceKm: distKm, durationMinutes: durMin, coordinates: coords)
-        } catch {
-            return nil
         }
+        return nil
     }
 
     // MARK: - GEOCODE ADDRESS (COOPMART DIRECTORY -> GOOGLE -> NOMINATIM -> REGIONS)
