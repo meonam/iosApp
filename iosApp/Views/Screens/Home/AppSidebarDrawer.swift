@@ -296,62 +296,58 @@ public struct AppSidebarDrawer: View {
                             onSelect(.supportHub)
                         }
 
-                        // Quyền truy cập chi tiết tránh chồng chéo
-                        let isStaffUser = user.isStaff
+                        // Quyền truy cập chi tiết tránh chồng chéo (Ma trận 4 tầng đồng bộ Web & Android)
+                        let isEndUser = user.isEndUser
+                        let isUnitStaff = user.isStaff
+                        let isDeptStaff = user.isDeptStaff
                         let hasCustomPersonnelPerm = user.hasPermission("ACCESS_PERSONNEL")
                         let hasCustomReportsPerm = user.hasPermission("ACCESS_REPORTS")
                         let hasCustomDevicePerm = user.hasPermission("ACCESS_DEVICES")
 
-                        let isDeviceLocked = !enableDeviceManagement
-                        let canViewDeviceSection = enableDeviceManagement && (!isStaffUser || hasCustomDevicePerm)
-                        let canViewPersonnelSection = isManagerOrAdmin || (isStaffUser && hasCustomPersonnelPerm)
+                        let canViewDeviceSection = enableDeviceManagement && (!isSpecialist || hasCustomDevicePerm)
+                        let canAddDeviceMenu = isAdmin || user.isWarehouse || user.isManager || isDeptStaff || isUnitStaff
+                        let canManageDeviceTypes = isAdmin || user.isWarehouse || user.isManager || isDeptStaff
+                        let canViewPersonnelSection = isManagerOrAdmin || (isEndUser && hasCustomPersonnelPerm)
                         let canViewAttendanceSection = enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomPersonnelPerm)
-                        let canViewReportSection = !isStaffUser || hasCustomReportsPerm
+                        let canViewDeviceStats = enableDeviceManagement && (isManagerOrAdmin || isDeptStaff)
+                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || (enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist)))
 
                         // --- NHÓM 1: QUẢN LÝ THIẾT BỊ ---
                         if canViewDeviceSection {
                             DrawerSectionHeader(
-                                title: isDeviceLocked ? "QUẢN LÝ THIẾT BỊ 🔒" : "QUẢN LÝ THIẾT BỊ",
-                                headerColor: isDeviceLocked ? Color(hex: "#94A3B8") : Color(hex: "#059669"),
+                                title: isUnitStaff ? "THIẾT BỊ ĐƠN VỊ" : "QUẢN LÝ THIẾT BỊ",
+                                headerColor: Color(hex: "#059669"),
                                 isExpanded: $isDeviceExpanded
                             )
                             if isDeviceExpanded {
                                 VStack(spacing: 2) {
                                     drawerItemRow(
-                                        title: "Danh sách thiết bị",
+                                        title: isUnitStaff ? "Thiết bị đơn vị tôi" : "Danh sách thiết bị",
                                         icon: "laptopcomputer.and.iphone",
-                                        color: isDeviceLocked ? Color(hex: "#94A3B8") : Color(hex: "#10B981"),
-                                        isLocked: isDeviceLocked,
+                                        color: Color(hex: "#10B981"),
                                         isSelected: currentDestination == .deviceList
                                     ) {
                                         onSelect(.deviceList)
                                     }
-                                    drawerItemRow(
-                                        title: "Thêm thiết bị mới",
-                                        icon: "plus.circle.fill",
-                                        color: isDeviceLocked ? Color(hex: "#94A3B8") : Color(hex: "#8B5CF6"),
-                                        isLocked: isDeviceLocked,
-                                        isSelected: currentDestination == .addDevice
-                                    ) {
-                                        onSelect(.addDevice)
+                                    if canAddDeviceMenu {
+                                        drawerItemRow(
+                                            title: isUnitStaff ? "Thêm thiết bị tự mua" : "Thêm thiết bị mới",
+                                            icon: "plus.circle.fill",
+                                            color: Color(hex: "#8B5CF6"),
+                                            isSelected: currentDestination == .addDevice
+                                        ) {
+                                            onSelect(.addDevice)
+                                        }
                                     }
-                                    drawerItemRow(
-                                        title: "Danh mục loại thiết bị",
-                                        icon: "tag.fill",
-                                        color: isDeviceLocked ? Color(hex: "#94A3B8") : Color(hex: "#0EA5E9"),
-                                        isLocked: isDeviceLocked,
-                                        isSelected: currentDestination == .deviceTypes
-                                    ) {
-                                        onSelect(.deviceTypes)
-                                    }
-                                    drawerItemRow(
-                                        title: "Nhật ký thiết bị",
-                                        icon: "clock.arrow.circlepath",
-                                        color: isDeviceLocked ? Color(hex: "#94A3B8") : Color(hex: "#8B5CF6"),
-                                        isLocked: isDeviceLocked,
-                                        isSelected: currentDestination == .lichSu
-                                    ) {
-                                        onSelect(.lichSu)
+                                    if canManageDeviceTypes {
+                                        drawerItemRow(
+                                            title: "Danh mục loại thiết bị",
+                                            icon: "tag.fill",
+                                            color: Color(hex: "#0EA5E9"),
+                                            isSelected: currentDestination == .deviceTypes
+                                        ) {
+                                            onSelect(.deviceTypes)
+                                        }
                                     }
                                 }
                                 .padding(.leading, 6)
@@ -375,7 +371,7 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.userManagement)
                                     }
-                                    if !isHelpdeskReadOnly {
+                                    if isAdmin || (isHelpDesk && allowHelpdeskUserManagement) {
                                         drawerItemRow(
                                             title: "Quản lý phòng ban",
                                             icon: "building.2.fill",
@@ -392,23 +388,21 @@ public struct AppSidebarDrawer: View {
                                         ) {
                                             onSelect(.unitManagement)
                                         }
-                                        if isAdmin || isHelpDesk {
-                                            drawerItemRow(
-                                                title: "Quản lý khu vực",
-                                                icon: "map.circle.fill",
-                                                color: Color(hex: "#F59E0B"),
-                                                isSelected: currentDestination == .regionManagement
-                                            ) {
-                                                onSelect(.regionManagement)
-                                            }
-                                            drawerItemRow(
-                                                title: "Quản lý tổ nghiệp vụ",
-                                                icon: "person.3.fill",
-                                                color: Color(hex: "#8B5CF6"),
-                                                isSelected: currentDestination == .specialistTeams
-                                            ) {
-                                                onSelect(.specialistTeams)
-                                            }
+                                        drawerItemRow(
+                                            title: "Quản lý khu vực",
+                                            icon: "map.circle.fill",
+                                            color: Color(hex: "#F59E0B"),
+                                            isSelected: currentDestination == .regionManagement
+                                        ) {
+                                            onSelect(.regionManagement)
+                                        }
+                                        drawerItemRow(
+                                            title: "Quản lý tổ nghiệp vụ",
+                                            icon: "person.3.fill",
+                                            color: Color(hex: "#8B5CF6"),
+                                            isSelected: currentDestination == .specialistTeams
+                                        ) {
+                                            onSelect(.specialistTeams)
                                         }
                                     }
                                 }
@@ -449,7 +443,7 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.shiftSchedule)
                                     }
-                                    if isManagerOrAdmin || isIncidentHandler {
+                                    if isManagerOrAdmin || hasCustomPersonnelPerm {
                                         drawerItemRow(
                                             title: "Theo dõi KTV Online (Bản đồ)",
                                             icon: "map.fill",
@@ -464,25 +458,15 @@ public struct AppSidebarDrawer: View {
                             }
                         }
 
-                        // --- NHÓM 4: BÁO CÁO & IN ẤN (TẬP TRUNG TOÀN BỘ BÁO CÁO VÀ IN ẤN) ---
+                        // --- NHÓM 4: BÁO CÁO & THỐNG KÊ ---
                         if canViewReportSection {
                             DrawerSectionHeader(
-                                title: "BÁO CÁO & IN ẤN",
+                                title: "BÁO CÁO & THỐNG KÊ",
                                 headerColor: Color(hex: "#FB7185"),
                                 isExpanded: $isReportExpanded
                             )
                             if isReportExpanded {
                             VStack(spacing: 2) {
-                                if enableDeviceManagement {
-                                    drawerItemRow(
-                                        title: "Biểu mẫu & Báo cáo TB",
-                                        icon: "printer.fill",
-                                        color: Color(hex: "#FB7185"),
-                                        isSelected: currentDestination == .printBarcode
-                                    ) {
-                                        onSelect(.printBarcode)
-                                    }
-                                }
                                 if isAdmin || isHelpDesk {
                                     drawerItemRow(
                                         title: "Báo cáo đánh giá SLA KTV",
@@ -504,7 +488,7 @@ public struct AppSidebarDrawer: View {
                                         onSelect(.attendanceReport)
                                     }
                                 }
-                                if enableDeviceManagement {
+                                if canViewDeviceStats {
                                     drawerItemRow(
                                         title: "Thống kê thiết bị",
                                         icon: "chart.pie.fill",
@@ -527,13 +511,15 @@ public struct AppSidebarDrawer: View {
                         )
                         if isSystemExpanded {
                             VStack(spacing: 2) {
-                                drawerItemRow(
-                                    title: "Cài đặt máy quét",
-                                    icon: "qrcode.viewfinder",
-                                    color: Color(hex: "#64748B"),
-                                    isSelected: currentDestination == .peripherals
-                                ) {
-                                    onSelect(.peripherals)
+                                if enableDeviceManagement && !isEndUser && !isSpecialist {
+                                    drawerItemRow(
+                                        title: "Cài đặt máy quét",
+                                        icon: "qrcode.viewfinder",
+                                        color: Color(hex: "#64748B"),
+                                        isSelected: currentDestination == .peripherals
+                                    ) {
+                                        onSelect(.peripherals)
+                                    }
                                 }
                                 if isAdmin {
                                     drawerItemRow(

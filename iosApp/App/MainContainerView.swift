@@ -27,10 +27,10 @@ public struct MainContainerView: View {
 
     public init() {}
 
-    // Các tab chính hiển thị Bottom Navigation Bar & FAB
+    // Các tab chính hiển thị Bottom Navigation Bar
     private var isMainTab: Bool {
         switch currentDestination {
-        case .home, .deviceList, .supportHub, .staffSupport, .peripherals:
+        case .home, .deviceList, .supportHub, .staffSupport, .attendance:
             return true
         default:
             return false
@@ -96,20 +96,12 @@ public struct MainContainerView: View {
                                     destinationView(for: currentDestination, user: user, compId: compId, token: token)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                                // 1. THANH ĐIỀU HƯỚNG DƯỚI (PRO BOTTOM NAVIGATION BAR - 4 TABS)
+                                // 1. THANH ĐIỀU HƯỚNG DƯỚI (PRO BOTTOM NAVIGATION BAR - TINH GỌN THEO VAI TRÒ)
                                 if isMainTab {
-                                    proBottomBar(bottomInset: SafeAreaHelper.bottom(geometry))
+                                    proBottomBar(user: homeViewModel.user.email.isEmpty ? user : homeViewModel.user, bottomInset: SafeAreaHelper.bottom(geometry))
                                 }
                             }
                             .disabled(isDrawerOpen)
-
-                            // 2. NÚT NỔI HỖ TRỢ KỸ THUẬT (FAB - Ẩn khi vào Danh sách hỗ trợ hoặc Danh sách thiết bị)
-                            if isMainTab && currentDestination != .supportHub && currentDestination != .staffSupport && currentDestination != .deviceList {
-                                floatingSupportButton(geometry: geometry)
-                                    .padding(.trailing, 16)
-                                    .padding(.bottom, SafeAreaHelper.bottom(geometry) + 64)
-                                    .zIndex(10)
-                            }
                         }
 
                         // 3. NỀN MỜ VÀ THANH BÊN DRAWER TRƯỢT TỪ BÊN TRÁI
@@ -293,8 +285,9 @@ public struct MainContainerView: View {
                     // MARK: - XỬ LÝ ĐIỀU HƯỚNG TỪ THÔNG BÁO "TIẾP NHẬN" (ĐỒNG BỘ ANDROID MainActivity.handleNotificationIntent)
                     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QLTB_NavigateToTicket"))) { note in
                         guard let tid = note.userInfo?["ticketId"] as? String, !tid.isEmpty else { return }
-                        // Chuyển về tab Hỗ trợ
-                        currentDestination = .staffSupport
+                        // Chuyển về đúng hub Hỗ trợ theo vai trò (KTV/Chuyên viên/HelpDesk/Admin -> .supportHub)
+                        let activeUser = homeViewModel.user.email.isEmpty ? user : homeViewModel.user
+                        currentDestination = activeUser.isEndUser ? .staffSupport : .supportHub
                         // Tìm ticket trong cache hiện tại
                         if let found = supportViewModel.tickets.first(where: { $0.id == tid }) {
                             selectedTicketForChat = found
@@ -329,9 +322,11 @@ public struct MainContainerView: View {
         .ignoresSafeArea()
     }
 
-    // MARK: - PRO BOTTOM BAR (4 TABS CHUẨN ANDROID VỚI SAFE AREA BOTTOM)
-    private func proBottomBar(bottomInset: CGFloat) -> some View {
-        HStack(spacing: 0) {
+    // MARK: - PRO BOTTOM BAR (TINH GỌN THEO VAI TRÒ CHUẨN ANDROID)
+    private func proBottomBar(user: User, bottomInset: CGFloat) -> some View {
+        let canShowDeviceTab = homeViewModel.enableDeviceManagement && (!user.isSpecialist || user.hasPermission("ACCESS_DEVICES"))
+        let canShowAttendanceTab = homeViewModel.enableAttendance && (!user.isEndUser || user.hasPermission("ACCESS_PERSONNEL"))
+        return HStack(spacing: 0) {
             bottomNavItem(
                 title: "Trang chủ",
                 icon: "house.fill",
@@ -340,9 +335,9 @@ public struct MainContainerView: View {
                 currentDestination = .home
             }
 
-            if homeViewModel.enableDeviceManagement {
+            if canShowDeviceTab {
                 bottomNavItem(
-                    title: "Danh sách TB",
+                    title: user.isStaff ? "Thiết bị ĐV" : "Danh sách TB",
                     icon: "laptopcomputer.and.iphone",
                     isSelected: currentDestination == .deviceList
                 ) {
@@ -361,12 +356,14 @@ public struct MainContainerView: View {
                 currentDestination = .supportHub
             }
 
-            bottomNavItem(
-                title: "Máy quét",
-                icon: "qrcode.viewfinder",
-                isSelected: currentDestination == .peripherals
-            ) {
-                currentDestination = .peripherals
+            if canShowAttendanceTab {
+                bottomNavItem(
+                    title: "Chấm công",
+                    icon: "clock.fill",
+                    isSelected: currentDestination == .attendance
+                ) {
+                    currentDestination = .attendance
+                }
             }
         }
         .padding(.top, 8)
@@ -623,7 +620,7 @@ public struct MainContainerView: View {
             }
 
         case .supportRating:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_REPORTS") {
                 AccessRestrictedView(
                     title: "Truy Cập Bị Giới Hạn",
                     message: "Báo cáo đánh giá chất lượng hỗ trợ KTV/chuyên viên chỉ dành riêng cho Cấp Quản lý và Đội ngũ Kỹ thuật.",
@@ -643,7 +640,7 @@ public struct MainContainerView: View {
             )
 
         case .ktvMonitor:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
                 AccessRestrictedView(
                     title: "Phân Hệ Chấm Công Đã Bị Khóa",
                     message: "Tính năng giám sát KTV chỉ dành cho Cấp Quản lý và Bộ phận điều phối.",
@@ -660,7 +657,7 @@ public struct MainContainerView: View {
             PeripheralsView(onBack: { currentDestination = .home })
 
         case .attendanceHistory:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
                 AccessRestrictedView(
                     title: "Phân Hệ Chấm Công Đã Bị Khóa",
                     message: "Phân hệ Chấm công và Lịch trực đã được quản trị viên khóa đối với tài khoản Người dùng.",
@@ -671,7 +668,7 @@ public struct MainContainerView: View {
             }
 
         case .attendance:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
                 AccessRestrictedView(
                     title: "Phân Hệ Chấm Công Đã Bị Khóa",
                     message: "Phân hệ Chấm công và Lịch trực đã được quản trị viên khóa đối với tài khoản Người dùng.",
@@ -689,7 +686,7 @@ public struct MainContainerView: View {
             }
 
         case .attendanceReport:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
                 AccessRestrictedView(
                     title: "Phân Hệ Chấm Công Đã Bị Khóa",
                     message: "Phân hệ Chấm công và Báo cáo công tác phí đã được quản trị viên khóa đối với tài khoản Người dùng.",
@@ -704,7 +701,7 @@ public struct MainContainerView: View {
             }
 
         case .shiftSchedule:
-            if user.isStaff && !user.isTechnician && !user.isSpecialist && !user.isAdmin {
+            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
                 AccessRestrictedView(
                     title: "Lịch Trực Phân Ca Đã Bị Khóa",
                     message: "Lịch trực phân ca chỉ dành cho Kỹ thuật viên và Cấp quản lý.",

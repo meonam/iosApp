@@ -289,7 +289,8 @@ public struct StaffSupportView: View {
         .background(Color.appTopBarColor)
     }
 
-    // MARK: - CHANNEL FILTER CHIPS
+    // MARK: - CHANNEL FILTER CHIPS (Ẩn các kênh = 0 để giao diện Nhân viên gọn sạch)
+    @ViewBuilder
     private var channelFilterChips: some View {
         let isEm = { (t: SupportTicket) in t.source.uppercased() == "EMAIL" || t.externalSenderId.contains("@") }
         let isZa = { (t: SupportTicket) in t.source.uppercased() == "ZALO" || t.externalChannelName.localizedCaseInsensitiveContains("zalo") }
@@ -301,19 +302,28 @@ public struct StaffSupportView: View {
         let zaloCount = activeTickets.filter { isZa($0) }.count
         let emailCount = activeTickets.filter { isEm($0) }.count
         let deptCount = activeTickets.filter { isDept($0) }.count
+        let nonZeroCount = (appCount > 0 ? 1 : 0) + (zaloCount > 0 ? 1 : 0) + (emailCount > 0 ? 1 : 0) + (deptCount > 0 ? 1 : 0)
 
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                channelChip(title: "Tất cả (\(activeTickets.count))", tag: "ALL")
-                channelChip(title: "📱 Ứng dụng (\(appCount))", tag: "APP")
-                if zaloCount > 0 {
-                    channelChip(title: "💬 Zalo (\(zaloCount))", tag: "ZALO")
+        if nonZeroCount > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    channelChip(title: "Tất cả (\(activeTickets.count))", tag: "ALL")
+                    if appCount > 0 || selectedChannel == "APP" {
+                        channelChip(title: "📱 Ứng dụng (\(appCount))", tag: "APP")
+                    }
+                    if zaloCount > 0 || selectedChannel == "ZALO" {
+                        channelChip(title: "💬 Zalo (\(zaloCount))", tag: "ZALO")
+                    }
+                    if emailCount > 0 || selectedChannel == "EMAIL" {
+                        channelChip(title: "✉️ Email (\(emailCount))", tag: "EMAIL")
+                    }
+                    if deptCount > 0 || selectedChannel == "DEPARTMENT" {
+                        channelChip(title: "🏢 Phòng ban (\(deptCount))", tag: "DEPARTMENT")
+                    }
                 }
-                channelChip(title: "✉️ Email (\(emailCount))", tag: "EMAIL")
-                channelChip(title: "🏢 Phòng ban (\(deptCount))", tag: "DEPARTMENT")
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
     }
 

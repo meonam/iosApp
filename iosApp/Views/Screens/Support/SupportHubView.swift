@@ -302,73 +302,84 @@ public struct SupportHubView: View {
         }
     }
 
-    // MARK: - OMNI-CHANNEL FILTER CHIPS (HÌNH 2 - BỎ ZALO)
+    // MARK: - OMNI-CHANNEL FILTER CHIPS (Ẩn các kênh = 0 đối với vai trò không phải Admin/HelpDesk)
+    @ViewBuilder
     private var omniChannelChipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                // Tất cả
-                channelChip(
-                    title: "Tất cả (\(viewModel.allCount))",
-                    icon: nil,
-                    tag: "ALL",
-                    activeBg: Color(hex: "#0B2545"),
-                    activeFg: .white,
-                    inactiveBg: Color(hex: "#F1F5F9"),
-                    inactiveFg: Color(hex: "#475569")
-                )
-
-                // App
-                channelChip(
-                    title: "App (\(viewModel.appCount))",
-                    icon: "iphone",
-                    tag: "APP",
-                    activeBg: Color(hex: "#0F766E"),
-                    activeFg: .white,
-                    inactiveBg: Color(hex: "#F0FDFA"),
-                    inactiveFg: Color(hex: "#0F766E"),
-                    borderColor: Color(hex: "#99F6E4")
-                )
-
-                // Email
-                channelChip(
-                    title: "Email (\(viewModel.emailCount))",
-                    icon: "envelope.fill",
-                    tag: "EMAIL",
-                    activeBg: Color(hex: "#EA4335"),
-                    activeFg: .white,
-                    inactiveBg: Color(hex: "#FFF1F2"),
-                    inactiveFg: Color(hex: "#EA4335"),
-                    borderColor: Color(hex: "#FECDD3")
-                )
-
-                // Zalo (nếu có dữ liệu)
-                if viewModel.zaloCount > 0 {
+        let isHelpDeskOrAdmin = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+        let nonZeroCount = (viewModel.appCount > 0 ? 1 : 0) + (viewModel.emailCount > 0 ? 1 : 0) + (viewModel.zaloCount > 0 ? 1 : 0) + (viewModel.deptCount > 0 ? 1 : 0)
+        if isHelpDeskOrAdmin || nonZeroCount > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    // Tất cả
                     channelChip(
-                        title: "Zalo (\(viewModel.zaloCount))",
-                        icon: "message.fill",
-                        tag: "ZALO",
-                        activeBg: Color(hex: "#0068FF"),
+                        title: "Tất cả (\(viewModel.allCount))",
+                        icon: nil,
+                        tag: "ALL",
+                        activeBg: Color(hex: "#0B2545"),
                         activeFg: .white,
-                        inactiveBg: Color(hex: "#EFF6FF"),
-                        inactiveFg: Color(hex: "#0068FF"),
-                        borderColor: Color(hex: "#BFDBFE")
+                        inactiveBg: Color(hex: "#F1F5F9"),
+                        inactiveFg: Color(hex: "#475569")
                     )
-                }
 
-                // Phòng ban
-                channelChip(
-                    title: "Phòng ban (\(viewModel.deptCount))",
-                    icon: "building.2.fill",
-                    tag: "DEPARTMENT",
-                    activeBg: Color(hex: "#0D9488"),
-                    activeFg: .white,
-                    inactiveBg: Color(hex: "#F0FDFA"),
-                    inactiveFg: Color(hex: "#0D9488"),
-                    borderColor: Color(hex: "#99F6E4")
-                )
+                    // App
+                    if isHelpDeskOrAdmin || viewModel.appCount > 0 || viewModel.filterSource == "APP" {
+                        channelChip(
+                            title: "App (\(viewModel.appCount))",
+                            icon: "iphone",
+                            tag: "APP",
+                            activeBg: Color(hex: "#0F766E"),
+                            activeFg: .white,
+                            inactiveBg: Color(hex: "#F0FDFA"),
+                            inactiveFg: Color(hex: "#0F766E"),
+                            borderColor: Color(hex: "#99F6E4")
+                        )
+                    }
+
+                    // Email
+                    if isHelpDeskOrAdmin || viewModel.emailCount > 0 || viewModel.filterSource == "EMAIL" {
+                        channelChip(
+                            title: "Email (\(viewModel.emailCount))",
+                            icon: "envelope.fill",
+                            tag: "EMAIL",
+                            activeBg: Color(hex: "#EA4335"),
+                            activeFg: .white,
+                            inactiveBg: Color(hex: "#FFF1F2"),
+                            inactiveFg: Color(hex: "#EA4335"),
+                            borderColor: Color(hex: "#FECDD3")
+                        )
+                    }
+
+                    // Zalo (nếu có dữ liệu)
+                    if viewModel.zaloCount > 0 {
+                        channelChip(
+                            title: "Zalo (\(viewModel.zaloCount))",
+                            icon: "message.fill",
+                            tag: "ZALO",
+                            activeBg: Color(hex: "#0068FF"),
+                            activeFg: .white,
+                            inactiveBg: Color(hex: "#EFF6FF"),
+                            inactiveFg: Color(hex: "#0068FF"),
+                            borderColor: Color(hex: "#BFDBFE")
+                        )
+                    }
+
+                    // Phòng ban
+                    if isHelpDeskOrAdmin || viewModel.deptCount > 0 || viewModel.filterSource == "DEPARTMENT" {
+                        channelChip(
+                            title: "Phòng ban (\(viewModel.deptCount))",
+                            icon: "building.2.fill",
+                            tag: "DEPARTMENT",
+                            activeBg: Color(hex: "#0D9488"),
+                            activeFg: .white,
+                            inactiveBg: Color(hex: "#F0FDFA"),
+                            inactiveFg: Color(hex: "#0D9488"),
+                            borderColor: Color(hex: "#99F6E4")
+                        )
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 2)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 2)
         }
     }
 
@@ -589,7 +600,7 @@ public struct SupportHubView: View {
                                         onClick: {
                                             onSelectTicket(ticket)
                                         },
-                                        onDelete: (viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isManager) ? {
+                                        onDelete: (viewModel.user.isAdmin || viewModel.user.isSuperAdmin) ? {
                                             ticketToDelete = ticket
                                             showDeleteSingleConfirm = true
                                         } : nil,

@@ -43,15 +43,39 @@ public struct DeviceListView: View {
     }
 
     private var isAdmin: Bool {
-        viewModel.user.isAdmin || viewModel.user.isSuperAdmin
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isWarehouse
+    }
+
+    private var isDeptManager: Bool {
+        viewModel.user.isManager
+    }
+
+    private var isDeptStaff: Bool {
+        viewModel.user.isDeptStaff
+    }
+
+    private var isTechnician: Bool {
+        viewModel.user.isTechnician
+    }
+
+    private var isUnitStaff: Bool {
+        viewModel.user.isStaff
     }
 
     private var isManager: Bool {
-        isAdmin || viewModel.user.isManager
+        isAdmin || isDeptManager
     }
 
-    private var isStaff: Bool {
-        !isAdmin && !isManager
+    private var canAddDevice: Bool {
+        isAdmin || isDeptManager || isDeptStaff || isUnitStaff
+    }
+
+    private var canBatchAction: Bool {
+        isAdmin || isDeptManager || isDeptStaff
+    }
+
+    private var canFullEdit: Bool {
+        isAdmin || isDeptManager || isDeptStaff
     }
 
     public var body: some View {
@@ -80,50 +104,45 @@ public struct DeviceListView: View {
 
                             Spacer()
 
-                            // Action 1: Chọn nhiều (Batch mode)
-                            Button(action: {
-                                withAnimation {
-                                    viewModel.isBatchModeEnabled.toggle()
-                                    if !viewModel.isBatchModeEnabled {
-                                        viewModel.selectedBatchDeviceIds.removeAll()
+                            // Action 1: Chọn nhiều (Batch mode - Chỉ Admin / Quản lý phòng / NV Phòng ban)
+                            if canBatchAction {
+                                Button(action: {
+                                    withAnimation {
+                                        viewModel.isBatchModeEnabled.toggle()
+                                        if !viewModel.isBatchModeEnabled {
+                                            viewModel.selectedBatchDeviceIds.removeAll()
+                                        }
                                     }
-                                }
-                            }) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(systemName: viewModel.isBatchModeEnabled ? "checklist.checked" : "checklist")
-                                        .font(.system(size: 18))
-                                        .foregroundColor(viewModel.isBatchModeEnabled ? Color.appPrimaryPink : .white)
+                                }) {
+                                    ZStack(alignment: .topTrailing) {
+                                        Image(systemName: viewModel.isBatchModeEnabled ? "checklist.checked" : "checklist")
+                                            .font(.system(size: 18))
+                                            .foregroundColor(viewModel.isBatchModeEnabled ? Color.appPrimaryPink : .white)
 
-                                    if viewModel.isBatchModeEnabled && !viewModel.selectedBatchDeviceIds.isEmpty {
-                                        Text("\(viewModel.selectedBatchDeviceIds.count)")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .padding(3)
-                                            .background(Color.appPrimaryPink)
-                                            .clipShape(Circle())
-                                            .offset(x: 8, y: -8)
+                                        if viewModel.isBatchModeEnabled && !viewModel.selectedBatchDeviceIds.isEmpty {
+                                            Text("\(viewModel.selectedBatchDeviceIds.count)")
+                                                .font(.system(size: 9, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .padding(3)
+                                                .background(Color.appPrimaryPink)
+                                                .clipShape(Circle())
+                                                .offset(x: 8, y: -8)
+                                        }
                                     }
-                                }
-                                .frame(width: 40, height: 40)
-                                .contentShape(Rectangle())
-                            }
-
-                            // Action 2: In tem QR
-                            Button(action: onNavigateToPrint) {
-                                Image(systemName: "printer.fill")
-                                    .font(.system(size: 17))
-                                    .foregroundColor(.white)
                                     .frame(width: 40, height: 40)
                                     .contentShape(Rectangle())
+                                }
                             }
 
-                            // Action 3: Thêm mới
-                            Button(action: onNavigateToAdd) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .frame(width: 40, height: 40)
-                                    .contentShape(Rectangle())
+                            // Action 2: Thêm mới (ẩn với HelpDesk & KTV; Nhân viên đơn vị chỉ thêm TB tự mua)
+                            if canAddDevice {
+                                Button(action: onNavigateToAdd) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 40, height: 40)
+                                        .contentShape(Rectangle())
+                                }
                             }
 
                             // Action 4: Hướng dẫn
@@ -710,14 +729,15 @@ public struct DeviceListView: View {
     private func deviceItemCard(_ device: ThietBi, index: Int) -> some View {
         let isSelectedInBatch = viewModel.selectedBatchDeviceIds.contains(device.id)
         let isLiquidated = device.trangThai == DeviceStatusConstants.statusLiquidated
-        let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let isOwner = !device.createdBy.isNilOrEmpty && device.createdBy!.lowercased() == myEmail
         let isBorrowedByMe = !device.donViMuon.isNilOrEmpty &&
             (device.donViMuon!.caseInsensitiveCompare(viewModel.user.unitId) == .orderedSame ||
              (!device.phongBanMuon.isNilOrEmpty && device.phongBanMuon!.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame))
         let isLentByMe = !device.donViMuon.isNilOrEmpty && !isBorrowedByMe
         let isOnLoan = isBorrowedByMe || isLentByMe
-        let canDeleteThis = !isOnLoan && (isAdmin || (isManager && (device.phongBan?.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame)) || (isStaff && isOwner))
+        let isUnitSelfPurchased = (device.nguonGoc == DeviceOriginConstants.originUnit)
+        let canDeleteThis = !isOnLoan && (isAdmin || (isDeptManager && (device.phongBan?.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame)))
+        let canQuickStatusThis = !isBorrowedByMe && !isOnLoan && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased))
+        let canEditInfoThis = !isBorrowedByMe && (canFullEdit || (isUnitStaff && isUnitSelfPurchased))
 
         return VStack(alignment: .leading, spacing: 8) {
             // HÀNG 1: Tên thiết bị (trái) & Nút thao tác (phải)
@@ -754,8 +774,8 @@ public struct DeviceListView: View {
                             .frame(width: 32, height: 32)
                     }
 
-                    // Đổi trạng thái (nếu không phải đang mượn và chưa thanh lý)
-                    if !isBorrowedByMe && !isOnLoan {
+                    // Đổi trạng thái (Ma trận 4 tầng: Admin/PB/NV-PB/KTV; Nhân viên đơn vị chỉ trên TB tự mua)
+                    if canQuickStatusThis {
                         Button(action: {
                             activeActionDeviceIds = [device.id]
                             showActionBottomSheet = true
@@ -768,20 +788,22 @@ public struct DeviceListView: View {
                         .disabled(isLiquidated)
                     }
 
-                    // Sửa (nếu có quyền)
-                    Button(action: {
-                        editTargetDeviceId = device.id
-                        editTen = device.ten
-                        editSerial = device.serialNumber ?? ""
-                        editNguonGoc = device.originDisplay
-                        showEditDialog = true
-                    }) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 16))
-                            .foregroundColor(isLiquidated ? Color.gray : Color.appSecondaryDarkBlue)
-                            .frame(width: 32, height: 32)
+                    // Sửa thông tin (Admin/PB/NV-PB; Nhân viên đơn vị chỉ trên TB tự mua)
+                    if canEditInfoThis {
+                        Button(action: {
+                            editTargetDeviceId = device.id
+                            editTen = device.ten
+                            editSerial = device.serialNumber ?? ""
+                            editNguonGoc = isUnitStaff ? DeviceOriginConstants.originUnit : device.originDisplay
+                            showEditDialog = true
+                        }) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 16))
+                                .foregroundColor(isLiquidated ? Color.gray : Color.appSecondaryDarkBlue)
+                                .frame(width: 32, height: 32)
+                        }
+                        .disabled(isLiquidated)
                     }
-                    .disabled(isLiquidated)
 
                     // Xóa
                     if canDeleteThis {
@@ -1050,35 +1072,52 @@ public struct DeviceListView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Color.appSecondaryDarkBlue)
 
-                    Menu {
-                        ForEach(DeviceOriginConstants.allOrigins, id: \.self) { og in
-                            Button(action: { editNguonGoc = og }) {
-                                Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
-                            }
-                        }
-                    } label: {
+                    if isUnitStaff {
                         HStack {
-                            Text("\(DeviceOriginConstants.getIcon(for: editNguonGoc)) \(editNguonGoc)")
+                            Text("🏬 \(DeviceOriginConstants.originUnit)")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(Color.appTextPrimary)
-
+                                .foregroundColor(Color.appTextSecondary)
                             Spacer()
-
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 12, weight: .bold))
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 12))
                                 .foregroundColor(Color.appTextSecondary)
                         }
                         .padding(12)
-                        .background(Color.appSurface)
+                        .background(Color.gray.opacity(0.1))
                         .cornerRadius(10)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+                    } else {
+                        Menu {
+                            ForEach(DeviceOriginConstants.allOrigins, id: \.self) { og in
+                                Button(action: { editNguonGoc = og }) {
+                                    Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text("\(DeviceOriginConstants.getIcon(for: editNguonGoc)) \(editNguonGoc)")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(Color.appTextPrimary)
+
+                                Spacer()
+
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(Color.appTextSecondary)
+                            }
+                            .padding(12)
+                            .background(Color.appSurface)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+                        }
                     }
                 }
 
                 Spacer()
 
                 Button(action: {
-                    viewModel.updateDeviceInfo(oldId: editTargetDeviceId, newTen: editTen, newId: editTargetDeviceId, newNguonGoc: editNguonGoc, newSerialNumber: editSerial)
+                    let finalOrigin = isUnitStaff ? DeviceOriginConstants.originUnit : editNguonGoc
+                    viewModel.updateDeviceInfo(oldId: editTargetDeviceId, newTen: editTen, newId: editTargetDeviceId, newNguonGoc: finalOrigin, newSerialNumber: editSerial)
                     showEditDialog = false
                     showToast("✅ Đã cập nhật thiết bị")
                 }) {

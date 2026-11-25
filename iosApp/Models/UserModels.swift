@@ -180,6 +180,11 @@ public struct User: Identifiable, Codable, Hashable {
         return !isSuperAdmin && !isAdmin && !isHelpDesk && !isWarehouse && !isManager && !isTechnician && !isSpecialist && !isDeptStaff
     }
 
+    /// Người dùng cuối (gồm Nhân viên đơn vị + Nhân viên phòng ban) — không thuộc nhóm IT/Quản lý vận hành chấm công
+    public var isEndUser: Bool {
+        return isStaff || isDeptStaff
+    }
+
     public func hasPermission(_ permissionId: String) -> Bool {
         if isAdmin || isSuperAdmin { return true }
         return permissions.contains(permissionId)
@@ -197,9 +202,10 @@ public struct User: Identifiable, Codable, Hashable {
         if isHelpDesk { return "Phòng Helpdesk" }
         if isWarehouse { return "Quản trị kho" }
         if isManager { return "Quản lý phòng ban" }
+        if isDeptStaff { return "Nhân viên phòng ban" }
         if isSpecialist { return "Chuyên viên" }
         if isTechnician { return "KTV" }
-        return "Nhân viên"
+        return "Nhân viên đơn vị"
     }
 
     public var roleDisplayName: String {

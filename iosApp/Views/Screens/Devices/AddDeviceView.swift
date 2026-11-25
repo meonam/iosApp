@@ -78,9 +78,12 @@ public struct AddDeviceView: View {
         return viewModel.departments.first ?? "Phòng Kế Toán"
     }
 
+    private var isUnitStaffMode: Bool {
+        viewModel.user.isStaff
+    }
+
     private var canManageType: Bool {
-        let role = viewModel.user.role.lowercased()
-        return role == "admin" || role == "phongban" || role == "quanly"
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isWarehouse || viewModel.user.isManager || viewModel.user.isDeptStaff
     }
 
     public var body: some View {
@@ -102,7 +105,7 @@ public struct AddDeviceView: View {
                         .contentShape(Rectangle())
                 }
 
-                            Text("Thêm thiết bị mới")
+                            Text(isUnitStaffMode ? "Thêm thiết bị tự mua" : "Thêm thiết bị mới")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(.white)
 
@@ -134,6 +137,9 @@ public struct AddDeviceView: View {
         .onAppear {
             if id.isEmpty && !initialDeviceId.isEmpty {
                 id = initialDeviceId
+            }
+            if isUnitStaffMode {
+                selectedNguonGoc = DeviceOriginConstants.originUnit
             }
             viewModel.loadDeviceTypes()
             viewModel.loadDepartmentsAndUnits()
@@ -460,34 +466,54 @@ public struct AddDeviceView: View {
                 }
             }
 
-            // 4.1 NGUỒN GỐC TÀI SẢN
+            // 4.1 NGUỒN GỐC TÀI SẢN (Khóa cố định Đơn vị tự mua sắm cho Nhân viên đơn vị)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Nguồn gốc tài sản")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
 
-                Menu {
-                    ForEach(DeviceOriginConstants.allOrigins, id: \.self) { og in
-                        Button(action: { selectedNguonGoc = og }) {
-                            Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
-                        }
-                    }
-                } label: {
+                if isUnitStaffMode {
                     HStack {
-                        Text("\(DeviceOriginConstants.getIcon(for: selectedNguonGoc)) \(selectedNguonGoc)")
+                        Text("🏬 \(DeviceOriginConstants.originUnit)")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(Color.appTextPrimary)
-
+                            .foregroundColor(Color.appTextSecondary)
                         Spacer()
-
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 12))
                             .foregroundColor(Color.appTextSecondary)
                     }
                     .padding(12)
-                    .background(Color.appSurface)
+                    .background(Color.gray.opacity(0.1))
                     .cornerRadius(10)
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+
+                    Text("Nhân viên đơn vị chỉ được nhập thiết bị tự mua tại đơn vị.")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color.appTextSecondary)
+                } else {
+                    Menu {
+                        ForEach(DeviceOriginConstants.allOrigins, id: \.self) { og in
+                            Button(action: { selectedNguonGoc = og }) {
+                                Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("\(DeviceOriginConstants.getIcon(for: selectedNguonGoc)) \(selectedNguonGoc)")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(Color.appTextPrimary)
+
+                            Spacer()
+
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(Color.appTextSecondary)
+                        }
+                        .padding(12)
+                        .background(Color.appSurface)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+                    }
                 }
             }
 
@@ -693,6 +719,8 @@ public struct AddDeviceView: View {
 
         let cleanSerial = serialNumber.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let finalOrigin = isUnitStaffMode ? DeviceOriginConstants.originUnit : selectedNguonGoc
+
         viewModel.addDevice(
             id: cleanId,
             ten: cleanTen,
@@ -700,7 +728,7 @@ public struct AddDeviceView: View {
             phongBan: userPhongBan,
             loai: selectedLoaiThietBi,
             customStatus: selectedStatus,
-            nguonGoc: selectedNguonGoc,
+            nguonGoc: finalOrigin,
             serialNumber: cleanSerial.isEmpty ? nil : cleanSerial,
             donViMuon: donViMuon.isEmpty ? nil : donViMuon,
             phongBanMuon: phongBanMuon.isEmpty ? nil : phongBanMuon,
@@ -720,7 +748,7 @@ public struct AddDeviceView: View {
                 self.nguoiMuon = ""
                 self.ngayHenTra = ""
                 self.selectedStatus = DeviceStatusConstants.statusInStock
-                self.selectedNguonGoc = DeviceOriginConstants.originDept
+                self.selectedNguonGoc = self.isUnitStaffMode ? DeviceOriginConstants.originUnit : DeviceOriginConstants.originDept
                 self.selectedLoaiThietBi = ""
                 self.isIdChecked = false
                 self.isIdExisting = false

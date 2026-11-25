@@ -650,8 +650,10 @@ public struct HomeScreenView: View {
                 return ("🔧 Kỹ thuật viên", Color(hex: "#16A34A").opacity(0.15), Color(hex: "#16A34A"))
             } else if viewModel.user.isManager {
                 return ("👔 Quản lý phòng ban", Color(hex: "#2563EB").opacity(0.15), Color(hex: "#2563EB"))
+            } else if viewModel.user.isDeptStaff {
+                return ("🏛️ Nhân viên phòng ban", Color(hex: "#0EA5E9").opacity(0.15), Color(hex: "#0EA5E9"))
             } else {
-                return ("👤 Nhân viên", Color.gray.opacity(0.15), Color.secondary)
+                return ("👤 Nhân viên đơn vị", Color.gray.opacity(0.15), Color.secondary)
             }
         }()
 
@@ -664,15 +666,18 @@ public struct HomeScreenView: View {
             .cornerRadius(6)
     }
 
-    // MARK: - 2. DASHBOARD STATS (3 THẺ NGANG)
+    // MARK: - 2. DASHBOARD STATS (TINH GỌN THEO VAI TRÒ)
     private var dashboardStatsRow: some View {
-        HStack(spacing: 8) {
-            // Thẻ 1: Tổng thiết bị (Chỉ hiện khi BẬT Quản lý TB)
-            if viewModel.enableDeviceManagement {
+        let user = viewModel.user
+        let showDeviceCard = viewModel.enableDeviceManagement && (!user.isSpecialist || user.hasPermission("ACCESS_DEVICES"))
+        let canUseAttendance = viewModel.enableAttendance && (!user.isEndUser || user.hasPermission("ACCESS_PERSONNEL"))
+        return HStack(spacing: 8) {
+            // Thẻ 1: Tổng thiết bị (Ẩn với Chuyên viên trừ khi được cấp ACCESS_DEVICES)
+            if showDeviceCard {
                 statsCardItem(
                     title: "Thiết bị",
                     count: "\(viewModel.totalDevicesCount)",
-                    subtitle: viewModel.user.isStaff ? "Của tôi" : "Tổng quản lý",
+                    subtitle: user.isStaff ? "Tại đơn vị" : "Tổng quản lý",
                     icon: "laptopcomputer.and.iphone",
                     accentColor: Color(hex: "#2563EB"),
                     bgColor: Color(hex: "#EFF6FF")
@@ -683,8 +688,8 @@ public struct HomeScreenView: View {
 
             // Thẻ 2: Sự cố kỹ thuật OPEN
             let openCount = viewModel.openTicketsCount
-            let isAdmOrHd = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
-            let isTech = viewModel.user.isTechnician || viewModel.user.isSpecialist
+            let isAdmOrHd = user.isAdmin || user.isSuperAdmin || user.isHelpDesk
+            let isTech = user.isTechnician || user.isSpecialist
 
             let ticketColor = openCount > 0 ? Color(hex: "#DC2626") : Color(hex: "#16A34A")
             let ticketBg = openCount > 0 ? Color(hex: "#FEF2F2") : Color(hex: "#F0FDF4")
@@ -710,23 +715,17 @@ public struct HomeScreenView: View {
                 onNavigate(.supportHub)
             }
 
-            // Thẻ 3: Điểm danh GPS (Luôn hiển thị Điểm danh, khóa với Nhân viên thường trừ khi có quyền ACCESS_PERSONNEL)
-            let hasCustomPersonnelPerm = viewModel.user.hasPermission("ACCESS_PERSONNEL")
-            let canUseAttendance = viewModel.enableAttendance && (!viewModel.user.isStaff || viewModel.user.isTechnician || viewModel.user.isSpecialist || hasCustomPersonnelPerm)
-            statsCardItem(
-                title: "Điểm danh",
-                count: "GPS",
-                subtitle: canUseAttendance ? "Vào / Ra ca" : "Đã khóa",
-                icon: canUseAttendance ? "clock.fill" : "lock.fill",
-                accentColor: canUseAttendance ? Color(hex: "#0D9488") : Color(hex: "#64748B"),
-                bgColor: canUseAttendance ? Color(hex: "#F0FDFA") : Color(hex: "#F1F5F9")
-            ) {
-                if canUseAttendance {
+            // Thẻ 3: Điểm danh GPS (Chỉ hiển thị cho vai trò có quyền chấm công, không hiển thị thẻ bị khóa cho Nhân viên)
+            if canUseAttendance {
+                statsCardItem(
+                    title: "Điểm danh",
+                    count: "GPS",
+                    subtitle: "Vào / Ra ca",
+                    icon: "clock.fill",
+                    accentColor: Color(hex: "#0D9488"),
+                    bgColor: Color(hex: "#F0FDFA")
+                ) {
                     onNavigate(.attendance)
-                } else if !viewModel.enableAttendance {
-                    accessRestrictedMessage = "Phân hệ Chấm công & Nhân sự đang tạm khóa cho toàn bộ doanh nghiệp."
-                } else {
-                    accessRestrictedMessage = "Phân hệ Điểm danh GPS đã được quản trị viên khóa đối với tài khoản Nhân viên thường.\nBạn không có quyền truy cập chức năng này."
                 }
             }
         }
@@ -817,10 +816,17 @@ public struct HomeScreenView: View {
         .buttonStyle(PlainButtonStyle())
     }
 
-    // MARK: - 3. TRUY CẬP NHANH CHỨC NĂNG (8 LỐI TẮT CHÍNH)
+    // MARK: - 3. TRUY CẬP NHANH CHỨC NĂNG (TINH GỌN THEO VAI TRÒ)
     private var quickAccessSection: some View {
-        let hasCustomPersonnelPerm = viewModel.user.hasPermission("ACCESS_PERSONNEL")
-        let hasCustomReportsPerm = viewModel.user.hasPermission("ACCESS_REPORTS")
+        let user = viewModel.user
+        let hasCustomPersonnelPerm = user.hasPermission("ACCESS_PERSONNEL")
+        let hasCustomDevicePerm = user.hasPermission("ACCESS_DEVICES")
+        let canUseDevice = viewModel.enableDeviceManagement && (!user.isSpecialist || hasCustomDevicePerm)
+        let canAddDeviceShortcut = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isManager || user.isDeptStaff || user.isStaff)
+        let canQrScanShortcut = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isManager || user.isDeptStaff || user.isTechnician || user.isHelpDesk)
+        let canViewDeviceStats = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isHelpDesk || user.isManager || user.isDeptStaff)
+        let canUseAttendance = viewModel.enableAttendance && (!user.isEndUser || hasCustomPersonnelPerm)
+
         return VStack(spacing: 12) {
             // Header
             HStack {
@@ -828,118 +834,141 @@ public struct HomeScreenView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                 Spacer()
-                Text("5 lối tắt chính")
+                Text("Lối tắt theo vai trò")
                     .font(.system(size: 11))
                     .foregroundColor(Color.gray)
             }
             .padding(.horizontal, 4)
 
-            if viewModel.enableDeviceManagement {
-                // Hàng 1: Quét QR | Thêm TB (In tem QR chỉ thực hiện trên Web & Desktop)
+            if user.isEndUser {
+                // Nhân viên đơn vị / Nhân viên phòng ban: Chỉ hiện lối tắt được dùng, không hiện thẻ bị khóa
                 HStack(spacing: 8) {
                     quickAccessCard(
-                        icon: "qrcode.viewfinder",
-                        label: "Quét QR",
+                        icon: "headphones",
+                        label: "Gửi hỗ trợ",
                         iconColor: Color(hex: "#E11D48"),
                         bgColor: Color(hex: "#FFE4E6")
                     ) {
-                        activeSheet = .qrScanner
+                        onNavigate(.supportHub)
                     }
 
-                    quickAccessCard(
-                        icon: "plus.app.fill",
-                        label: "Thêm TB",
-                        iconColor: Color(hex: "#2563EB"),
-                        bgColor: Color(hex: "#DBEAFE")
-                    ) {
-                        activeSheet = .addDevice(initialId: "")
-                    }
-                }
-
-                // Hàng 2: Chấm công | Phân ca | Thống kê
-                HStack(spacing: 8) {
-                    // Chấm công (KTV, Chuyên viên, Quản lý, Admin được truy cập)
-                    quickAccessCard(
-                        icon: "chart.bar.xaxis",
-                        label: "Chấm công",
-                        iconColor: Color(hex: "#059669"),
-                        bgColor: Color(hex: "#D1FAE5")
-                    ) {
-                        if !viewModel.enableAttendance {
-                            accessRestrictedMessage = "Phân hệ Chấm công & Nhân sự đang tạm khóa cho toàn bộ doanh nghiệp."
-                        } else if viewModel.user.isStaff && !viewModel.user.isTechnician && !viewModel.user.isSpecialist && !hasCustomPersonnelPerm {
-                            accessRestrictedMessage = "Báo cáo Chấm công & Công tác phí chỉ dành cho Kỹ thuật viên, Chuyên viên và Cấp quản lý.\nBạn không có quyền truy cập trang này."
-                        } else {
-                            onNavigate(.attendanceReport)
+                    if canAddDeviceShortcut {
+                        quickAccessCard(
+                            icon: "plus.app.fill",
+                            label: user.isStaff ? "TB tự mua" : "Thêm TB",
+                            iconColor: Color(hex: "#2563EB"),
+                            bgColor: Color(hex: "#DBEAFE")
+                        ) {
+                            activeSheet = .addDevice(initialId: "")
                         }
                     }
 
-                    // Phân ca (KTV, Chuyên viên, Quản lý, Admin được truy cập)
                     quickAccessCard(
-                        icon: "calendar",
-                        label: "Phân ca",
-                        iconColor: Color(hex: "#7C3AED"),
-                        bgColor: Color(hex: "#EDE9FE")
-                    ) {
-                        if !viewModel.enableAttendance {
-                            accessRestrictedMessage = "Phân hệ Chấm công & Lịch trực đang tạm khóa cho toàn bộ doanh nghiệp."
-                        } else if viewModel.user.isStaff && !viewModel.user.isTechnician && !viewModel.user.isSpecialist && !hasCustomPersonnelPerm {
-                            accessRestrictedMessage = "Lịch trực và Phân ca kỹ thuật chỉ dành cho Kỹ thuật viên, Chuyên viên và Cấp quản lý.\nBạn không có quyền truy cập trang này."
-                        } else {
-                            onNavigate(.shiftSchedule)
-                        }
-                    }
-
-                    // Thống kê
-                    quickAccessCard(
-                        icon: "chart.pie.fill",
-                        label: "Thống kê",
+                        icon: "questionmark.circle.fill",
+                        label: "Hướng dẫn",
                         iconColor: Color(hex: "#D97706"),
                         bgColor: Color(hex: "#FEF3C7")
                     ) {
-                        if viewModel.user.isStaff && !hasCustomReportsPerm {
-                            accessRestrictedMessage = "Phân hệ Báo cáo & Thống kê đã được quản trị viên khóa đối với tài khoản Người dùng."
-                        } else {
+                        activeSheet = .guide
+                    }
+                }
+
+                if user.isDeptStaff && canViewDeviceStats {
+                    HStack(spacing: 8) {
+                        quickAccessCard(
+                            icon: "qrcode.viewfinder",
+                            label: "Quét QR",
+                            iconColor: Color(hex: "#E11D48"),
+                            bgColor: Color(hex: "#FFE4E6")
+                        ) {
+                            activeSheet = .qrScanner
+                        }
+
+                        quickAccessCard(
+                            icon: "chart.pie.fill",
+                            label: "Thống kê TB",
+                            iconColor: Color(hex: "#059669"),
+                            bgColor: Color(hex: "#D1FAE5")
+                        ) {
                             activeSheet = .statistics
                         }
                     }
                 }
             } else {
-                // Khi TẮT Quản lý TB: chỉ hiển thị các lối tắt không liên quan thiết bị
-                HStack(spacing: 8) {
-                    quickAccessCard(
-                        icon: "chart.bar.xaxis",
-                        label: "Chấm công",
-                        iconColor: Color(hex: "#059669"),
-                        bgColor: Color(hex: "#D1FAE5")
-                    ) {
-                        if viewModel.user.isStaff && !viewModel.user.isTechnician && !viewModel.user.isSpecialist {
-                            accessRestrictedMessage = "Báo cáo Chấm công & Công tác phí chỉ dành cho Kỹ thuật viên, Chuyên viên và Cấp quản lý.\nBạn không có quyền truy cập trang này."
+                if canQrScanShortcut || canAddDeviceShortcut {
+                    HStack(spacing: 8) {
+                        if canQrScanShortcut {
+                            quickAccessCard(
+                                icon: "qrcode.viewfinder",
+                                label: "Quét QR",
+                                iconColor: Color(hex: "#E11D48"),
+                                bgColor: Color(hex: "#FFE4E6")
+                            ) {
+                                activeSheet = .qrScanner
+                            }
+                        }
+
+                        if canAddDeviceShortcut {
+                            quickAccessCard(
+                                icon: "plus.app.fill",
+                                label: "Thêm TB",
+                                iconColor: Color(hex: "#2563EB"),
+                                bgColor: Color(hex: "#DBEAFE")
+                            ) {
+                                activeSheet = .addDevice(initialId: "")
+                            }
                         } else {
-                            onNavigate(.attendanceReport)
+                            quickAccessCard(
+                                icon: "headphones",
+                                label: "Hỗ trợ",
+                                iconColor: Color(hex: "#0284C7"),
+                                bgColor: Color(hex: "#E0F2FE")
+                            ) {
+                                onNavigate(.supportHub)
+                            }
                         }
                     }
+                }
 
-                    quickAccessCard(
-                        icon: "calendar",
-                        label: "Phân ca",
-                        iconColor: Color(hex: "#7C3AED"),
-                        bgColor: Color(hex: "#EDE9FE")
-                    ) {
-                        if viewModel.user.isStaff && !viewModel.user.isTechnician && !viewModel.user.isSpecialist {
-                            accessRestrictedMessage = "Lịch trực và Phân ca kỹ thuật chỉ dành cho Kỹ thuật viên, Chuyên viên và Cấp quản lý.\nBạn không có quyền truy cập trang này."
-                        } else {
+                HStack(spacing: 8) {
+                    if canUseAttendance {
+                        quickAccessCard(
+                            icon: "chart.bar.xaxis",
+                            label: "Chấm công",
+                            iconColor: Color(hex: "#059669"),
+                            bgColor: Color(hex: "#D1FAE5")
+                        ) {
+                            onNavigate(.attendanceReport)
+                        }
+
+                        quickAccessCard(
+                            icon: "calendar",
+                            label: "Phân ca",
+                            iconColor: Color(hex: "#7C3AED"),
+                            bgColor: Color(hex: "#EDE9FE")
+                        ) {
                             onNavigate(.shiftSchedule)
                         }
                     }
 
-                    quickAccessCard(
-                        icon: "headphones",
-                        label: "Hỗ trợ",
-                        iconColor: Color(hex: "#E11D48"),
-                        bgColor: Color(hex: "#FFE4E6")
-                    ) {
-                        onNavigate(.supportHub)
+                    if canViewDeviceStats {
+                        quickAccessCard(
+                            icon: "chart.pie.fill",
+                            label: "Thống kê",
+                            iconColor: Color(hex: "#D97706"),
+                            bgColor: Color(hex: "#FEF3C7")
+                        ) {
+                            activeSheet = .statistics
+                        }
+                    } else {
+                        quickAccessCard(
+                            icon: "headphones",
+                            label: "Hỗ trợ",
+                            iconColor: Color(hex: "#E11D48"),
+                            bgColor: Color(hex: "#FFE4E6")
+                        ) {
+                            onNavigate(.supportHub)
+                        }
                     }
                 }
             }
@@ -1185,9 +1214,9 @@ public struct HomeScreenView: View {
                     )
 
                     guideSection(
-                        icon: "printer.fill",
-                        title: "3. In Tem Nhãn & Ngoại Vi 🖨️",
-                        desc: "Tab Ngoại vi cho phép kết nối máy in nhiệt Bluetooth 58mm/80mm và máy in mạng LAN để in tem mã vạch tài sản nhanh chóng."
+                        icon: "qrcode.viewfinder",
+                        title: "3. Quét Mã QR & Quản Lý Tài Sản 📱",
+                        desc: "Sử dụng camera điện thoại hoặc máy quét mã vạch (trong menu Cài đặt máy quét) để tra cứu và cập nhật trạng thái thiết bị. In tem nhãn QR thực hiện trên Web Portal và ứng dụng Desktop."
                     )
 
                     guideSection(
