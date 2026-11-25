@@ -597,7 +597,7 @@ public struct CreateTicketSheetView: View {
                 leading: Button("Hủy", action: onCancel),
                 trailing: Group {
                     if currentStep == 0 {
-                        Button("Tiếp tục") {
+                        Button("Nhập nội dung") {
                             withAnimation { currentStep = 1 }
                         }
                         .font(.system(size: 14, weight: .bold))
@@ -709,11 +709,68 @@ public struct CreateTicketSheetView: View {
     private var step0View: some View {
         Form {
             Section(header: Text("Phạm vi hỗ trợ")) {
-                Picker("Phạm vi", selection: $ticketScope) {
-                    Text("Đơn vị (Chi nhánh)").tag("UNIT")
-                    Text("Phòng ban nội bộ").tag("DEPARTMENT")
+                HStack(spacing: 8) {
+                    Button(action: { ticketScope = "UNIT" }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bicycle")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(ticketScope == "UNIT" ? .blue : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("KTV Đơn vị")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(ticketScope == "UNIT" ? .blue : .primary)
+                                    .lineLimit(1)
+                                Text("Đến đơn vị/Từ xa")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .background(ticketScope == "UNIT" ? Color.blue.opacity(0.10) : Color(.secondarySystemGroupedBackground))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(ticketScope == "UNIT" ? Color.blue : Color(.separator), lineWidth: ticketScope == "UNIT" ? 1.5 : 0.8)
+                        )
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+
+                    Button(action: {
+                        ticketScope = "DEPARTMENT"
+                        if category == "HARDWARE" { category = "SOFTWARE" }
+                    }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "building.2.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(ticketScope == "DEPARTMENT" ? .purple : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Chuyên viên phòng ban")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(ticketScope == "DEPARTMENT" ? .purple : .primary)
+                                    .lineLimit(2)
+                                Text("Khối ứng dụng")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .background(ticketScope == "DEPARTMENT" ? Color.purple.opacity(0.10) : Color(.secondarySystemGroupedBackground))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(ticketScope == "DEPARTMENT" ? Color.purple : Color(.separator), lineWidth: ticketScope == "DEPARTMENT" ? 1.5 : 0.8)
+                        )
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(PlainButtonStyle())
                 }
-                .pickerStyle(SegmentedPickerStyle())
+                .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                .listRowBackground(Color.clear)
             }
 
             Section(header: Text("Phân loại sự cố")) {
