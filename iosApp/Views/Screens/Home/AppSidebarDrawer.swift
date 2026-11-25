@@ -4,6 +4,7 @@ import SwiftUI
 public enum DrawerDestination: Identifiable {
     case home
     case deviceList
+    case liquidationRequests
     case addDevice
     case printBarcode
     case deviceTypes
@@ -34,6 +35,7 @@ public enum DrawerDestination: Identifiable {
         switch self {
         case .home: return "home"
         case .deviceList: return "deviceList"
+        case .liquidationRequests: return "liquidationRequests"
         case .addDevice: return "addDevice"
         case .printBarcode: return "printBarcode"
         case .deviceTypes: return "deviceTypes"
@@ -328,6 +330,14 @@ public struct AppSidebarDrawer: View {
                                         isSelected: currentDestination == .deviceList
                                     ) {
                                         onSelect(.deviceList)
+                                    }
+                                    drawerItemRow(
+                                        title: "Đề nghị thanh lý (ISO)",
+                                        icon: "doc.text.fill",
+                                        color: Color(hex: "#F59E0B"),
+                                        isSelected: currentDestination == .liquidationRequests
+                                    ) {
+                                        onSelect(.liquidationRequests)
                                     }
                                     if canAddDeviceMenu {
                                         drawerItemRow(

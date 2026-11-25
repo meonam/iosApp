@@ -531,6 +531,20 @@ public struct MainContainerView: View {
                 }
             }
 
+        case .liquidationRequests:
+            if !homeViewModel.enableDeviceManagement {
+                AccessRestrictedView(
+                    title: "Phân Hệ Thiết Bị Đã Tắt",
+                    message: "Tính năng Đề nghị thanh lý thiết bị đang tạm tắt theo cấu hình doanh nghiệp.",
+                    onBack: { currentDestination = .home }
+                )
+            } else {
+                LiquidationRequestView(
+                    deviceViewModel: deviceViewModel,
+                    onBack: { currentDestination = .deviceList }
+                )
+            }
+
         case .addDevice:
             if !homeViewModel.enableDeviceManagement {
                 AccessRestrictedView(

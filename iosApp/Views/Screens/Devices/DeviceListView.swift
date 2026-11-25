@@ -10,6 +10,7 @@ public struct DeviceListView: View {
     // Navigation Sheets / Covers
     @State private var activeActionDeviceIds: [String] = []
     @State private var showActionBottomSheet: Bool = false
+    @State private var actionSheetLoanOnly: Bool = false
     @State private var selectedDeviceForDetail: String? = nil
     @State private var selectedDeviceForHistory: String? = nil
     @State private var showScanner: Bool = false
@@ -453,6 +454,7 @@ public struct DeviceListView: View {
                             Spacer()
 
                             Button(action: {
+                                actionSheetLoanOnly = false
                                 activeActionDeviceIds = Array(viewModel.selectedBatchDeviceIds)
                                 showActionBottomSheet = true
                             }) {
@@ -533,7 +535,12 @@ public struct DeviceListView: View {
             ModernActionBottomSheetView(
                 deviceIds: activeActionDeviceIds,
                 viewModel: viewModel,
-                onDismiss: { showActionBottomSheet = false },
+                loanOnlyMode: actionSheetLoanOnly,
+                hideLiquidationOption: isUnitStaff,
+                onDismiss: {
+                    showActionBottomSheet = false
+                    actionSheetLoanOnly = false
+                },
                 onUpdateStatus: { newStatus, note, dvMuon, pbMuon, ngMuon, henTra in
                     for devId in activeActionDeviceIds {
                         viewModel.handleScanAndUpdateStatus(
@@ -734,10 +741,20 @@ public struct DeviceListView: View {
              (!device.phongBanMuon.isNilOrEmpty && device.phongBanMuon!.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame))
         let isLentByMe = !device.donViMuon.isNilOrEmpty && !isBorrowedByMe
         let isOnLoan = isBorrowedByMe || isLentByMe
+        let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isOwnCreator = !myEmail.isEmpty && !device.createdBy.isNilOrEmpty &&
+            device.createdBy!.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmail
         let isUnitSelfPurchased = (device.nguonGoc == DeviceOriginConstants.originUnit)
-        let canDeleteThis = !isOnLoan && (isAdmin || (isDeptManager && (device.phongBan?.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame)))
-        let canQuickStatusThis = !isBorrowedByMe && !isOnLoan && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased))
-        let canEditInfoThis = !isBorrowedByMe && (canFullEdit || (isUnitStaff && isUnitSelfPurchased))
+        // Quy tắc chính chủ: Nhân viên đơn vị chỉ được Sửa & Xóa thiết bị Tự mua do chính mình tạo
+        let canDeleteThis = !isOnLoan && (
+            isAdmin ||
+            (isDeptManager && (device.phongBan?.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame)) ||
+            (isUnitStaff && isUnitSelfPurchased && isOwnCreator)
+        )
+        let canQuickStatusThis = !isBorrowedByMe && !isOnLoan && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
+        // Phương án 2: Nhân viên đơn vị được phép bấm Cho mượn tạm thiết bị Phòng ban cấp tại đơn vị mình
+        let canLoanOnlyThis = isUnitStaff && !isUnitSelfPurchased && !isBorrowedByMe && !isOnLoan && !isLiquidated
+        let canEditInfoThis = !isBorrowedByMe && (canFullEdit || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
 
         return VStack(alignment: .leading, spacing: 8) {
             // HÀNG 1: Tên thiết bị (trái) & Nút thao tác (phải)
@@ -774,9 +791,10 @@ public struct DeviceListView: View {
                             .frame(width: 32, height: 32)
                     }
 
-                    // Đổi trạng thái (Ma trận 4 tầng: Admin/PB/NV-PB/KTV; Nhân viên đơn vị chỉ trên TB tự mua)
+                    // Đổi trạng thái (Ma trận 4 tầng: Admin/PB/NV-PB/KTV; Nhân viên đơn vị chỉ trên TB tự mua của chính mình)
                     if canQuickStatusThis {
                         Button(action: {
+                            actionSheetLoanOnly = false
                             activeActionDeviceIds = [device.id]
                             showActionBottomSheet = true
                         }) {
@@ -786,6 +804,18 @@ public struct DeviceListView: View {
                                 .frame(width: 32, height: 32)
                         }
                         .disabled(isLiquidated)
+                    } else if canLoanOnlyThis {
+                        // Phương án 2: Cho mượn tạm thiết bị Phòng ban cấp
+                        Button(action: {
+                            actionSheetLoanOnly = true
+                            activeActionDeviceIds = [device.id]
+                            showActionBottomSheet = true
+                        }) {
+                            Image(systemName: "arrow.left.arrow.right.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundColor(Color(hex: "#7E22CE"))
+                                .frame(width: 32, height: 32)
+                        }
                     }
 
                     // Sửa thông tin (Admin/PB/NV-PB; Nhân viên đơn vị chỉ trên TB tự mua)
@@ -1160,6 +1190,8 @@ public struct DeviceListView: View {
 public struct ModernActionBottomSheetView: View {
     var deviceIds: [String]
     @ObservedObject var viewModel: DeviceViewModel
+    var loanOnlyMode: Bool = false
+    var hideLiquidationOption: Bool = false
     var onDismiss: () -> Void
     var onUpdateStatus: (String, String, String?, String?, String?, String?) -> Void
 
@@ -1172,11 +1204,21 @@ public struct ModernActionBottomSheetView: View {
     @State private var nguoiMuon: String = ""
     @State private var ngayHenTra: String = ""
 
+    private var allowedStatuses: [String] {
+        if loanOnlyMode {
+            return [DeviceStatusConstants.statusOnLoan]
+        }
+        if hideLiquidationOption {
+            return DeviceStatusConstants.allStatuses.filter { $0 != DeviceStatusConstants.statusLiquidated }
+        }
+        return DeviceStatusConstants.allStatuses
+    }
+
     public var body: some View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Áp dụng cho \(deviceIds.count) thiết bị đã chọn:")
+                    Text(loanOnlyMode ? "Ghi nhận cho đơn vị khác mượn tạm:" : "Áp dụng cho \(deviceIds.count) thiết bị đã chọn:")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(Color.appTextSecondary)
 
@@ -1187,7 +1229,7 @@ public struct ModernActionBottomSheetView: View {
                             .foregroundColor(Color.appSecondaryDarkBlue)
 
                         Menu {
-                            ForEach(DeviceStatusConstants.allStatuses, id: \.self) { st in
+                            ForEach(allowedStatuses, id: \.self) { st in
                                 Button(st) { selectedStatus = st }
                             }
                         } label: {
@@ -1309,11 +1351,16 @@ public struct ModernActionBottomSheetView: View {
                 .padding(16)
             }
             .background(Color.appBackground)
-            .navigationTitle("Cập nhật trạng thái")
+            .navigationTitle(loanOnlyMode ? "Cho mượn tạm thiết bị" : "Cập nhật trạng thái")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng") { onDismiss() }
+                }
+            }
+            .onAppear {
+                if loanOnlyMode {
+                    selectedStatus = DeviceStatusConstants.statusOnLoan
                 }
             }
         }

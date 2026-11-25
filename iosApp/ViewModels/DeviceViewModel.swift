@@ -93,11 +93,11 @@ public class DeviceViewModel: ObservableObject {
                            ["HELPDESK", "HELP_DESK", "HD"].contains(r) || r.contains("HELPDESK") || d.contains("HELPDESK") ||
                            ["WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO"].contains(r) || r.contains("WAREHOUSE") || r.contains("KHO") || d.contains("KHO")
 
-        // - Quản lý phòng ban (isDeptManager): Thấy thiết bị thuộc các đơn vị hoặc phòng ban mình quản lý
-        let isDeptManager = !isFullAccess && (
+        // - Quản lý phòng ban (isDeptManager): Không gộp DEPT_STAFF
+        let isDeptManager = !isFullAccess && !user.isDeptStaff && (
             user.isManager ||
             ["PHONGBAN", "QUANLY", "MANAGER", "LEADER", "TRUONGPHONG", "PHOPHONG"].contains(r) ||
-            r.contains("PHONG") || r.contains("QUANLY") || r.contains("TRUONG") || r.contains("MANAGER")
+            r.contains("QUANLY") || r.contains("TRUONG") || r.contains("MANAGER")
         )
 
         // - Kỹ thuật viên / Chuyên viên (isTechnician)
