@@ -45,11 +45,18 @@ public struct LiquidationRequestView: View {
     @State private var isSubmittingReview: Bool = false
     @State private var toastMsg: String? = nil
 
-    // Create Form State
+    // Create Form State (Scan-to-add + Staging Table + Per-row Delete)
     @State private var formTitle: String = ""
     @State private var formReason: String = ""
     @State private var formIsoCode: String = "BM-ISO-TL"
-    @State private var selectedDevIds: Set<String> = []
+    @State private var selectedDevIds: [String] = []
+    @State private var itemNotes: [String: String] = [:]
+    @State private var manualCodeInput: String = ""
+    @State private var scanFeedback: (Bool, String)? = nil
+    @State private var showScannerInCreate: Bool = false
+    @State private var showManualPicker: Bool = false
+    @State private var pickerSearch: String = ""
+    @State private var onlyBrokenFilter: Bool = false
     @State private var isSubmittingCreate: Bool = false
 
     private var user: User { deviceViewModel.user }
@@ -99,6 +106,58 @@ public struct LiquidationRequestView: View {
         return false
     }
 
+    private func extractCode(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://"),
+           let comps = URLComponents(string: trimmed) {
+            if let q = comps.queryItems?.first(where: { ["id", "initialId", "deviceId"].contains($0.name) })?.value, !q.isEmpty {
+                return q
+            }
+            if let last = comps.url?.lastPathComponent, !last.isEmpty {
+                return last
+            }
+        }
+        return trimmed
+    }
+
+    private func handleScanAdd(_ rawCode: String) {
+        let clean = extractCode(rawCode)
+        guard !clean.isEmpty else { return }
+        let pendingIds = Set(requests.filter { $0.status == "PENDING" }.flatMap { $0.items.map { $0.deviceId } })
+        let matched = deviceViewModel.rawDevices.first {
+            $0.id.caseInsensitiveCompare(clean) == .orderedSame ||
+            ($0.serialNumber ?? "").caseInsensitiveCompare(clean) == .orderedSame
+        }
+
+        guard let dev = matched else {
+            scanFeedback = (false, "❌ Không tìm thấy mã/Serial \"\(clean)\" trong hệ thống")
+            return
+        }
+        if dev.trangThai == DeviceStatusConstants.statusLiquidated {
+            scanFeedback = (false, "⚠️ [\(dev.id)] đã ở trạng thái Đã thanh lý")
+            return
+        }
+        if dev.trangThai == DeviceStatusConstants.statusOnLoan || !(dev.donViMuon ?? "").isEmpty {
+            scanFeedback = (false, "⚠️ [\(dev.id)] đang cho mượn — cần thu hồi trước")
+            return
+        }
+        if pendingIds.contains(dev.id) {
+            scanFeedback = (false, "⏳ [\(dev.id)] đang nằm trong phiếu chờ duyệt khác")
+            return
+        }
+        if user.isStaff && !user.donVi.isEmpty && dev.tenDonVi.caseInsensitiveCompare(user.donVi) != .orderedSame {
+            scanFeedback = (false, "🚫 [\(dev.id)] thuộc đơn vị \(dev.tenDonVi), không thuộc đơn vị bạn")
+            return
+        }
+        if selectedDevIds.contains(dev.id) {
+            scanFeedback = (false, "ℹ️ [\(dev.id)] \(dev.ten) đã có sẵn trong bảng")
+            return
+        }
+        selectedDevIds.append(dev.id)
+        scanFeedback = (true, "✅ Đã thêm [\(dev.id)] \(dev.ten) vào bảng đề nghị!")
+        manualCodeInput = ""
+    }
+
     public var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottom) {
@@ -119,7 +178,7 @@ public struct LiquidationRequestView: View {
                                 Text("Đề nghị thanh lý (ISO)")
                                     .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(.white)
-                                Text("Lập & phê duyệt thanh lý tài sản")
+                                Text("Quét QR lập danh sách & duyệt thanh lý")
                                     .font(.system(size: 11))
                                     .foregroundColor(.white.opacity(0.8))
                             }
@@ -136,6 +195,9 @@ public struct LiquidationRequestView: View {
                                     formReason = ""
                                     formIsoCode = "BM-ISO-TL"
                                     selectedDevIds = []
+                                    itemNotes = [:]
+                                    manualCodeInput = ""
+                                    scanFeedback = nil
                                     showCreateSheet = true
                                 }) {
                                     Image(systemName: "plus")
@@ -176,9 +238,11 @@ public struct LiquidationRequestView: View {
                             if canCreate {
                                 Button(action: {
                                     selectedDevIds = []
+                                    itemNotes = [:]
+                                    scanFeedback = nil
                                     showCreateSheet = true
                                 }) {
-                                    Text("+ Lập đề nghị thanh lý (ISO)")
+                                    Text("📷 Quét QR lập đề nghị thanh lý (ISO)")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundColor(.white)
                                         .padding(.horizontal, 16)
@@ -364,13 +428,197 @@ public struct LiquidationRequestView: View {
         let eligible = deviceViewModel.filteredDevices.filter { dev in
             dev.trangThai != DeviceStatusConstants.statusLiquidated &&
             dev.trangThai != DeviceStatusConstants.statusOnLoan &&
-            dev.donViMuon.isNilOrEmpty &&
+            (dev.donViMuon ?? "").isEmpty &&
             !pendingIds.contains(dev.id)
+        }
+        let stagedDevices: [ThietBi] = selectedDevIds.compactMap { sid in
+            deviceViewModel.rawDevices.first(where: { $0.id == sid })
         }
 
         return NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    // 1. SCAN BAR (QR CAMERA + QUICK CODE INPUT)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "qrcode.viewfinder")
+                                .foregroundColor(Color.appPrimaryPink)
+                            Text("Quét mã tự điền vào bảng")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(Color.appSecondaryDarkBlue)
+                            Spacer()
+                            Button(action: { showScannerInCreate = true }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "camera.fill")
+                                    Text("Quét QR")
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.appSecondaryDarkBlue)
+                                .cornerRadius(8)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField("Nhập nhanh Mã TB / Serial...", text: $manualCodeInput)
+                                .font(.system(size: 13))
+                                .padding(10)
+                                .background(Color.appSurface)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
+
+                            Button(action: { handleScanAdd(manualCodeInput) }) {
+                                Text("Thêm")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(Color(hex: "#2563EB"))
+                                    .cornerRadius(8)
+                            }
+                        }
+
+                        if let fb = scanFeedback {
+                            Text(fb.1)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(fb.0 ? Color(hex: "#15803D") : Color(hex: "#92400E"))
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(fb.0 ? Color(hex: "#DCFCE7") : Color(hex: "#FEF3C7"))
+                                .cornerRadius(8)
+                        }
+                    }
+                    .padding(12)
+                    .background(Color(hex: "#EFF6FF"))
+                    .cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#BFDBFE")))
+
+                    // 2. STAGING TABLE WITH PER-ROW DELETE
+                    HStack {
+                        Text("Bảng thiết bị thanh lý (\(stagedDevices.count))")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color.appSecondaryDarkBlue)
+                        Spacer()
+                        if !stagedDevices.isEmpty {
+                            Button("Xóa tất cả") {
+                                selectedDevIds = []
+                                itemNotes = [:]
+                            }
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                        }
+                    }
+
+                    if stagedDevices.isEmpty {
+                        Text("Chưa có thiết bị nào. Quét mã QR/Barcode ở trên hoặc mở chọn thủ công bên dưới.")
+                            .font(.system(size: 12))
+                            .foregroundColor(.gray)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.gray.opacity(0.06))
+                            .cornerRadius(10)
+                    } else {
+                        ForEach(Array(stagedDevices.enumerated()), id: \.element.id) { idx, dev in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(idx + 1). [\(dev.id)] \(dev.ten)")
+                                            .font(.system(size: 12.5, weight: .bold))
+                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                        let og = dev.nguonGoc == DeviceOriginConstants.originUnit ? "🏬 Tự mua" : "🏛️ PB cấp"
+                                        Text("\(og) • \(dev.phongBan ?? "")")
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(Color.appTextSecondary)
+                                    }
+                                    Spacer()
+                                    Button(action: {
+                                        selectedDevIds.removeAll { $0 == dev.id }
+                                        itemNotes.removeValue(forKey: dev.id)
+                                    }) {
+                                        Image(systemName: "trash.fill")
+                                            .font(.system(size: 15))
+                                            .foregroundColor(Color(hex: "#DC2626"))
+                                            .padding(6)
+                                    }
+                                }
+
+                                TextField("Tình trạng hư hỏng riêng máy này (tuỳ chọn)...", text: Binding(
+                                    get: { itemNotes[dev.id] ?? "" },
+                                    set: { itemNotes[dev.id] = $0 }
+                                ))
+                                .font(.system(size: 11.5))
+                                .padding(8)
+                                .background(Color.white)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FECDD3")))
+                            }
+                            .padding(10)
+                            .background(Color(hex: "#FFF1F2"))
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#FECDD3")))
+                        }
+                    }
+
+                    // 3. COLLAPSIBLE MANUAL PICKER
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button(action: { showManualPicker.toggle() }) {
+                            HStack {
+                                Text("Hoặc chọn thủ công (\(eligible.count) TB khả dụng)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(Color.appSecondaryDarkBlue)
+                                Spacer()
+                                Image(systemName: showManualPicker ? "chevron.up" : "chevron.down")
+                                    .foregroundColor(Color.appTextSecondary)
+                            }
+                        }
+
+                        if showManualPicker {
+                            TextField("Tìm mã TB, S/N, tên máy...", text: $pickerSearch)
+                                .font(.system(size: 12.5))
+                                .padding(8)
+                                .background(Color.white)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
+
+                            Toggle("⚠️ Chỉ hiện máy đang Hỏng / Sửa", isOn: $onlyBrokenFilter)
+                                .font(.system(size: 12, weight: .medium))
+
+                            let filteredPicker = eligible.filter { dev in
+                                let okBroken = !onlyBrokenFilter || dev.trangThai.localizedCaseInsensitiveContains("hỏng") || dev.trangThai.localizedCaseInsensitiveContains("sửa") || dev.trangThai.localizedCaseInsensitiveContains("bảo hành")
+                                let okSearch = pickerSearch.isEmpty || dev.id.localizedCaseInsensitiveContains(pickerSearch) || dev.ten.localizedCaseInsensitiveContains(pickerSearch) || (dev.serialNumber ?? "").localizedCaseInsensitiveContains(pickerSearch)
+                                return okBroken && okSearch
+                            }
+                            ForEach(filteredPicker.prefix(30)) { dev in
+                                let isSel = selectedDevIds.contains(dev.id)
+                                Button(action: {
+                                    if isSel { selectedDevIds.removeAll { $0 == dev.id } } else { selectedDevIds.append(dev.id) }
+                                }) {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: isSel ? "checkmark.square.fill" : "square")
+                                            .foregroundColor(isSel ? Color.appPrimaryPink : .gray)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("[\(dev.id)] \(dev.ten)")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundColor(Color.appTextPrimary)
+                                            Text("\(dev.trangThai) • \(dev.phongBan ?? "")")
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(Color.appTextSecondary)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(6)
+                                }
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.gray.opacity(0.05))
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder))
+
+                    // 4. ISO METADATA
                     TextField("Tiêu đề phiếu đề nghị...", text: $formTitle)
                         .padding(10)
                         .background(Color.appSurface)
@@ -383,58 +631,24 @@ public struct LiquidationRequestView: View {
                         .cornerRadius(8)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
 
-                    TextField("Lý do thanh lý * (hư hỏng / hết khấu hao...)", text: $formReason)
+                    TextField("Lý do thanh lý chung * (hư hỏng / hết khấu hao...)", text: $formReason)
                         .padding(10)
                         .background(Color.appSurface)
                         .cornerRadius(8)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
 
-                    Text("Chọn thiết bị (\(selectedDevIds.count) đã chọn):")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
-
-                    if eligible.isEmpty {
-                        Text("Không có thiết bị khả dụng nào.")
-                            .font(.system(size: 12))
-                            .foregroundColor(.gray)
-                    } else {
-                        ForEach(eligible) { dev in
-                            let isSel = selectedDevIds.contains(dev.id)
-                            Button(action: {
-                                if isSel { selectedDevIds.remove(dev.id) } else { selectedDevIds.insert(dev.id) }
-                            }) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: isSel ? "checkmark.square.fill" : "square")
-                                        .foregroundColor(isSel ? Color.appPrimaryPink : .gray)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("[\(dev.id)] \(dev.ten)")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundColor(Color.appTextPrimary)
-                                        Text("\(dev.tenDonVi) • \(dev.phongBan ?? "")")
-                                            .font(.system(size: 11))
-                                            .foregroundColor(Color.appTextSecondary)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(8)
-                                .background(isSel ? Color.appPrimaryPink.opacity(0.08) : Color.appSurface)
-                                .cornerRadius(8)
-                            }
-                        }
-                    }
-
                     Button(action: {
-                        Task { await submitCreate(eligible: eligible) }
+                        Task { await submitCreate(staged: stagedDevices) }
                     }) {
-                        Text(isSubmittingCreate ? "Đang gửi duyệt..." : "Gửi Phòng ban duyệt (\(selectedDevIds.count) TB)")
+                        Text(isSubmittingCreate ? "Đang gửi duyệt..." : "Gửi Phòng ban duyệt (\(stagedDevices.count) TB)")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background((selectedDevIds.isEmpty || formReason.trimmingCharacters(in: .whitespaces).isEmpty || isSubmittingCreate) ? Color.gray : Color.appPrimaryPink)
+                            .background((stagedDevices.isEmpty || formReason.trimmingCharacters(in: .whitespaces).isEmpty || isSubmittingCreate) ? Color.gray : Color.appPrimaryPink)
                             .cornerRadius(10)
                     }
-                    .disabled(selectedDevIds.isEmpty || formReason.trimmingCharacters(in: .whitespaces).isEmpty || isSubmittingCreate)
+                    .disabled(stagedDevices.isEmpty || formReason.trimmingCharacters(in: .whitespaces).isEmpty || isSubmittingCreate)
                 }
                 .padding(16)
             }
@@ -444,6 +658,17 @@ public struct LiquidationRequestView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Hủy") { showCreateSheet = false }
                 }
+            }
+            .sheet(isPresented: $showScannerInCreate) {
+                QRScannerView(
+                    onScanResult: { scannedCode in
+                        self.handleScanAdd(scannedCode)
+                        self.showScannerInCreate = false
+                    },
+                    onDismiss: {
+                        self.showScannerInCreate = false
+                    }
+                )
             }
         }
     }
@@ -552,24 +777,24 @@ public struct LiquidationRequestView: View {
         isLoading = false
     }
 
-    private func submitCreate(eligible: [ThietBi]) async {
+    private func submitCreate(staged: [ThietBi]) async {
         isSubmittingCreate = true
-        let chosen = eligible.filter { selectedDevIds.contains($0.id) }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd"
         let code = "TL-\(df.string(from: Date()))-\(Int.random(in: 100...999))"
-        let targetDonVi = user.donVi.isEmpty ? (chosen.first?.tenDonVi ?? "Đơn vị") : user.donVi
-        let depts = Array(Set(chosen.compactMap { $0.phongBan?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).joined(separator: ", ")
+        let targetDonVi = user.donVi.isEmpty ? (staged.first?.tenDonVi ?? "Đơn vị") : user.donVi
+        let depts = Array(Set(staged.compactMap { $0.phongBan?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).joined(separator: ", ")
         let targetPb = depts.isEmpty ? (user.departmentId.isEmpty ? "Phòng quản lý thiết bị" : user.departmentId) : depts
         let cleanTitle = formTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Đề nghị thanh lý \(chosen.count) thiết bị — \(targetDonVi)"
+            ? "Đề nghị thanh lý \(staged.count) thiết bị — \(targetDonVi)"
             : formTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanReason = formReason.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanIso = formIsoCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "BM-ISO-TL" : formIsoCode.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let itemsArr: [[String: Any]] = chosen.map { d in
-            [
+        let itemsArr: [[String: Any]] = staged.map { d in
+            let rowNote = (itemNotes[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return [
                 "mapValue": [
                     "fields": [
                         "deviceId": ["stringValue": d.id],
@@ -580,7 +805,7 @@ public struct LiquidationRequestView: View {
                         "tenDonVi": ["stringValue": d.tenDonVi],
                         "phongBan": ["stringValue": d.phongBan ?? ""],
                         "previousStatus": ["stringValue": d.trangThai],
-                        "conditionNote": ["stringValue": cleanReason]
+                        "conditionNote": ["stringValue": rowNote.isEmpty ? cleanReason : rowNote]
                     ]
                 ]
             ]

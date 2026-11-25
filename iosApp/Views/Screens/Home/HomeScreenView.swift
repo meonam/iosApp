@@ -855,7 +855,7 @@ public struct HomeScreenView: View {
                     if canAddDeviceShortcut {
                         quickAccessCard(
                             icon: "plus.app.fill",
-                            label: user.isStaff ? "TB tự mua" : "Thêm TB",
+                            label: "Thêm TB",
                             iconColor: Color(hex: "#2563EB"),
                             bgColor: Color(hex: "#DBEAFE")
                         ) {

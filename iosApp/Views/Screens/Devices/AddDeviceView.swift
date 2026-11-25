@@ -15,6 +15,7 @@ public struct AddDeviceView: View {
     @State private var selectedLoaiThietBi: String = ""
     @State private var selectedStatus: String = DeviceStatusConstants.statusInStock
     @State private var selectedNguonGoc: String = DeviceOriginConstants.originDept
+    @State private var selectedIssuingDept: String = ""
 
     // Loan details (Đang cho mượn)
     @State private var donViMuon: String = ""
@@ -105,7 +106,7 @@ public struct AddDeviceView: View {
                         .contentShape(Rectangle())
                 }
 
-                            Text(isUnitStaffMode ? "Thêm thiết bị tự mua" : "Thêm thiết bị mới")
+                            Text("Thêm thiết bị mới")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(.white)
 
@@ -139,7 +140,8 @@ public struct AddDeviceView: View {
                 id = initialDeviceId
             }
             if isUnitStaffMode {
-                selectedNguonGoc = DeviceOriginConstants.originUnit
+                selectedStatus = DeviceStatusConstants.statusInUse
+                selectedNguonGoc = DeviceOriginConstants.originDept
             }
             viewModel.loadDeviceTypes()
             viewModel.loadDepartmentsAndUnits()
@@ -466,45 +468,60 @@ public struct AddDeviceView: View {
                 }
             }
 
-            // 4.1 NGUỒN GỐC TÀI SẢN (Khóa cố định Đơn vị tự mua sắm cho Nhân viên đơn vị)
+            // 4.1 NGUỒN GỐC TÀI SẢN (Kiểu 2B: Nhân viên đơn vị được chọn Phòng ban cấp phát hoặc Đơn vị tự mua sắm)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Nguồn gốc tài sản")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
 
-                if isUnitStaffMode {
+                let allowedOrigins = isUnitStaffMode
+                    ? [DeviceOriginConstants.originDept, DeviceOriginConstants.originUnit]
+                    : DeviceOriginConstants.allOrigins
+
+                Menu {
+                    ForEach(allowedOrigins, id: \.self) { og in
+                        Button(action: { selectedNguonGoc = og }) {
+                            Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
+                        }
+                    }
+                } label: {
                     HStack {
-                        Text("🏬 \(DeviceOriginConstants.originUnit)")
+                        Text("\(DeviceOriginConstants.getIcon(for: selectedNguonGoc)) \(selectedNguonGoc)")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(Color.appTextSecondary)
+                            .foregroundColor(Color.appTextPrimary)
+
                         Spacer()
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 12))
+
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundColor(Color.appTextSecondary)
                     }
                     .padding(12)
-                    .background(Color.gray.opacity(0.1))
+                    .background(Color.appSurface)
                     .cornerRadius(10)
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+                }
 
-                    Text("Nhân viên đơn vị chỉ được nhập thiết bị tự mua tại đơn vị.")
-                        .font(.system(size: 11))
-                        .foregroundColor(Color.appTextSecondary)
-                } else {
+                // Khi chọn Phòng ban cấp phát: cho phép chọn chính xác Phòng ban cấp (VD: Phòng CNTT, Hành chính, Kế toán...)
+                if selectedNguonGoc == DeviceOriginConstants.originDept {
+                    let deptList = Array(Set(viewModel.departments + [userPhongBan].filter { !$0.isEmpty })).sorted()
+                    let activeDept = selectedIssuingDept.isEmpty ? userPhongBan : selectedIssuingDept
+
+                    Text("Phòng ban cấp phát *")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.appSecondaryDarkBlue)
+                        .padding(.top, 6)
+
                     Menu {
-                        ForEach(DeviceOriginConstants.allOrigins, id: \.self) { og in
-                            Button(action: { selectedNguonGoc = og }) {
-                                Text("\(DeviceOriginConstants.getIcon(for: og)) \(og)")
-                            }
+                        ForEach(deptList, id: \.self) { d in
+                            Button(d) { selectedIssuingDept = d }
                         }
                     } label: {
                         HStack {
-                            Text("\(DeviceOriginConstants.getIcon(for: selectedNguonGoc)) \(selectedNguonGoc)")
+                            Text(activeDept.isEmpty ? "Chọn phòng ban cấp phát..." : activeDept)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(Color.appTextPrimary)
-
                             Spacer()
-
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(Color.appTextSecondary)
@@ -719,13 +736,14 @@ public struct AddDeviceView: View {
 
         let cleanSerial = serialNumber.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let finalOrigin = isUnitStaffMode ? DeviceOriginConstants.originUnit : selectedNguonGoc
+        let finalOrigin = selectedNguonGoc
+        let finalPhongBan = (finalOrigin == DeviceOriginConstants.originDept && !selectedIssuingDept.isEmpty) ? selectedIssuingDept : userPhongBan
 
         viewModel.addDevice(
             id: cleanId,
             ten: cleanTen,
             donVi: userDonVi,
-            phongBan: userPhongBan,
+            phongBan: finalPhongBan,
             loai: selectedLoaiThietBi,
             customStatus: selectedStatus,
             nguonGoc: finalOrigin,
@@ -747,8 +765,7 @@ public struct AddDeviceView: View {
                 self.phongBanMuon = ""
                 self.nguoiMuon = ""
                 self.ngayHenTra = ""
-                self.selectedStatus = DeviceStatusConstants.statusInStock
-                self.selectedNguonGoc = self.isUnitStaffMode ? DeviceOriginConstants.originUnit : DeviceOriginConstants.originDept
+                self.selectedStatus = self.isUnitStaffMode ? DeviceStatusConstants.statusInUse : DeviceStatusConstants.statusInStock
                 self.selectedLoaiThietBi = ""
                 self.isIdChecked = false
                 self.isIdExisting = false

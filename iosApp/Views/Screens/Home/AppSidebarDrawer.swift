@@ -341,7 +341,7 @@ public struct AppSidebarDrawer: View {
                                     }
                                     if canAddDeviceMenu {
                                         drawerItemRow(
-                                            title: isUnitStaff ? "Thêm thiết bị tự mua" : "Thêm thiết bị mới",
+                                            title: "Thêm thiết bị mới",
                                             icon: "plus.circle.fill",
                                             color: Color(hex: "#8B5CF6"),
                                             isSelected: currentDestination == .addDevice
