@@ -38,12 +38,20 @@
         <string>UIInterfaceOrientationPortrait</string>
     </array>
 
-    <!-- CHẾ ĐỘ NỀN CHO ÂM THANH & CẢNH BÁO ĐIỀU PHỐI (BACKGROUND MODES) -->
+    <!-- CHẾ ĐỘ NỀN CHO ÂM THANH, GPS LỘ TRÌNH KTV & CẢNH BÁO ĐIỀU PHỐI (BACKGROUND MODES) -->
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
         <string>fetch</string>
-            </array>
+        <string>location</string>
+    </array>
+
+    <!-- CHO PHÉP MỞ GOOGLE MAPS / APPLE MAPS DẪN ĐƯỜNG -->
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>comgooglemaps</string>
+        <string>maps</string>
+    </array>
 
     <!-- QUYỀN CAMERA ĐỂ QUÉT MÃ VẠCH & MÃ QR -->
     <key>NSCameraUsageDescription</key>

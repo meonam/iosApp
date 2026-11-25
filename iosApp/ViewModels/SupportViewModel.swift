@@ -2811,7 +2811,10 @@ public class SupportViewModel: ObservableObject {
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
             let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
 
-            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).destName&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            if !isCoTech {
+                mask += "&updateMask.fieldPaths=handlingMethod"
+            }
 
             var trackingMap: [String: Any] = [
                 "ticketId": ["stringValue": ticketId],
@@ -2827,14 +2830,16 @@ public class SupportViewModel: ObservableObject {
                 "destLat": ["doubleValue": destLat],
                 "destLng": ["doubleValue": destLng],
                 "destAddress": ["stringValue": destAddress],
+                "destName": ["stringValue": destAddress],
                 "distanceKm": ["doubleValue": distanceKm],
                 "etaMinutes": ["integerValue": String(etaMinutes)],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
 
-            if !routeCoordinates.isEmpty {
+            let validRoute = routeCoordinates.filter { $0.count >= 2 }
+            if !validRoute.isEmpty {
                 mask += "&updateMask.fieldPaths=\(fieldPrefix).routeCoordinates"
-                let coordsArray: [[String: Any]] = routeCoordinates.map { pt in
+                let coordsArray: [[String: Any]] = validRoute.map { pt in
                     ["mapValue": ["fields": [
                         "lat": ["doubleValue": pt[0]],
                         "lng": ["doubleValue": pt[1]]
@@ -2863,11 +2868,13 @@ public class SupportViewModel: ObservableObject {
                     sanitizedKey: ["mapValue": ["fields": trackingMap]]
                 ]]]
             } else {
+                f["handlingMethod"] = ["stringValue": "ONSITE"]
                 f["tracking"] = ["mapValue": ["fields": trackingMap]]
             }
 
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
             _ = await DatabaseHelper.executeSafeRequest(request)
+            await self.pushTechnicianLiveLocation(lat: startLat, lng: startLng, timestamp: now)
 
             sendMessage(ticketId: ticketId, text: msg)
             self.fetchTickets()
@@ -2912,9 +2919,10 @@ public class SupportViewModel: ObservableObject {
                 trackingFields["traveledDistanceKm"] = ["doubleValue": traveledKm]
             }
 
-            if !routeCoordinates.isEmpty {
+            let validRoute = routeCoordinates.filter { $0.count >= 2 }
+            if !validRoute.isEmpty {
                 mask += "&updateMask.fieldPaths=\(fieldPrefix).routeCoordinates"
-                let coordsArray: [[String: Any]] = routeCoordinates.map { pt in
+                let coordsArray: [[String: Any]] = validRoute.map { pt in
                     ["mapValue": ["fields": [
                         "lat": ["doubleValue": pt[0]],
                         "lng": ["doubleValue": pt[1]]
@@ -2947,7 +2955,31 @@ public class SupportViewModel: ObservableObject {
             let body: [String: Any] = ["fields": fieldsPayload]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             _ = await DatabaseHelper.executeSafeRequest(request)
+            await self.pushTechnicianLiveLocation(lat: currentLat, lng: currentLng, timestamp: now)
         }
+    }
+
+    private func pushTechnicianLiveLocation(lat: Double, lng: Double, timestamp: Int64) async {
+        guard lat != 0, lng != 0, !companyId.isEmpty else { return }
+        let cleanEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: "/", with: "_")
+        guard !cleanEmail.isEmpty else { return }
+        let encoded = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
+        let mask = "updateMask.fieldPaths=email&updateMask.fieldPaths=name&updateMask.fieldPaths=phone&updateMask.fieldPaths=lat&updateMask.fieldPaths=lng&updateMask.fieldPaths=lastUpdatedAt"
+        guard let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/technician_locations/\(encoded)?\(mask)") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "PATCH"
+        if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let fields: [String: Any] = [
+            "email": ["stringValue": user.email],
+            "name": ["stringValue": user.fullName],
+            "phone": ["stringValue": user.phone],
+            "lat": ["doubleValue": lat],
+            "lng": ["doubleValue": lng],
+            "lastUpdatedAt": ["integerValue": String(timestamp)]
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": fields])
+        _ = await DatabaseHelper.executeSafeRequest(req)
     }
 
     public func markArrived(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
@@ -2955,7 +2987,7 @@ public class SupportViewModel: ObservableObject {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
             let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
-            let mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).isArrivedVerified&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            let mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).isArrivedVerified&updateMask.fieldPaths=\(fieldPrefix).arrivedAt&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else { completion?(false); return }
 
@@ -2969,6 +3001,7 @@ public class SupportViewModel: ObservableObject {
             let trackingFields: [String: Any] = [
                 "status": ["stringValue": "ARRIVED"],
                 "isArrivedVerified": ["booleanValue": true],
+                "arrivedAt": ["integerValue": String(now)],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
             var f: [String: Any] = [
@@ -2992,10 +3025,15 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    public func switchToRemote(ticketId: String, isSpecialist: Bool = false, completion: ((Bool) -> Void)? = nil) {
+    public func switchToRemote(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let mask = "updateMask.fieldPaths=handlingMethod&updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+            let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            if !isCoTech {
+                mask += "&updateMask.fieldPaths=handlingMethod"
+            }
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else { completion?(false); return }
 
@@ -3004,18 +3042,26 @@ public class SupportViewModel: ObservableObject {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-            let title = isSpecialist ? "Chuyên viên" : "KTV"
-            let msg = "💻 [Tiếp nhận ca] \(title) \(user.fullName) đã chọn phương án: XỬ LÝ TỪ XA."
+            let title = isSpecialist ? (isCoTech ? "Chuyên viên phối hợp" : "Chuyên viên") : (isCoTech ? "KTV phối hợp" : "KTV")
+            let msg = isCoTech
+                ? "💻 [Phối hợp] \(title) \(user.fullName) đã dừng di chuyển và hỗ trợ từ xa."
+                : "💻 [Tiếp nhận ca] \(title) \(user.fullName) đã chọn phương án: XỬ LÝ TỪ XA."
             let trackingFields: [String: Any] = [
                 "status": ["stringValue": "CANCELLED"],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
-            let f: [String: Any] = [
-                "handlingMethod": ["stringValue": "REMOTE"],
-                "tracking": ["mapValue": ["fields": trackingFields]],
+            var f: [String: Any] = [
                 "lastMessage": ["stringValue": msg],
                 "lastMessageAt": ["integerValue": String(now)]
             ]
+            if isCoTech {
+                f["collaboratorTrackings"] = ["mapValue": ["fields": [
+                    sanitizedKey: ["mapValue": ["fields": trackingFields]]
+                ]]]
+            } else {
+                f["handlingMethod"] = ["stringValue": "REMOTE"]
+                f["tracking"] = ["mapValue": ["fields": trackingFields]]
+            }
 
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
             _ = await DatabaseHelper.executeSafeRequest(request)
@@ -3029,7 +3075,7 @@ public class SupportViewModel: ObservableObject {
     public func cancelTrip(ticketId: String, reason: String = "HelpDesk hủy chuyến", completion: ((Bool) -> Void)? = nil) {
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let mask = "updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=tracking.cancelReason&updateMask.fieldPaths=tracking.cancelledAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            let mask = "updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=tracking.cancelReason&updateMask.fieldPaths=tracking.cancelledAt&updateMask.fieldPaths=tracking.lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else { completion?(false); return }
 

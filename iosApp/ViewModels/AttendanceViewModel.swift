@@ -272,9 +272,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     public nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
 
-        // Bỏ qua toạ độ âm (lỗi phần cứng)
-        if loc.horizontalAccuracy < 0 {
+        // Bỏ qua toạ độ âm, sai số quá lớn (>100m) hoặc GPS giả lập (Fake GPS)
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 100.0 {
             return
+        }
+        if #available(iOS 15.0, *) {
+            if loc.sourceInformation?.isSimulatedBySoftware == true {
+                Task { @MainActor in
+                    self.currentAddress = "⚠️ Phát hiện GPS giả lập! Vui lòng tắt ứng dụng giả định vị."
+                }
+                return
+            }
         }
 
         Task { @MainActor in
@@ -366,14 +374,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if appleAddr.isEmpty {
                 appleAddr = String(format: "Tọa độ: %.5f, %.5f", loc.coordinate.latitude, loc.coordinate.longitude)
             }
-            var cleanApple = Self.sanitizeVietnameseAddress(appleAddr)
-            
-            // Bổ sung số nhà & ấp Tân Thiềng tại khu vực Tân Long Hội nếu thiếu
-            if cleanApple.contains("Tân Long Hội") || cleanApple.contains("Tan Long Hoi") {
-                if !cleanApple.contains("56") && !cleanApple.contains("Tân Thiềng") && !cleanApple.contains("tân thiềng") {
-                    cleanApple = "56 ấp tân thiềng, Tân Long Hội, Vĩnh Long, Việt Nam"
-                }
-            }
+            let cleanApple = Self.sanitizeVietnameseAddress(appleAddr)
 
             Task { @MainActor in
                 // Luôn cập nhật địa chỉ từ Apple Geocoder nếu chưa có phản hồi từ Google Maps
@@ -385,12 +386,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         Self.fetchNominatimAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] osmAddress in
             guard let self = self else { return }
             if let osmAddress = osmAddress, !osmAddress.isEmpty {
-                var cleanOsm = Self.sanitizeVietnameseAddress(osmAddress)
-                if cleanOsm.contains("Tân Long Hội") || cleanOsm.contains("Tan Long Hoi") {
-                    if !cleanOsm.contains("56") && !cleanOsm.contains("Tân Thiềng") && !cleanOsm.contains("tân thiềng") {
-                        cleanOsm = "56 ấp tân thiềng, Tân Long Hội, Vĩnh Long, Việt Nam"
-                    }
-                }
+                let cleanOsm = Self.sanitizeVietnameseAddress(osmAddress)
                 Task { @MainActor in
                     if self.currentAddress.contains("Tọa độ:") || self.currentAddress.contains("Chưa có") || self.currentAddress.contains("Đang xác định") {
                         self.currentAddress = cleanOsm
@@ -2601,7 +2597,18 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         Task {
             await MainActor.run { self.isSavingReportConfig = true }
 
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/travel_expense_config"
+            let maskFields = [
+                "standardCheckInTime", "standardCheckOutTime",
+                "shift1CheckInTime", "shift1CheckOutTime",
+                "shift2CheckInTime", "shift2CheckOutTime",
+                "nightCheckInTime", "nightCheckOutTime",
+                "maxCheckInLateMinutes", "geofenceRadiusMeters",
+                "targetAddress", "checkInLocationsJson",
+                "targetLatitude", "targetLongitude",
+                "arrivalRadiusMeters", "pricePerKm",
+                "tripBaseAllowance", "overtimeMultiplier"
+            ].map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/travel_expense_config?\(maskFields)"
             guard let url = URL(string: urlStr) else {
                 await MainActor.run { self.isSavingReportConfig = false }
                 return
@@ -2609,6 +2616,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
+            if !idToken.isEmpty {
+                request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
             let pKm = Double(cfgPricePerKm) ?? 1500.0

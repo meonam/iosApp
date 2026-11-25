@@ -450,24 +450,35 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                // 1. Nút Bản đồ lộ trình KTV (Live Tracking Map)
-                Button(action: { activeSheet = .liveTracking }) {
-                    Image(systemName: "bicycle")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.15))
-                        .clipShape(Circle())
-                        .contentShape(Rectangle())
+                // 1. Nút Bản đồ lộ trình KTV (CHỈ hiện cho phiếu KTV đi hiện trường đã phân công; ẩn trên phiếu Từ xa, Phòng ban/Chuyên viên, chưa phân công)
+                let isSpecOrDept = currentTicket.scope.uppercased() == "DEPARTMENT" ||
+                    currentTicket.source.uppercased() == "DEPARTMENT" ||
+                    currentTicket.assignedRole.uppercased().contains("SPECIALIST") ||
+                    currentTicket.isSpecialistAssigned
+                let isRemoteMethod = currentTicket.handlingMethod.uppercased() == "REMOTE"
+                let hasActiveTrip = currentTicket.tracking?.status == "EN_ROUTE" || currentTicket.tracking?.status == "ARRIVED"
+                if !isSpecOrDept && !isRemoteMethod && currentTicket.hasAssignee && (!isClosed || hasActiveTrip) {
+                    Button(action: { activeSheet = .liveTracking }) {
+                        Image(systemName: "bicycle")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Color.white.opacity(0.15))
+                            .clipShape(Circle())
+                            .contentShape(Rectangle())
+                    }
                 }
 
-                // 2. Nút Gọi thoại trực tiếp giữa Người tạo <-> KTV (P2P In-App)
-                let callTargetEmail = isCreator ? ticket.assignedToEmail : ticket.creatorEmail
+                // 2. Nút Gọi thoại trực tiếp giữa Người tạo <-> KTV (P2P In-App) — chặn tự gọi cho chính mình
+                let callTargetEmail = (isCreator ? currentTicket.assignedToEmail : currentTicket.creatorEmail)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let myLowerEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let isSelfTarget = !callTargetEmail.isEmpty && callTargetEmail.lowercased() == myLowerEmail
                 let callTargetName = isCreator
-                    ? (ticket.assignedToName.isEmpty ? "Kỹ thuật viên" : ticket.assignedToName)
-                    : (ticket.creatorName.isEmpty ? "Người gửi yêu cầu" : ticket.creatorName)
+                    ? (currentTicket.assignedToName.isEmpty ? "Kỹ thuật viên" : currentTicket.assignedToName)
+                    : (currentTicket.creatorName.isEmpty ? "Người gửi yêu cầu" : currentTicket.creatorName)
 
-                if !callTargetEmail.isEmpty && !isClosed {
+                if !callTargetEmail.isEmpty && !isSelfTarget && !isClosed {
                     Button(action: {
                         WebRtcCallManager.shared.companyId = viewModel.companyId
                         WebRtcCallManager.shared.idToken = viewModel.idToken

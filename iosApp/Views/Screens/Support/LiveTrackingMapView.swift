@@ -35,24 +35,63 @@ class CustomMapPin: NSObject, MKAnnotation {
     }
 }
 
-// MARK: - DEVICE LOCATION PROVIDER (LẤY GPS THỰC TẾ CỦA KTV TRÁNH NHẢY VỀ TỌA ĐỘ MẶC ĐỊNH)
+// MARK: - DEVICE LOCATION PROVIDER (LẤY GPS THỰC TẾ, LỌC NHIỄU & CHẶN FAKE GPS, HỖ TRỢ CHẠY NỀN KHI DẪN ĐƯỜNG)
 class DeviceLocationProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     @Published var lastLocation: CLLocationCoordinate2D? = nil
+    @Published var lastCLLocation: CLLocation? = nil
+    @Published var isMockDetected: Bool = false
+    private var isStarted: Bool = false
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.requestWhenInUseAuthorization()
-        manager.startUpdatingLocation()
+        manager.distanceFilter = 3
+    }
+
+    func start(background: Bool = false) {
+        if background {
+            manager.requestAlwaysAuthorization()
+            manager.allowsBackgroundLocationUpdates = true
+            manager.pausesLocationUpdatesAutomatically = false
+            if #available(iOS 11.0, *) {
+                manager.showsBackgroundLocationIndicator = true
+            }
+        } else {
+            manager.requestWhenInUseAuthorization()
+        }
+        if !isStarted {
+            isStarted = true
+            manager.startUpdatingLocation()
+        }
+    }
+
+    func stop() {
+        if isStarted {
+            isStarted = false
+            manager.allowsBackgroundLocationUpdates = false
+            manager.stopUpdatingLocation()
+        }
+    }
+
+    deinit {
+        manager.stopUpdatingLocation()
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let loc = locations.last {
-            DispatchQueue.main.async {
-                self.lastLocation = loc.coordinate
+        guard let loc = locations.last else { return }
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 100 { return }
+        if #available(iOS 15.0, *) {
+            if loc.sourceInformation?.isSimulatedBySoftware == true {
+                DispatchQueue.main.async { self.isMockDetected = true }
+                return
             }
+        }
+        DispatchQueue.main.async {
+            self.isMockDetected = false
+            self.lastCLLocation = loc
+            self.lastLocation = loc.coordinate
         }
     }
 }
@@ -530,16 +569,38 @@ public struct LiveTrackingMapView: View {
         !isAssignedTech && (viewModel.user.isAdmin || viewModel.user.isHelpDesk || viewModel.user.role.contains("MANAGER"))
     }
 
+    private var mySanitizedCoKey: String {
+        myEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+    }
+
     private var tracking: TicketTracking {
         currentTicket.tracking ?? TicketTracking(ticketId: currentTicket.id)
     }
 
+    private var myTracking: TicketTracking {
+        if isCoTechUser, let coTrk = currentTicket.collaboratorTrackings[mySanitizedCoKey] {
+            return coTrk
+        }
+        return tracking
+    }
+
+    private var isMyTripEnRoute: Bool {
+        myTracking.status == "EN_ROUTE"
+    }
+
+    private var isMyTripArrived: Bool {
+        myTracking.status == "ARRIVED"
+    }
+
     private var isEnRoute: Bool {
-        tracking.status == "EN_ROUTE" || currentTicket.collaboratorTrackings.values.contains { $0.status == "EN_ROUTE" }
+        if isAssignedTech { return isMyTripEnRoute }
+        return tracking.status == "EN_ROUTE" || currentTicket.collaboratorTrackings.values.contains { $0.status == "EN_ROUTE" }
     }
 
     private var isArrived: Bool {
-        tracking.status == "ARRIVED"
+        if isAssignedTech { return isMyTripArrived }
+        return tracking.status == "ARRIVED"
     }
 
     // Tọa độ Điểm đến (Đồng bộ 1:1 Android: Ưu tiên 1. Đã phân giải -> 2. CoopmartDirectory theo donVi -> 3. CoopmartDirectory theo creatorAddress -> 4. creatorLat -> 5. destLat -> 6. Fallback)
@@ -576,10 +637,9 @@ public struct LiveTrackingMapView: View {
         return "Điểm hỗ trợ"
     }
 
-    // Tọa độ KTV / Chuyên viên (Đồng bộ 1:1 Android: Luôn đảm bảo có tọa độ để vẽ trọn vẹn lộ trình đường đi)
+    // Tọa độ KTV chính (CHỈ dùng GPS thật — KHÔNG tự bịa tọa độ Trụ sở Q1 làm lệch công tác phí)
     private var techCoordinate: CLLocationCoordinate2D? {
-        if isAssignedTech {
-            // Nếu người xem CHÍNH LÀ KTV/Chuyên viên phụ trách:
+        if isAssignedTech && !isCoTechUser {
             if let devLoc = locationProvider.lastLocation, devLoc.latitude != 0, devLoc.longitude != 0 {
                 return devLoc
             }
@@ -589,23 +649,15 @@ public struct LiveTrackingMapView: View {
             if tracking.startLat != 0 && tracking.startLng != 0 {
                 return CLLocationCoordinate2D(latitude: tracking.startLat, longitude: tracking.startLng)
             }
-            if let last = techLastKnownCoordinate {
-                return last
-            }
-            return CLLocationCoordinate2D(latitude: 10.764412, longitude: 106.693425)
+            return techLastKnownCoordinate
         } else {
-            // Nếu người xem là Khách hàng (Người gửi hỗ trợ) hoặc HelpDesk / Admin:
             if tracking.currentLat != 0 && tracking.currentLng != 0 {
                 return CLLocationCoordinate2D(latitude: tracking.currentLat, longitude: tracking.currentLng)
             }
             if tracking.startLat != 0 && tracking.startLng != 0 {
                 return CLLocationCoordinate2D(latitude: tracking.startLat, longitude: tracking.startLng)
             }
-            if let last = techLastKnownCoordinate {
-                return last
-            }
-            // Fallback điểm xuất phát KTV: Trụ sở chính Saigon Co.op / Phòng CNTT (199-205 Nguyễn Thái Học, Q1)
-            return CLLocationCoordinate2D(latitude: 10.764412, longitude: 106.693425)
+            return techLastKnownCoordinate
         }
     }
 
@@ -637,7 +689,7 @@ public struct LiveTrackingMapView: View {
         if isAssignedTech {
             return currentTicket.creatorPhone
         } else {
-            return tracking.technicianPhone.isEmpty ? (currentTicket.assignedToEmail) : tracking.technicianPhone
+            return tracking.technicianPhone
         }
     }
 
@@ -717,8 +769,16 @@ public struct LiveTrackingMapView: View {
             fetchRoadRoute()
             startMapPolling()
         }
+        .onAppear {
+            if isAssignedTech {
+                locationProvider.start(background: isMyTripEnRoute)
+            }
+        }
         .onDisappear {
             stopMapPolling()
+            if !isMyTripEnRoute {
+                locationProvider.stop()
+            }
         }
         .onChange(of: tracking.currentLat) { _ in
             fetchRoadRoute()
@@ -726,18 +786,23 @@ public struct LiveTrackingMapView: View {
         .onChange(of: resolvedDestCoordinate?.latitude) { _ in
             fetchRoadRoute()
         }
-        .onReceive(locationProvider.$lastLocation) { newLoc in
-            guard let loc = newLoc, isAssignedTech && isEnRoute else { return }
+        .onReceive(locationProvider.$lastCLLocation) { newCLLoc in
+            guard let clLoc = newCLLoc, isAssignedTech && isMyTripEnRoute else { return }
+            let loc = clLoc.coordinate
             let now = Date()
             let elapsed = now.timeIntervalSince(lastReportedTime)
 
             var shouldReport = false
+            var stepMeters: Double = 0
             if elapsed >= 5.0 {
                 if let last = lastReportedLocation {
                     let dist = CLLocation(latitude: last.latitude, longitude: last.longitude)
-                        .distance(from: CLLocation(latitude: loc.latitude, longitude: loc.longitude))
+                        .distance(from: clLoc)
                     if dist >= 5.0 || elapsed >= 15.0 {
                         shouldReport = true
+                        if dist >= 5.0 && dist <= 500.0 {
+                            stepMeters = dist
+                        }
                     }
                 } else {
                     shouldReport = true
@@ -747,13 +812,20 @@ public struct LiveTrackingMapView: View {
             if shouldReport {
                 lastReportedLocation = loc
                 lastReportedTime = now
+                let prevTraveled = myTracking.traveledDistanceKm
+                let nextTraveled = Double(round((prevTraveled + stepMeters / 1000.0) * 10) / 10)
+                let speedKmh: Float = clLoc.speed >= 0 ? Float(clLoc.speed * 3.6) : 0
+                let heading: Float = clLoc.course >= 0 ? Float(clLoc.course) : 0
 
                 viewModel.updateTripLocation(
                     ticketId: currentTicket.id,
                     currentLat: loc.latitude,
                     currentLng: loc.longitude,
+                    speedKmh: speedKmh,
+                    heading: heading,
                     distanceKm: effectiveDistanceKm,
                     etaMinutes: effectiveEtaMinutes,
+                    traveledKm: nextTraveled,
                     routeCoordinates: roadCoordinates,
                     isCoTech: isCoTechUser
                 )
@@ -849,8 +921,9 @@ public struct LiveTrackingMapView: View {
     private func fetchTechLastKnownLocation() {
         let techEmail = currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !techEmail.isEmpty, !viewModel.companyId.isEmpty else { return }
-        let cleanEmail = techEmail.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_")
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(viewModel.companyId)/technician_locations/\(cleanEmail)"
+        let cleanEmail = techEmail.lowercased().replacingOccurrences(of: "/", with: "_")
+        let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(viewModel.companyId)/technician_locations/\(encodedEmail)"
         guard let url = URL(string: urlStr) else { return }
 
         Task {
@@ -860,7 +933,7 @@ public struct LiveTrackingMapView: View {
                 request.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization")
             }
             request.timeoutInterval = 6.0
-            if let (data, resp) = try? await URLSession.shared.data(for: request),
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(request),
                let http = resp as? HTTPURLResponse, http.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let fields = json["fields"] as? [String: Any] {
@@ -1083,9 +1156,11 @@ public struct LiveTrackingMapView: View {
             HStack(spacing: 8) {
                 Spacer()
 
-                // Nút Gọi In-App (WebRTC)
-                let callTargetEmail = isAssignedTech ? ticket.creatorEmail : (ticket.assignedToEmail.isEmpty ? tracking.technicianEmail : ticket.assignedToEmail)
-                if !callTargetEmail.isEmpty {
+                // Nút Gọi In-App (WebRTC) — ẩn nếu đối tượng gọi chính là tài khoản đang đăng nhập
+                let callTargetEmail = (isAssignedTech ? currentTicket.creatorEmail : (currentTicket.assignedToEmail.isEmpty ? tracking.technicianEmail : currentTicket.assignedToEmail))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let isSelfCall = !callTargetEmail.isEmpty && callTargetEmail.lowercased() == myEmail
+                if !callTargetEmail.isEmpty && !isSelfCall {
                     Button(action: {
                         WebRtcCallManager.shared.companyId = viewModel.companyId
                         WebRtcCallManager.shared.idToken = viewModel.idToken
@@ -1112,11 +1187,11 @@ public struct LiveTrackingMapView: View {
                     }
                 }
 
-                // Nút Gọi GSM thường
-                if !targetPhone.isEmpty {
+                // Nút Gọi GSM thường — chỉ hiện khi có số điện thoại thật và không phải tự gọi mình
+                let cleanDialDigits = targetPhone.filter { $0.isNumber || $0 == "+" }
+                if !cleanDialDigits.isEmpty && !isSelfCall {
                     Button(action: {
-                        let clean = targetPhone.replacingOccurrences(of: " ", with: "")
-                        if let url = URL(string: "tel:\(clean)") {
+                        if let url = URL(string: "tel:\(cleanDialDigits)") {
                             UIApplication.shared.open(url)
                         }
                     }) {
@@ -1195,7 +1270,8 @@ public struct LiveTrackingMapView: View {
 
                             Spacer()
 
-                            if !co.email.isEmpty {
+                            let isSelfCo = co.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmail
+                            if !co.email.isEmpty && !isSelfCo {
                                 Button(action: {
                                     WebRtcCallManager.shared.companyId = viewModel.companyId
                                     WebRtcCallManager.shared.idToken = viewModel.idToken
@@ -1217,10 +1293,10 @@ public struct LiveTrackingMapView: View {
                                 }
                             }
 
-                            if !co.phone.isEmpty {
+                            let cleanCoPhone = co.phone.filter { $0.isNumber || $0 == "+" }
+                            if !cleanCoPhone.isEmpty && !isSelfCo {
                                 Button(action: {
-                                    let clean = co.phone.replacingOccurrences(of: " ", with: "")
-                                    if let url = URL(string: "tel:\(clean)") {
+                                    if let url = URL(string: "tel:\(cleanCoPhone)") {
                                         UIApplication.shared.open(url)
                                     }
                                 }) {
@@ -1260,14 +1336,18 @@ public struct LiveTrackingMapView: View {
     private var ktvActionButtons: some View {
         VStack(spacing: 8) {
             if !isEnRoute && !isArrived {
-                // Nút Bắt đầu di chuyển
+                // Nút Bắt đầu di chuyển (yêu cầu GPS thật đã khóa, kích hoạt chạy nền GPS)
                 Button(action: {
+                    locationProvider.start(background: true)
+                    guard let liveLoc = locationProvider.lastLocation, liveLoc.latitude != 0, liveLoc.longitude != 0 else {
+                        showDistanceWarningDialog = true
+                        return
+                    }
                     let dest = destCoordinate
-                    guard let tech = techCoordinate else { return }
                     viewModel.startTrip(
                         ticketId: currentTicket.id,
-                        startLat: tech.latitude,
-                        startLng: tech.longitude,
+                        startLat: liveLoc.latitude,
+                        startLng: liveLoc.longitude,
                         startAddress: "Vị trí xuất phát của \(rolePrefix)",
                         destLat: dest.latitude,
                         destLng: dest.longitude,
@@ -1336,11 +1416,18 @@ public struct LiveTrackingMapView: View {
                     .cornerRadius(10)
                 }
 
-                // Xác nhận Đã đến nơi
+                // Xác nhận Đã đến nơi (đo thẳng bằng mét từ GPS thực tới đích, KHÔNG dùng đường chạy xe OSRM làm tròn)
                 Button(action: {
-                    if effectiveDistanceKm > (arrivalRadiusMeters / 1000.0) {
+                    guard let myLoc = locationProvider.lastCLLocation else {
+                        showDistanceWarningDialog = true
+                        return
+                    }
+                    let destLoc = CLLocation(latitude: destCoordinate.latitude, longitude: destCoordinate.longitude)
+                    let straightMeters = myLoc.distance(from: destLoc)
+                    if straightMeters > arrivalRadiusMeters {
                         showDistanceWarningDialog = true
                     } else {
+                        locationProvider.stop()
                         viewModel.markArrived(ticketId: currentTicket.id, isSpecialist: isSpecialist, isCoTech: isCoTechUser)
                     }
                 }) {
@@ -1358,7 +1445,8 @@ public struct LiveTrackingMapView: View {
 
                 // Dừng di chuyển & Đổi sang xử lý từ xa
                 Button(action: {
-                    viewModel.switchToRemote(ticketId: currentTicket.id, isSpecialist: isSpecialist) { _ in
+                    locationProvider.stop()
+                    viewModel.switchToRemote(ticketId: currentTicket.id, isSpecialist: isSpecialist, isCoTech: isCoTechUser) { _ in
                         onDismiss()
                     }
                 }) {
