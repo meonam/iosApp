@@ -708,7 +708,7 @@ public struct CreateTicketSheetView: View {
     // MARK: - STEP 0 VIEW
     private var step0View: some View {
         Form {
-            Section(header: Text("Phạm vi hỗ trợ")) {
+            Section(header: Text("Bộ phận tiếp nhận hỗ trợ (*)")) {
                 HStack(spacing: 8) {
                     Button(action: { ticketScope = "UNIT" }) {
                         HStack(spacing: 6) {
