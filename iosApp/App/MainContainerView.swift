@@ -103,8 +103,8 @@ public struct MainContainerView: View {
                             }
                             .disabled(isDrawerOpen)
 
-                            // 2. NÚT NỔI HỖ TRỢ KỸ THUẬT (FAB - GREEN SUPPORT BUTTON WITH BADGE)
-                            if isMainTab && currentDestination != .supportHub && currentDestination != .staffSupport {
+                            // 2. NÚT NỔI HỖ TRỢ KỸ THUẬT (FAB - Ẩn khi vào Danh sách hỗ trợ hoặc Danh sách thiết bị)
+                            if isMainTab && currentDestination != .supportHub && currentDestination != .staffSupport && currentDestination != .deviceList {
                                 floatingSupportButton(geometry: geometry)
                                     .padding(.trailing, 16)
                                     .padding(.bottom, SafeAreaHelper.bottom(geometry) + 64)
