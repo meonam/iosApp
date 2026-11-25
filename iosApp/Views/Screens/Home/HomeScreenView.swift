@@ -864,7 +864,7 @@ public struct HomeScreenView: View {
 
                         quickAccessCard(
                             icon: "doc.text.fill",
-                            label: "Thanh lý ISO",
+                            label: "Thanh lý TB",
                             iconColor: Color(hex: "#D97706"),
                             bgColor: Color(hex: "#FEF3C7")
                         ) {
