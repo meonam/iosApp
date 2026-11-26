@@ -247,6 +247,7 @@ public struct PrintQrLabelView: View {
         "Cho mượn",
         "Bảo hành / Sửa chữa",
         "Hỏng / Chờ xử lý",
+        "Chờ thanh lý",
         "Đã thanh lý",
         "Mới nhập"
     ]
@@ -279,8 +280,10 @@ public struct PrintQrLabelView: View {
                     return s.contains("bảo hành") || s.contains("sửa")
                 case "Hỏng / Chờ xử lý":
                     return s.contains("hỏng") || s.contains("hư")
+                case "Chờ thanh lý":
+                    return s.contains("chờ thanh lý")
                 case "Đã thanh lý":
-                    return s.contains("thanh lý")
+                    return s.contains("đã thanh lý") || (s.contains("thanh lý") && !s.contains("chờ thanh lý"))
                 case "Mới nhập":
                     return s.contains("mới")
                 default:
@@ -1537,9 +1540,10 @@ public struct PrintQrLabelView: View {
 
         if selectedFormat.contains("CSV") {
             func esc(_ s: String) -> String { "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-            var csv = "\u{FEFF}STT,Mã thiết bị,Tên thiết bị,Đơn vị,Phòng ban,Trạng thái\n"
+            var csv = "\u{FEFF}STT,Mã thiết bị,Tên thiết bị,Loại thiết bị,Số Serial,Nguyên giá (VNĐ),Đơn vị,Phòng ban,Trạng thái,Vị trí,Ghi chú\n"
             for (idx, dev) in targetDevs.enumerated() {
-                csv += "\(idx + 1),\(esc(dev.id)),\(esc(dev.ten)),\(esc(dev.tenDonVi)),\(esc(dev.phongBan ?? "")),\(esc(dev.statusNormalized))\n"
+                let priceStr = (dev.giaTri ?? 0) > 0 ? String(Int64(dev.giaTri ?? 0)) : "0"
+                csv += "\(idx + 1),\(esc(dev.id)),\(esc(dev.ten)),\(esc(dev.loai ?? "")),\(esc(dev.serialNumber ?? "")),\(priceStr),\(esc(dev.tenDonVi)),\(esc(dev.phongBan ?? "")),\(esc(dev.statusNormalized)),\(esc(dev.viTri ?? "")),\(esc(dev.ghiChu ?? dev.moTa ?? ""))\n"
             }
             let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("DanhSachTB_\(Int(Date().timeIntervalSince1970)).csv")
             do {

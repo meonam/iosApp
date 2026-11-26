@@ -333,14 +333,6 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.deviceList)
                                     }
-                                    drawerItemRow(
-                                        title: "Đề nghị thanh lý",
-                                        icon: "doc.text.fill",
-                                        color: Color(hex: "#F59E0B"),
-                                        isSelected: currentDestination == .liquidationRequests
-                                    ) {
-                                        onSelect(.liquidationRequests)
-                                    }
                                     if canAddDeviceMenu {
                                         drawerItemRow(
                                             title: "Thêm thiết bị mới",

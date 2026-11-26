@@ -861,15 +861,6 @@ public struct HomeScreenView: View {
                         ) {
                             activeSheet = .addDevice(initialId: "")
                         }
-
-                        quickAccessCard(
-                            icon: "doc.text.fill",
-                            label: "Thanh lý TB",
-                            iconColor: Color(hex: "#D97706"),
-                            bgColor: Color(hex: "#FEF3C7")
-                        ) {
-                            onNavigate(.liquidationRequests)
-                        }
                     }
                 }
 

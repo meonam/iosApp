@@ -9,6 +9,7 @@ public struct DeviceStatusConstants {
     public static let statusInTransit = "Đang điều chuyển"
     public static let statusRepair = "Đang sửa chữa / Bảo hành"
     public static let statusBroken = "Hỏng / Chờ xử lý"
+    public static let statusPendingLiquidation = "Chờ thanh lý"
     public static let statusLiquidated = "Đã thanh lý"
 
     public static let allStatuses: [String] = [
@@ -19,6 +20,7 @@ public struct DeviceStatusConstants {
         statusInTransit,
         statusRepair,
         statusBroken,
+        statusPendingLiquidation,
         statusLiquidated
     ]
 
@@ -51,6 +53,9 @@ public struct DeviceStatusConstants {
         if s.caseInsensitiveCompare(statusBroken) == .orderedSame || lower.contains("hỏng") || lower.contains("xử lý") || lower == "broken" || lower == "chờ sửa" {
             return statusBroken
         }
+        if s.caseInsensitiveCompare(statusPendingLiquidation) == .orderedSame || lower.contains("chờ thanh lý") || lower == "pending_liquidation" {
+            return statusPendingLiquidation
+        }
         if s.caseInsensitiveCompare(statusLiquidated) == .orderedSame || lower.contains("thanh lý") || lower == "liquidated" {
             return statusLiquidated
         }
@@ -67,6 +72,7 @@ public struct DeviceStatusConstants {
         case statusInTransit: return .statusInTransit
         case statusRepair: return .statusRepair
         case statusBroken: return .statusBroken
+        case statusPendingLiquidation: return Color(hex: "#EA580C")
         case statusLiquidated: return .statusLiquidated
         default: return .appTextSecondary
         }
