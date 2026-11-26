@@ -600,7 +600,7 @@ public struct MainContainerView: View {
                 )
             } else {
                 AssetStatisticsView(
-                    viewModel: HomeViewModel(user: user, companyId: compId, idToken: token),
+                    viewModel: homeViewModel,
                     onBack: { currentDestination = .home },
                     onNavigateToPrint: { currentDestination = .printBarcode }
                 )
@@ -711,6 +711,20 @@ public struct MainContainerView: View {
                     authViewModel: authViewModel,
                     onBack: { currentDestination = .home },
                     onNavigateToSettings: { currentDestination = .systemSettings }
+                )
+            }
+
+        case .employeeKpiReport:
+            if user.isEndUser && !user.hasPermission("ACCESS_REPORTS") {
+                AccessRestrictedView(
+                    title: "Truy Cập Bị Giới Hạn",
+                    message: "Báo cáo KPI Tổng hợp 21 chỉ số chỉ dành cho Ban Quản trị, HelpDesk, Quản lý phòng, Kỹ thuật viên và Chuyên viên.",
+                    onBack: { currentDestination = .home }
+                )
+            } else {
+                EmployeeKpiReportView(
+                    authViewModel: authViewModel,
+                    onBack: { currentDestination = .home }
                 )
             }
 

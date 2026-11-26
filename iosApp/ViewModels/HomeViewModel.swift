@@ -347,7 +347,7 @@ public class HomeViewModel: ObservableObject {
     // MARK: - 2. TẢI DANH SÁCH THIẾT BỊ
     private func fetchDevices() async {
         let isFullAccess = user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isWarehouse
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/devices?pageSize=100"
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/devices?pageSize=2000"
         guard let url = URL(string: urlStr) else { return }
 
         var request = URLRequest(url: url)

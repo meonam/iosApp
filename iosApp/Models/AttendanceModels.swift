@@ -35,7 +35,7 @@ public struct TravelExpenseConfig: Codable {
     public var targetLongitude: Double = 0.0
     public var targetAddress: String = ""
     public var checkInLocationsJson: String = ""
-    public var pricePerKm: Double = 1500.0
+    public var pricePerKm: Double = 5000.0
     public var tripBaseAllowance: Double = 50000.0
     public var overtimeMultiplier: Double = 0.0
     public var strictGeofenceBlocking: Bool = false
@@ -61,7 +61,7 @@ public struct TravelExpenseConfig: Codable {
         targetLongitude: Double = 0.0,
         targetAddress: String = "",
         checkInLocationsJson: String = "",
-        pricePerKm: Double = 1500.0,
+        pricePerKm: Double = 5000.0,
         tripBaseAllowance: Double = 50000.0,
         overtimeMultiplier: Double = 0.0,
         strictGeofenceBlocking: Bool = false,

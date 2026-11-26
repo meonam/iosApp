@@ -157,15 +157,13 @@ public struct AttendanceReportView: View {
         let filteredRecs = viewModel.attendanceReport.records.filter { rec in
             let rEmail = rec.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let rName = rec.userName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return rEmail == cleanEmail || rName == cleanName ||
-                (!cleanEmail.isEmpty && !rEmail.isEmpty && rEmail.components(separatedBy: "@").first == cleanEmail.components(separatedBy: "@").first)
+            return (!cleanEmail.isEmpty && rEmail == cleanEmail) || (rEmail.isEmpty && !cleanName.isEmpty && rName == cleanName)
         }
 
         let filteredSummaries = viewModel.attendanceReport.technicianSummaries.filter { tech in
             let tEmail = tech.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let tName = tech.technicianName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return tEmail == cleanEmail || tName == cleanName ||
-                (!cleanEmail.isEmpty && !tEmail.isEmpty && tEmail.components(separatedBy: "@").first == cleanEmail.components(separatedBy: "@").first)
+            return (!cleanEmail.isEmpty && tEmail == cleanEmail) || (tEmail.isEmpty && !cleanName.isEmpty && tName == cleanName)
         }
 
         let totalDays = filteredRecs.count
@@ -200,32 +198,26 @@ public struct AttendanceReportView: View {
         let filteredRecs = viewModel.expenseReport.records.filter { rec in
             let expEmail = rec.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let expName = rec.technicianName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return expEmail == cleanEmail || expName == cleanName ||
-                (!cleanEmail.isEmpty && !expEmail.isEmpty && expEmail.components(separatedBy: "@").first == cleanEmail.components(separatedBy: "@").first)
-        }
-
-        // Nếu lọc theo tài khoản cá nhân không có dữ liệu mà danh mục tổng có dữ liệu, hiển thị danh mục tổng
-        if filteredRecs.isEmpty && !viewModel.expenseReport.records.isEmpty {
-            return viewModel.expenseReport
+            return (!cleanEmail.isEmpty && expEmail == cleanEmail) || (expEmail.isEmpty && !cleanName.isEmpty && expName == cleanName)
         }
 
         let filteredSummaries = viewModel.expenseReport.technicianSummaries.filter { tech in
             let tEmail = tech.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let tName = tech.technicianName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return tEmail == cleanEmail || tName == cleanName ||
-                (!cleanEmail.isEmpty && !tEmail.isEmpty && tEmail.components(separatedBy: "@").first == cleanEmail.components(separatedBy: "@").first)
+            return (!cleanEmail.isEmpty && tEmail == cleanEmail) || (tEmail.isEmpty && !cleanName.isEmpty && tName == cleanName)
         }
 
-        let totalAmount = filteredRecs.filter { $0.status != "REJECTED" }.reduce(0.0) { $0 + $1.totalAmount }
+        let validRecs = filteredRecs.filter { $0.status != "REJECTED" }
+        let totalAmount = validRecs.reduce(0.0) { $0 + $1.totalAmount }
         let pendingAmount = filteredRecs.filter { $0.status == "PENDING" }.reduce(0.0) { $0 + $1.totalAmount }
         let approvedAmount = filteredRecs.filter { $0.status == "APPROVED" }.reduce(0.0) { $0 + $1.totalAmount }
         let paidAmount = filteredRecs.filter { $0.status == "PAID" }.reduce(0.0) { $0 + $1.totalAmount }
         let rejectedAmount = filteredRecs.filter { $0.status == "REJECTED" }.reduce(0.0) { $0 + $1.totalAmount }
-        let totalKm = filteredRecs.reduce(0.0) { $0 + $1.distanceKm }
+        let totalKm = validRecs.reduce(0.0) { $0 + $1.distanceKm }
 
         return TravelExpenseReport(
             month: viewModel.selectedReportMonth,
-            totalTrips: filteredRecs.count,
+            totalTrips: validRecs.count,
             totalDistanceKm: totalKm,
             totalExpenseAmount: totalAmount,
             pendingAmount: pendingAmount,
@@ -964,8 +956,9 @@ public struct AttendanceReportView: View {
                                             .foregroundColor(Color.appPrimaryPink)
                                     }
 
-                                    // Batch Action Buttons
-                                    if viewModel.canApproveExpense && (!pIds.isEmpty || !aIds.isEmpty) {
+                                    // Batch Action Buttons (chặn tự duyệt chi phí của chính mình đối với non-Admin)
+                                    let isOwnBatch = !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && tech.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    if viewModel.canApproveExpense && !isOwnBatch && (!pIds.isEmpty || !aIds.isEmpty) {
                                         HStack(spacing: 6) {
                                             if !pIds.isEmpty {
                                                 Button(action: {
@@ -1053,8 +1046,9 @@ public struct AttendanceReportView: View {
                                 .foregroundColor(Color.appPrimaryPink)
                         }
 
-                        // Action Buttons for Approval
-                        if viewModel.canApproveExpense {
+                        // Action Buttons for Approval (chặn tự duyệt chi phí cá nhân & yêu cầu Duyệt trước khi Chi tiền)
+                        let isOwnExpense = !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && exp.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if viewModel.canApproveExpense && !isOwnExpense {
                             Divider().padding(.top, 2)
                             HStack {
                                 Spacer()
@@ -1066,15 +1060,6 @@ public struct AttendanceReportView: View {
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 4)
                                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: "#2563EB"), lineWidth: 1))
-                                    }
-                                    Button(action: { viewModel.updateTripStatus(tripId: exp.id, status: "PAID") }) {
-                                        Text("Chi tiền")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(Color(hex: "#10B981"))
-                                            .cornerRadius(5)
                                     }
                                     Button(action: {
                                         rejectTripTarget = exp
@@ -1296,20 +1281,69 @@ public struct AttendanceReportView: View {
         }
     }
 
-    // Export CSV
+    // Export CSV (hỗ trợ cả Tab Chấm công & Tab Công tác phí, UTF-8 BOM + file URL + hỗ trợ iPad)
     private func exportReportCsv() {
-        var csv = "Ngay,Nhan Vien,MNV,Ca,Trang Thai,Vao Ca,Tan Ca,Tong Gio,Dia Chi\n"
-        for r in effectiveAttendanceReport.records {
-            let mnv = r.mnvDisplay
-            let shift = r.shiftDisplayName
-            let st = r.checkInStatus == "ON_TIME" ? "Dung gio" : "Di muon"
-            csv += "\"\(r.date)\",\"\(r.userName)\",\"\(mnv)\",\"\(shift)\",\"\(st)\",\"\(r.checkInTimeShort)\",\"\(r.checkOutTimeShort)\",\"\(r.workHoursFormatted)\",\"\(r.checkInAddress)\"\n"
+        func esc(_ v: String) -> String { "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\"" }
+        var csv = "\u{FEFF}"
+        let fileName: String
+        if viewModel.selectedReportTab == 1 {
+            csv += "Ngày,Mã phiếu,Nội dung sự cố,Kỹ thuật viên,Email,Đơn vị đích,Quãng đường (km),Tiền km,Phụ cấp ca,Tổng tiền (VNĐ),Trạng thái,Ghi chú\n"
+            for exp in effectiveExpenseReport.records {
+                let stLabel: String
+                switch exp.status {
+                case "PAID": stLabel = "Đã thanh toán"
+                case "APPROVED": stLabel = "Đã duyệt"
+                case "REJECTED": stLabel = "Từ chối"
+                default: stLabel = "Chờ duyệt"
+                }
+                csv += [
+                    esc(exp.date),
+                    esc(exp.ticketId),
+                    esc(exp.ticketSubject),
+                    esc(exp.technicianName),
+                    esc(exp.technicianEmail),
+                    esc(exp.toDonVi),
+                    esc(String(format: "%.2f", exp.distanceKm)),
+                    esc("\(Int64(exp.kmExpenseAmount))"),
+                    esc("\(Int64(exp.tripAllowanceAmount))"),
+                    esc("\(Int64(exp.totalAmount))"),
+                    esc(stLabel),
+                    esc(exp.status == "REJECTED" && !exp.rejectReason.isEmpty ? exp.rejectReason : exp.note)
+                ].joined(separator: ",") + "\n"
+            }
+            fileName = "BaoCao_CongTacPhi_\(viewModel.selectedReportMonth).csv"
+        } else {
+            csv += "Ngày,Nhân viên,MNV,Ca,Trạng thái,Vào ca,Tan ca,Tổng giờ,Địa chỉ\n"
+            for r in effectiveAttendanceReport.records {
+                let st = r.checkInStatus == "ON_TIME" ? "Đúng giờ" : "Đi muộn"
+                csv += [
+                    esc(r.date),
+                    esc(r.userName),
+                    esc(r.mnvDisplay),
+                    esc(r.shiftDisplayName),
+                    esc(st),
+                    esc(r.checkInTimeShort),
+                    esc(r.checkOutTimeShort),
+                    esc(r.workHoursFormatted),
+                    esc(r.checkInAddress)
+                ].joined(separator: ",") + "\n"
+            }
+            fileName = "BaoCao_ChamCong_\(viewModel.selectedReportMonth).csv"
         }
 
-        let av = UIActivityViewController(activityItems: [csv], applicationActivities: nil)
-        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let rootVC = windowScene.windows.first?.rootViewController {
-            rootVC.present(av, animated: true, completion: nil)
-        }
+        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try csv.write(to: tempUrl, atomically: true, encoding: .utf8)
+            let av = UIActivityViewController(activityItems: [tempUrl], applicationActivities: nil)
+            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let rootVC = windowScene.windows.first?.rootViewController {
+                if let pop = av.popoverPresentationController {
+                    pop.sourceView = rootVC.view
+                    pop.sourceRect = CGRect(x: rootVC.view.bounds.midX, y: rootVC.view.bounds.midY, width: 0, height: 0)
+                    pop.permittedArrowDirections = []
+                }
+                rootVC.present(av, animated: true, completion: nil)
+            }
+        } catch {}
     }
 }

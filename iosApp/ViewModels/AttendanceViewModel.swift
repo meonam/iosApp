@@ -112,7 +112,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var cfgTargetLatitude: String = ""
     @Published public var cfgTargetLongitude: String = ""
     @Published public var cfgArrivalRadius: String = "150"
-    @Published public var cfgPricePerKm: String = "1500"
+    @Published public var cfgPricePerKm: String = "5000"
     @Published public var cfgTripBaseAllowance: String = "50000"
     @Published public var cfgOvertimeMultiplier: String = "0"
     @Published public var isSavingReportConfig: Bool = false
@@ -128,15 +128,14 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return SuperAdminConfig.isSuperAdmin(email: em, role: r) ||
                user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager ||
                upperR.contains("ADMIN") || upperR.contains("HELPDESK") || upperR == "HD" ||
-               upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR.contains("PHONGBAN") ||
-               em.contains("admin") || em.contains("dev")
+               upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR.contains("PHONGBAN")
     }
 
     public var canAccessExpenseReport: Bool {
         let r = userRole.isEmpty ? user.role : userRole
         let em = user.email.lowercased()
         let upperR = r.uppercased()
-        let isAdm = SuperAdminConfig.isSuperAdmin(email: em, role: r) || user.isAdmin || user.isSuperAdmin || upperR.contains("ADMIN") || em.contains("admin") || em.contains("dev")
+        let isAdm = SuperAdminConfig.isSuperAdmin(email: em, role: r) || user.isAdmin || user.isSuperAdmin || upperR.contains("ADMIN")
         let isHd = user.isHelpDesk || upperR.contains("HELPDESK") || upperR == "HD"
         let isMgr = user.isManager || upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR.contains("PHONGBAN")
         let isTech = user.isTechnician || upperR.contains("KYTHUAT") || upperR.contains("KTV")
@@ -1809,6 +1808,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if let listUrl = URL(string: listUrlStr) {
                 var listReq = URLRequest(url: listUrl)
                 if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 if let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(listReq),
                    httpResponse.statusCode == 200,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2079,9 +2079,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         // 3. Fetch Travel Expense Records
         let fetchedExpenses = await fetchMonthlyExpenses(cleanComp: cleanComp, targetMonth: targetMonth, config: cfg)
 
-        let expTotalTrips: Int = fetchedExpenses.count
-        let expTotalKm: Double = fetchedExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
-        let expTotalAmount: Double = fetchedExpenses.filter { $0.status != "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+        let validExpenses = fetchedExpenses.filter { $0.status != "REJECTED" }
+        let expTotalTrips: Int = validExpenses.count
+        let expTotalKm: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
+        let expTotalAmount: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
         let expPending: Double = fetchedExpenses.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
         let expApproved: Double = fetchedExpenses.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
         let expPaid: Double = fetchedExpenses.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
@@ -2090,9 +2091,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let expSummaries: [TechnicianExpenseSummary] = Dictionary(grouping: fetchedExpenses, by: { $0.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).map { (em: String, list: [TravelExpenseRecord]) -> TechnicianExpenseSummary in
             let name = list.first(where: { !$0.technicianName.isEmpty })?.technicianName ?? em
             let dName = list.first(where: { !$0.departmentId.isEmpty })?.departmentId ?? ""
-            let tTrips = list.count
-            let tKm = list.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
-            let tAmt = list.filter { $0.status != "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let validList = list.filter { $0.status != "REJECTED" }
+            let tTrips = validList.count
+            let tKm = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
+            let tAmt = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
             let pAmt = list.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
             let aAmt = list.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
             let pdAmt = list.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
@@ -2150,6 +2152,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             var qReq = URLRequest(url: qUrl)
             qReq.httpMethod = "POST"
             qReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !idToken.isEmpty { qReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
 
             let body: [String: Any] = [
                 "structuredQuery": [
@@ -2187,6 +2190,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/attendances?pageSize=300"
             if let listUrl = URL(string: listUrlStr) {
                 var listReq = URLRequest(url: listUrl)
+                if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(listReq),
                    let http = resp as? HTTPURLResponse, http.statusCode == 200,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2236,9 +2240,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
 
         // 1. Lấy danh sách duyệt travel_expenses (đồng bộ 1:1 Android: lấy danh sách duyệt)
-        let expGetUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/travel_expenses?pageSize=300"
+        let expGetUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/travel_expenses?pageSize=500"
         if let expGetUrl = URL(string: expGetUrlStr) {
             var expReq = URLRequest(url: expGetUrl)
+            if !idToken.isEmpty { expReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             if let (expData, expResp) = await DatabaseHelper.executeSafeRequest(expReq),
                let httpExp = expResp as? HTTPURLResponse, httpExp.statusCode == 200,
                let expJson = try? JSONSerialization.jsonObject(with: expData) as? [String: Any],
@@ -2268,6 +2273,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             var tixReq = URLRequest(url: tixUrl)
             tixReq.httpMethod = "POST"
             tixReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !idToken.isEmpty { tixReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             let body: [String: Any] = [
                 "structuredQuery": [
                     "from": [["collectionId": "support_tickets"]],
@@ -2308,15 +2314,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             }
         }
 
-        // Fallback: Nếu runQuery không trả về bản ghi nào, truy vấn trực tiếp support_tickets
+        // Fallback: Nếu runQuery không trả về bản ghi nào, truy vấn trực tiếp support_tickets đúng công ty (KHÔNG fallback sang SGCOOP tránh rò rỉ dữ liệu cross-tenant)
         if tixDocsList.isEmpty {
-            let listUrls = [
-                "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=500",
-                "\(ServerConfig.documentsBaseUrl)/companies/SGCOOP/support_tickets?pageSize=500"
-            ]
-            for listUrlStr in listUrls {
-                guard tixDocsList.isEmpty, let listUrl = URL(string: listUrlStr) else { continue }
-                let listReq = URLRequest(url: listUrl)
+            let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=500"
+            if let listUrl = URL(string: listUrlStr) {
+                var listReq = URLRequest(url: listUrl)
+                if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(listReq),
                    let http = resp as? HTTPURLResponse, http.statusCode == 200,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2335,7 +2338,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
 
         let cfg = config
-        let pKm = cfg.pricePerKm > 0 ? cfg.pricePerKm : 1500.0
+        let pKm = cfg.pricePerKm > 0 ? cfg.pricePerKm : 5000.0
         let tAllow = cfg.tripBaseAllowance > 0 ? cfg.tripBaseAllowance : 50000.0
 
         let checkOutParts = cfg.standardCheckOutTime.components(separatedBy: ":")
@@ -2351,16 +2354,29 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                   let docName = doc["name"] as? String else { continue }
             let ticketId = docName.components(separatedBy: "/").last ?? ""
             let createdAt = DatabaseHelper.getInt64(fields["createdAt"] as? [String: Any])
-            if createdAt > 0 && (createdAt < startMillis || createdAt > endMillis) {
+            if createdAt <= 0 || createdAt < startMillis || createdAt > endMillis {
                 continue
             }
-            let ticketDate = createdAt > 0 ? df.string(from: Date(timeIntervalSince1970: Double(createdAt) / 1000.0)) : ""
+
+            // Loại trừ phiếu không hợp lệ, hỗ trợ từ xa, chuyên viên phòng ban, hoặc hủy mà chưa có di chuyển thực tế (đồng bộ Web & Android)
+            let isInvalidTicket = DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any], defaultValue: false)
+            let invalidReason = DatabaseHelper.getString(fields["invalidReason"] as? [String: Any])
+            if isInvalidTicket || !invalidReason.isEmpty { continue }
+
+            let handlingMethod = DatabaseHelper.getString(fields["handlingMethod"] as? [String: Any]).uppercased()
+            let assignedRole = DatabaseHelper.getString(fields["assignedRole"] as? [String: Any]).uppercased()
+            let scopeVal = DatabaseHelper.getString(fields["scope"] as? [String: Any]).uppercased()
+            let ticketStatus = DatabaseHelper.getString(fields["status"] as? [String: Any]).uppercased()
+            if handlingMethod == "REMOTE" || assignedRole == "SPECIALIST" || scopeVal == "DEPARTMENT" { continue }
+
+            let ticketDate = df.string(from: Date(timeIntervalSince1970: Double(createdAt) / 1000.0))
 
             let trMap = DatabaseHelper.getMap(fields["tracking"] as? [String: Any])
 
             let rawDistKm = DatabaseHelper.getDouble(trMap["distanceKm"] as? [String: Any])
             let traveledKm = DatabaseHelper.getDouble(trMap["traveledDistanceKm"] as? [String: Any])
             let trackingStatus = DatabaseHelper.getString(trMap["status"] as? [String: Any])
+            let trackingUpdatedAt = DatabaseHelper.getInt64(trMap["lastUpdatedAt"] as? [String: Any])
             let destName = DatabaseHelper.getString(trMap["destName"] as? [String: Any])
             let destAddress = DatabaseHelper.getString(trMap["destAddress"] as? [String: Any])
             let trackingTechEmail = DatabaseHelper.getString(trMap["technicianEmail"] as? [String: Any])
@@ -2368,6 +2384,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             let flatTrackingStatus = DatabaseHelper.getString(fields["tracking.status"] as? [String: Any])
             let effectiveTrackingStatus = !trackingStatus.isEmpty ? trackingStatus : flatTrackingStatus
+
+            let hasRealTrip = rawDistKm > 0.0 || traveledKm > 0.0 ||
+                (!effectiveTrackingStatus.isEmpty && !effectiveTrackingStatus.uppercased().contains("IDLE") && !effectiveTrackingStatus.uppercased().contains("NONE"))
+            if (ticketStatus == "CANCELED" || ticketStatus == "CANCELLED" || ticketStatus == "REJECTED" || ticketStatus == "TU_CHOI") && !hasRealTrip {
+                continue
+            }
+            if !hasRealTrip && handlingMethod != "ONSITE" {
+                continue
+            }
 
             let flatTechEmail = DatabaseHelper.getString(fields["tracking.technicianEmail"] as? [String: Any])
             let flatTechName = DatabaseHelper.getString(fields["tracking.technicianName"] as? [String: Any])
@@ -2377,6 +2402,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let assignedToEmail = DatabaseHelper.getString(fields["assignedToEmail"] as? [String: Any])
             let assignedTo = DatabaseHelper.getString(fields["assignedTo"] as? [String: Any])
             let assignedToName = DatabaseHelper.getString(fields["assignedToName"] as? [String: Any])
+            let assignedAt = DatabaseHelper.getInt64(fields["assignedAt"] as? [String: Any])
             let assignedDept = DatabaseHelper.getString(fields["assignedDepartmentId"] as? [String: Any])
             let assignedDeptName = DatabaseHelper.getString(fields["assignedDepartmentName"] as? [String: Any])
             let donVi = DatabaseHelper.getString(fields["donVi"] as? [String: Any])
@@ -2446,8 +2472,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             let kmAmount = effectiveDistKm * pKm
             var isOvertime = false
-            if createdAt > 0 {
-                let dateObj = Date(timeIntervalSince1970: Double(createdAt) / 1000.0)
+            let tripTs = trackingUpdatedAt > 0 ? trackingUpdatedAt : (assignedAt > 0 ? assignedAt : createdAt)
+            if tripTs > 0 {
+                let dateObj = Date(timeIntervalSince1970: Double(tripTs) / 1000.0)
                 var cal = Calendar(identifier: .gregorian)
                 cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
                 let h = cal.component(.hour, from: dateObj)
@@ -2508,6 +2535,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         guard let url = URL(string: urlStr) else { return TravelExpenseConfig() }
 
         var request = URLRequest(url: url)
+        if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
         var responseData: Data? = nil
         if let (data, response) = await DatabaseHelper.executeSafeRequest(request),
            let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
@@ -2547,7 +2575,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
 
             let pKm = DatabaseHelper.getDouble(fields["pricePerKm"] as? [String: Any])
-            cfg.pricePerKm = pKm > 0 ? pKm : 1500.0
+            cfg.pricePerKm = pKm > 0 ? pKm : 5000.0
             let tAllow = DatabaseHelper.getDouble(fields["tripBaseAllowance"] as? [String: Any])
             cfg.tripBaseAllowance = tAllow > 0 ? tAllow : 50000.0
             cfg.overtimeMultiplier = DatabaseHelper.getDouble(fields["overtimeMultiplier"] as? [String: Any])
@@ -2621,7 +2649,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-            let pKm = Double(cfgPricePerKm) ?? 1500.0
+            let pKm = Double(cfgPricePerKm) ?? 5000.0
             let tAllow = Double(cfgTripBaseAllowance) ?? 50000.0
             let oMulti = Double(cfgOvertimeMultiplier) ?? 0.0
             let maxLate = Int(cfgMaxLateMinutes) ?? 15
@@ -2697,6 +2725,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
+            if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
             var fields: [String: Any] = [
@@ -2733,6 +2762,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
                 var request = URLRequest(url: url)
                 request.httpMethod = "PATCH"
+                if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
                 let fields: [String: Any] = [

@@ -188,8 +188,8 @@ public struct PrintQrLabelView: View {
     @State private var receiptReceiverName: String = ""
     @State private var receiptNotes: String = ""
 
-    // TAB 2: XUẤT FILE (EXCEL / PDF)
-    @State private var selectedFormat: String = "Excel (.xlsx)"
+    // TAB 2: XUẤT FILE (CSV / PDF)
+    @State private var selectedFormat: String = "CSV Excel (.csv)"
     @State private var selectedExtraOption: String = "Mặc định"
 
     // TAB 3: CHIA SẺ
@@ -219,9 +219,9 @@ public struct PrintQrLabelView: View {
         self.onBack = onBack
     }
 
-    // MARK: - FILTERED LIST OF DEVICES
+    // MARK: - FILTERED LIST OF DEVICES (tuân thủ nghiêm ngặt RBAC của DeviceViewModel, không fallback sang rawDevices)
     private var baseDevices: [ThietBi] {
-        viewModel.filteredDevices.isEmpty ? viewModel.rawDevices : viewModel.filteredDevices
+        viewModel.filteredDevices
     }
 
     private var availableDonVis: [String] {
@@ -367,6 +367,9 @@ public struct PrintQrLabelView: View {
                 }
                 receiptGiverName = viewModel.user.fullName
                 viewModel.loadDepartmentsAndUnits()
+                if viewModel.rawDevices.isEmpty {
+                    viewModel.fetchDevices(isRefresh: true)
+                }
             }
             // PICKER MODALS
             .sheet(isPresented: $showDonViPicker) {
@@ -1115,7 +1118,7 @@ public struct PrintQrLabelView: View {
 
             CleanCardSection(title: "Định dạng xuất dữ liệu", subtitle: "Lựa chọn định dạng tương thích") {
                 VStack(spacing: 6) {
-                    ForEach(["Excel (.xlsx)", "PDF Document (.pdf)", "CSV (.csv)"], id: \.self) { fmt in
+                    ForEach(["CSV Excel (.csv)", "PDF Document (.pdf)"], id: \.self) { fmt in
                         let isSel = selectedFormat == fmt
                         Button(action: { selectedFormat = fmt }) {
                             HStack {
@@ -1533,9 +1536,10 @@ public struct PrintQrLabelView: View {
         }
 
         if selectedFormat.contains("CSV") {
-            var csv = "STT,Mã thiết bị,Tên thiết bị,Đơn vị,Phòng ban,Trạng thái\n"
+            func esc(_ s: String) -> String { "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\"" }
+            var csv = "\u{FEFF}STT,Mã thiết bị,Tên thiết bị,Đơn vị,Phòng ban,Trạng thái\n"
             for (idx, dev) in targetDevs.enumerated() {
-                csv += "\(idx + 1),\"\(dev.id)\",\"\(dev.ten)\",\"\(dev.tenDonVi)\",\"\(dev.phongBan ?? "")\",\"\(dev.statusNormalized)\"\n"
+                csv += "\(idx + 1),\(esc(dev.id)),\(esc(dev.ten)),\(esc(dev.tenDonVi)),\(esc(dev.phongBan ?? "")),\(esc(dev.statusNormalized))\n"
             }
             let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("DanhSachTB_\(Int(Date().timeIntervalSince1970)).csv")
             do {
@@ -2084,26 +2088,8 @@ struct ReportTemplatePickerSheet: View {
     var body: some View {
         NavigationView {
             List {
-                Section(header: Text("── 1. BIÊN BẢN & BÁO CÁO THIẾT BỊ ──").font(.caption).bold().foregroundColor(Color.appPrimaryPink)) {
+                Section(header: Text("── BIÊN BẢN & BÁO CÁO THIẾT BỊ ──").font(.caption).bold().foregroundColor(Color.appPrimaryPink)) {
                     ForEach(deviceTemplates, id: \.0) { item in
-                        templateRow(item)
-                    }
-                }
-
-                Section(header: Text("── 2. BÁO CÁO CHẤM CÔNG KỸ THUẬT ──").font(.caption).bold().foregroundColor(Color(hex: "#16A34A"))) {
-                    ForEach(attendanceTemplates, id: \.0) { item in
-                        templateRow(item)
-                    }
-                }
-
-                Section(header: Text("── 3. BÁO CÁO QUYẾT TOÁN CÔNG TÁC PHÍ ──").font(.caption).bold().foregroundColor(Color(hex: "#2563EB"))) {
-                    ForEach(expenseTemplates, id: \.0) { item in
-                        templateRow(item)
-                    }
-                }
-
-                Section(header: Text("── 4. BÁO CÁO ĐÁNH GIÁ CHẤT LƯỢNG HỖ TRỢ ──").font(.caption).bold().foregroundColor(Color(hex: "#D97706"))) {
-                    ForEach(supportTemplates, id: \.0) { item in
                         templateRow(item)
                     }
                 }

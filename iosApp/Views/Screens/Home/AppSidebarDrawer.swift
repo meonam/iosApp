@@ -15,6 +15,7 @@ public enum DrawerDestination: Identifiable {
     case ktvMonitor
     case attendance
     case attendanceReport
+    case employeeKpiReport
     case attendanceHistory
     case shiftSchedule
     case userManagement
@@ -46,6 +47,7 @@ public enum DrawerDestination: Identifiable {
         case .ktvMonitor: return "ktvMonitor"
         case .attendance: return "attendance"
         case .attendanceReport: return "attendanceReport"
+        case .employeeKpiReport: return "employeeKpiReport"
         case .attendanceHistory: return "attendanceHistory"
         case .shiftSchedule: return "shiftSchedule"
         case .userManagement: return "userManagement"
@@ -312,7 +314,7 @@ public struct AppSidebarDrawer: View {
                         let canViewPersonnelSection = isManagerOrAdmin || (isEndUser && hasCustomPersonnelPerm)
                         let canViewAttendanceSection = enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomPersonnelPerm)
                         let canViewDeviceStats = enableDeviceManagement && (isManagerOrAdmin || isDeptStaff)
-                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || (enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist)))
+                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || isManagerOrAdmin || isIncidentHandler || isSpecialist)
 
                         // --- NHÓM 1: QUẢN LÝ THIẾT BỊ ---
                         if canViewDeviceSection {
@@ -485,6 +487,17 @@ public struct AppSidebarDrawer: View {
                                         isSelected: currentDestination == .supportRating
                                     ) {
                                         onSelect(.supportRating)
+                                    }
+                                }
+                                if (isManagerOrAdmin || isIncidentHandler || isSpecialist) && !isEndUser {
+                                    let kpiTitle = ((isIncidentHandler || isSpecialist) && !isManagerOrAdmin) ? "KPI cá nhân (21 chỉ số)" : "Báo cáo KPI tổng hợp"
+                                    drawerItemRow(
+                                        title: kpiTitle,
+                                        icon: "trophy.fill",
+                                        color: Color(hex: "#EC4899"),
+                                        isSelected: currentDestination == .employeeKpiReport
+                                    ) {
+                                        onSelect(.employeeKpiReport)
                                     }
                                 }
                                 if enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist) {

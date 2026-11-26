@@ -11,6 +11,19 @@ public struct SupportRatingReportView: View {
     @State private var selectedMonth: Date = Date()
     @State private var selectedKtv: String = "Tất cả"
     @State private var ktvList: [String] = ["Tất cả"]
+
+    private var canViewAllReports: Bool {
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+    }
+
+    private var monthOptions: [Date] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+        let now = Date()
+        return (0..<12).compactMap { offset in
+            cal.date(byAdding: .month, value: -offset, to: now)
+        }
+    }
     
     // Stats models
     struct KtvStat: Identifiable {
@@ -91,46 +104,66 @@ public struct SupportRatingReportView: View {
                     } else {
                         // Filters
                         HStack(spacing: 12) {
-                            HStack {
-                                Image(systemName: "calendar")
-                                    .foregroundColor(.appPrimary)
-                                Text(formatMonth(selectedMonth))
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(Color.appTextPrimary)
-                            }
-                            .padding(10)
-                            .background(Color.appSurface)
-                            .cornerRadius(8)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
-                            .onTapGesture {
-                                // Mock month picker change logic - previous month
-                                if let newDate = Calendar.current.date(byAdding: .month, value: -1, to: selectedMonth) {
-                                    selectedMonth = newDate
-                                    calculateStats()
-                                }
-                            }
-                            
-                            Spacer()
-                            
                             Menu {
-                                ForEach(ktvList, id: \.self) { ktv in
-                                    Button(ktv) {
-                                        selectedKtv = ktv
+                                ForEach(monthOptions, id: \.self) { mDate in
+                                    Button(formatMonth(mDate)) {
+                                        selectedMonth = mDate
                                         calculateStats()
                                     }
                                 }
                             } label: {
                                 HStack {
-                                    Image(systemName: "person.fill")
+                                    Image(systemName: "calendar")
                                         .foregroundColor(.appPrimary)
-                                    Text(selectedKtv)
+                                    Text(formatMonth(selectedMonth))
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundColor(Color.appTextPrimary)
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 11))
                                         .foregroundColor(.gray)
                                 }
                                 .padding(10)
+                                .background(Color.appSurface)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                            }
+                            
+                            Spacer()
+                            
+                            if canViewAllReports {
+                                Menu {
+                                    ForEach(ktvList, id: \.self) { ktv in
+                                        Button(ktv) {
+                                            selectedKtv = ktv
+                                            calculateStats()
+                                        }
+                                    }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "person.fill")
+                                            .foregroundColor(.appPrimary)
+                                        Text(selectedKtv)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(Color.appTextPrimary)
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(.gray)
+                                    }
+                                    .padding(10)
+                                    .background(Color.appSurface)
+                                    .cornerRadius(8)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                                }
+                            } else {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "person.badge.shield.checkmark.fill")
+                                        .foregroundColor(.appPrimary)
+                                    Text("Dữ liệu cá nhân")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(Color.appTextPrimary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
                                 .background(Color.appSurface)
                                 .cornerRadius(8)
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
@@ -199,9 +232,9 @@ public struct SupportRatingReportView: View {
                                 .cornerRadius(12)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(slaColor(systemSlaCompliance).opacity(0.3), lineWidth: 1))
                                 
-                                // KTV Leaderboard
+                                // KTV Leaderboard (chỉ hiển thị toàn công ty khi có quyền Admin/HelpDesk; KTV/Chuyên viên chỉ xem kết quả cá nhân)
                                 VStack(alignment: .leading, spacing: 12) {
-                                    Text("BẢNG XẾP HẠNG KỸ THUẬT VIÊN")
+                                    Text(canViewAllReports ? "BẢNG XẾP HẠNG KỸ THUẬT VIÊN" : "HIỆU SUẤT CÁ NHÂN")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundColor(.appTextSecondary)
                                     
@@ -315,6 +348,7 @@ public struct SupportRatingReportView: View {
     
     private func formatMonth(_ date: Date) -> String {
         let df = DateFormatter()
+        df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
         df.dateFormat = "MM/yyyy"
         return "Tháng " + df.string(from: date)
     }
@@ -381,8 +415,10 @@ public struct SupportRatingReportView: View {
                               let fields = doc["fields"] as? [String: Any] else { continue }
                         
                         let assignedEmail = DatabaseHelper.getString(fields["assignedToEmail"] as? [String: Any])
+                        let assignedTo = DatabaseHelper.getString(fields["assignedTo"] as? [String: Any])
                         let assignedName = DatabaseHelper.getString(fields["assignedToName"] as? [String: Any])
-                        let ktvName = assignedName.isEmpty ? (assignedEmail.isEmpty ? "HelpDesk" : assignedEmail) : assignedName
+                        let rawKtvName = !assignedName.isEmpty ? assignedName : (!assignedEmail.isEmpty ? assignedEmail : assignedTo)
+                        let ktvName = rawKtvName.isEmpty ? "Tổng đài HelpDesk" : rawKtvName
                         if !ktvName.isEmpty { ktvs.insert(ktvName) }
                         
                         let docName = doc["name"] as? String ?? ""
@@ -393,15 +429,28 @@ public struct SupportRatingReportView: View {
                             status: DatabaseHelper.getString(fields["status"] as? [String: Any]),
                             priority: DatabaseHelper.getString(fields["priority"] as? [String: Any]),
                             createdAt: DatabaseHelper.getInt64(fields["createdAt"] as? [String: Any]),
+                            lastMessageAt: DatabaseHelper.getInt64(fields["lastMessageAt"] as? [String: Any]),
                             rating: DatabaseHelper.getInt(fields["rating"] as? [String: Any]),
                             feedbackAt: DatabaseHelper.getInt64(fields["feedbackAt"] as? [String: Any]),
+                            assignedTo: assignedTo,
                             assignedToEmail: assignedEmail,
                             assignedToName: assignedName,
                             assignedAt: DatabaseHelper.getInt64(fields["assignedAt"] as? [String: Any]),
+                            isAcknowledged: DatabaseHelper.getBool(fields["isAcknowledged"] as? [String: Any]),
+                            acknowledgedAt: DatabaseHelper.getInt64(fields["acknowledgedAt"] as? [String: Any]),
+                            helpdeskAcknowledgedAt: DatabaseHelper.getInt64(fields["helpdeskAcknowledgedAt"] as? [String: Any]),
                             resolvedAt: DatabaseHelper.getInt64(fields["resolvedAt"] as? [String: Any]),
+                            resolvedReason: DatabaseHelper.getString(fields["resolvedReason"] as? [String: Any]),
                             closedAt: DatabaseHelper.getInt64(fields["closedAt"] as? [String: Any]),
+                            ratingRequested: DatabaseHelper.getBool(fields["ratingRequested"] as? [String: Any]),
+                            ratingRequestedAt: DatabaseHelper.getInt64(fields["ratingRequestedAt"] as? [String: Any]),
+                            ratingEmailSent: DatabaseHelper.getBool(fields["ratingEmailSent"] as? [String: Any]),
+                            ratingEmailSentAt: DatabaseHelper.getInt64(fields["ratingEmailSentAt"] as? [String: Any]),
                             isAutoRated: DatabaseHelper.getBool(fields["isAutoRated"] as? [String: Any]),
-                            isInvalid: DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any])
+                            reopenCount: DatabaseHelper.getInt(fields["reopenCount"] as? [String: Any]),
+                            isQualityPassed: DatabaseHelper.getBool(fields["isQualityPassed"] as? [String: Any], defaultValue: true),
+                            isInvalid: DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any]),
+                            invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any])
                         )
                         loaded.append(t)
                     }
@@ -424,18 +473,34 @@ public struct SupportRatingReportView: View {
     }
     
     private func calculateStats() {
-        let calendar = Calendar.current
-        // Filter by month
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+        let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // 1. Lọc theo tháng & loại bỏ phiếu hủy / từ chối / không hợp lệ
         let monthTickets = tickets.filter { t in
+            let st = t.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if t.isInvalid || !t.invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" {
+                return false
+            }
             let date = Date(timeIntervalSince1970: TimeInterval(t.createdAt) / 1000.0)
-            return calendar.isDate(date, equalTo: selectedMonth, toGranularity: .month)
+            guard calendar.isDate(date, equalTo: selectedMonth, toGranularity: .month) else { return false }
+
+            // RBAC: non-Admin/non-HelpDesk chỉ xem phiếu của chính mình
+            if !canViewAllReports {
+                let assignedEm = t.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let assignedTo = t.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let isCoTech = t.coTechnicians.contains { $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmail }
+                return (!myEmail.isEmpty && (assignedEm == myEmail || assignedTo == myEmail || isCoTech))
+            }
+            return true
         }
         
-        // Filter by KTV
+        // 2. Lọc theo KTV (Admin / HelpDesk)
         let filtered = monthTickets.filter { t in
-            if selectedKtv == "Tất cả" { return true }
-            let rawName = t.assignedToName.isEmpty ? t.assignedToEmail : t.assignedToName
-            let name = rawName.isEmpty ? (enableHelpdeskSla ? "Tổng đài HelpDesk" : "HelpDesk") : rawName
+            if !canViewAllReports || selectedKtv == "Tất cả" { return true }
+            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
+            let name = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
             return name == selectedKtv
         }
         
@@ -454,8 +519,12 @@ public struct SupportRatingReportView: View {
             let rating = t.effectiveRating
             if rating > 0 {
                 ratedCount += 1
-                totalRating += Double(rating)
-                if rating >= 4 { satisfiedCount += 1 }
+                var adjRating = Double(rating)
+                if slaPenaltyPercent > 0 && t.isSlaBreached() {
+                    adjRating = max(0.0, adjRating * (1.0 - Double(slaPenaltyPercent) / 100.0))
+                }
+                totalRating += adjRating
+                if rating >= 3 { satisfiedCount += 1 }
             }
             
             let isClosedOrRated = t.status.uppercased() == "CLOSED" || t.effectiveRating > 0
@@ -466,7 +535,7 @@ public struct SupportRatingReportView: View {
                 }
             }
             
-            let rawName = t.assignedToName.isEmpty ? t.assignedToEmail : t.assignedToName
+            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
             let key = rawName.isEmpty ? "HelpDesk" : rawName
             ktvMap[key, default: []].append(t)
         }
@@ -474,7 +543,7 @@ public struct SupportRatingReportView: View {
         systemTotalRatings = ratedCount
         systemAvgRating = ratedCount > 0 ? totalRating / Double(ratedCount) : 0.0
         systemSatisfactionRate = ratedCount > 0 ? (Double(satisfiedCount) / Double(ratedCount)) * 100.0 : 0.0
-        systemSlaCompliance = slaTotal > 0 ? (Double(slaOnTime) / Double(slaTotal)) * 100.0 : 0.0
+        systemSlaCompliance = slaTotal > 0 ? (Double(slaOnTime) / Double(slaTotal)) * 100.0 : 100.0
         
         var newStats: [KtvStat] = []
         for (name, kList) in ktvMap {
@@ -493,7 +562,11 @@ public struct SupportRatingReportView: View {
                 if t.closedAt > 0 || t.status.uppercased() == "CLOSED" { closed += 1 }
                 let rating = t.effectiveRating
                 if rating > 0 {
-                    kTotalRating += Double(rating)
+                    var adj = Double(rating)
+                    if slaPenaltyPercent > 0 && (isHelpdesk ? t.isResponseSlaBreached() : t.isSlaBreached()) {
+                        adj = max(0.0, adj * (1.0 - Double(slaPenaltyPercent) / 100.0))
+                    }
+                    kTotalRating += adj
                     kRatedCount += 1
                 }
                 let isClosedOrRated = t.status.uppercased() == "CLOSED" || t.effectiveRating > 0
@@ -511,7 +584,7 @@ public struct SupportRatingReportView: View {
                 }
             }
             
-            let avgR = kRatedCount > 0 ? kTotalRating / Double(kRatedCount) : (isHelpdesk ? 5.0 : 0.0)
+            let avgR = kRatedCount > 0 ? kTotalRating / Double(kRatedCount) : 0.0
             let slaR = kSlaTotal > 0 ? (Double(kSlaOnTime) / Double(kSlaTotal)) * 100.0 : 100.0
             
             newStats.append(KtvStat(
