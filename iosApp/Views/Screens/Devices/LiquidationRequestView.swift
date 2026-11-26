@@ -11,6 +11,34 @@ public struct LiquidationItemModel: Identifiable {
     public let phongBan: String
     public let previousStatus: String
     public let conditionNote: String
+    public let xuatXu: String
+    public let model: String
+    public let namMua: String
+}
+
+private func inferSgcoopOriginAndModel(name: String, serial: String) -> (origin: String, brand: String) {
+    let sn = serial.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let low = name.lowercased()
+    if sn.hasPrefix("BE9Y") || low.contains("lq2180") || low.contains("lq-2180") || low.contains("lq2190") { return ("Indonesia", "Epson") }
+    if sn.hasPrefix("UEFF") || sn.hasPrefix("UEHF") || low.contains("t82") || low.contains("t88") { return ("China", "Epson") }
+    if sn.hasPrefix("UNH") || low.contains("virdi") || low.contains("ac1000") || low.contains("ac 1000") { return ("Malaysia", "Virdi") }
+    if sn.hasPrefix("BCAF") || low.contains("wincor") { return ("China", "Wincor") }
+    if low.contains("hp") && sn.count >= 4 {
+        let p2 = String(sn.prefix(2))
+        let hpMap: [String: String] = ["CN": "China", "VN": "Vietnam", "TH": "Thailand", "MY": "Malaysia", "JP": "Japan", "MX": "Mexico"]
+        if let o = hpMap[p2] { return (o, "HP") }
+        return ("China", "HP")
+    }
+    if low.contains("bizerba") { return ("China", "Bizerba") }
+    if low.contains("fargo") { return ("China", "Fargo") }
+    if low.contains("dell") || low.contains("optiplex") { return ("China", "Dell") }
+    if low.contains("ibm") { return ("China", "IBM") }
+    if low.contains("apc") || low.contains("ups") { return ("China", "APC") }
+    if low.contains("mk500") || low.contains("check giá") { return ("China", "MK") }
+    if low.contains("canon") { return ("Vietnam", "Canon") }
+    if low.contains("brother") { return ("Vietnam", "Brother") }
+    if low.contains("epson") { return ("China", "Epson") }
+    return ("", "")
 }
 
 public struct LiquidationRequestModel: Identifiable {
@@ -51,6 +79,9 @@ public struct LiquidationRequestView: View {
     @State private var formIsoCode: String = "BM-ISO-TL"
     @State private var selectedDevIds: [String] = []
     @State private var itemNotes: [String: String] = [:]
+    @State private var itemOrigins: [String: String] = [:]
+    @State private var itemModels: [String: String] = [:]
+    @State private var itemYears: [String: String] = [:]
     @State private var manualCodeInput: String = ""
     @State private var scanFeedback: (Bool, String)? = nil
     @State private var showScannerInCreate: Bool = false
@@ -154,7 +185,11 @@ public struct LiquidationRequestView: View {
             return
         }
         selectedDevIds.append(dev.id)
-        scanFeedback = (true, "✅ Đã thêm [\(dev.id)] \(dev.ten) vào bảng đề nghị!")
+        let guess = inferSgcoopOriginAndModel(name: dev.ten, serial: dev.serialNumber ?? "")
+        if !guess.origin.isEmpty { itemOrigins[dev.id] = guess.origin }
+        if !guess.brand.isEmpty { itemModels[dev.id] = guess.brand }
+        let originHint = guess.origin.isEmpty ? "" : " • Xuất xứ: \(guess.origin)"
+        scanFeedback = (true, "✅ Đã thêm [\(dev.id)] \(dev.ten)\(originHint)")
         manualCodeInput = ""
     }
 
@@ -553,6 +588,39 @@ public struct LiquidationRequestView: View {
                                 .background(Color.white)
                                 .cornerRadius(8)
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FECDD3")))
+
+                                HStack(spacing: 6) {
+                                    TextField("Xuất xứ (China, VN...)", text: Binding(
+                                        get: { itemOrigins[dev.id] ?? inferSgcoopOriginAndModel(name: dev.ten, serial: dev.serialNumber ?? "").origin },
+                                        set: { itemOrigins[dev.id] = $0 }
+                                    ))
+                                    .font(.system(size: 11))
+                                    .padding(7)
+                                    .background(Color.white)
+                                    .cornerRadius(7)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#FDE68A")))
+
+                                    TextField("Model / Hãng", text: Binding(
+                                        get: { itemModels[dev.id] ?? inferSgcoopOriginAndModel(name: dev.ten, serial: dev.serialNumber ?? "").brand },
+                                        set: { itemModels[dev.id] = $0 }
+                                    ))
+                                    .font(.system(size: 11))
+                                    .padding(7)
+                                    .background(Color.white)
+                                    .cornerRadius(7)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#CBD5E1")))
+
+                                    TextField("Năm mua", text: Binding(
+                                        get: { itemYears[dev.id] ?? "" },
+                                        set: { itemYears[dev.id] = $0 }
+                                    ))
+                                    .font(.system(size: 11))
+                                    .frame(width: 72)
+                                    .padding(7)
+                                    .background(Color.white)
+                                    .cornerRadius(7)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#CBD5E1")))
+                                }
                             }
                             .padding(10)
                             .background(Color(hex: "#FFF1F2"))
@@ -751,7 +819,10 @@ public struct LiquidationRequestView: View {
                     tenDonVi: DatabaseHelper.getString(m, "tenDonVi"),
                     phongBan: DatabaseHelper.getString(m, "phongBan"),
                     previousStatus: DatabaseHelper.getString(m, "previousStatus"),
-                    conditionNote: DatabaseHelper.getString(m, "conditionNote")
+                    conditionNote: DatabaseHelper.getString(m, "conditionNote"),
+                    xuatXu: DatabaseHelper.getString(m, "xuatXu"),
+                    model: DatabaseHelper.getString(m, "model"),
+                    namMua: DatabaseHelper.getString(m, "namMua")
                 )
             }
             let code = DatabaseHelper.getString(f, "code")
@@ -794,6 +865,10 @@ public struct LiquidationRequestView: View {
 
         let itemsArr: [[String: Any]] = staged.map { d in
             let rowNote = (itemNotes[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let guess = inferSgcoopOriginAndModel(name: d.ten, serial: d.serialNumber ?? "")
+            let originVal = (itemOrigins[d.id] ?? guess.origin).trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelVal = (itemModels[d.id] ?? guess.brand).trimmingCharacters(in: .whitespacesAndNewlines)
+            let yearVal = (itemYears[d.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return [
                 "mapValue": [
                     "fields": [
@@ -805,7 +880,12 @@ public struct LiquidationRequestView: View {
                         "tenDonVi": ["stringValue": d.tenDonVi],
                         "phongBan": ["stringValue": d.phongBan ?? ""],
                         "previousStatus": ["stringValue": d.trangThai],
-                        "conditionNote": ["stringValue": rowNote.isEmpty ? cleanReason : rowNote]
+                        "conditionNote": ["stringValue": rowNote.isEmpty ? cleanReason : rowNote],
+                        "xuatXu": ["stringValue": originVal],
+                        "model": ["stringValue": modelVal],
+                        "nhanHieu": ["stringValue": modelVal],
+                        "namMua": ["stringValue": yearVal],
+                        "donViTinh": ["stringValue": d.ten.lowercased().contains("bộ") ? "Bộ" : "Cái"]
                     ]
                 ]
             ]
