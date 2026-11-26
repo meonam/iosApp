@@ -23,6 +23,17 @@ public struct AddDeviceView: View {
     @State private var nguoiMuon: String = ""
     @State private var ngayHenTra: String = ""
 
+    // 8 trường Kế toán tài sản (Tùy chọn — dùng cho Kiểm kê & Tờ trình Thanh lý)
+    @State private var showAccountingSection: Bool = false
+    @State private var modelInput: String = ""
+    @State private var nhanHieuInput: String = ""
+    @State private var xuatXuInput: String = ""
+    @State private var donViTinhInput: String = "Cái"
+    @State private var namMuaInput: String = String(Calendar.current.component(.year, from: Date()))
+    @State private var giaTriInput: String = ""
+    @State private var khauHaoInput: String = ""
+    @State private var donViMuaInput: String = ""
+
     // Debounced ID validation
     @State private var isIdExisting: Bool = false
     @State private var isIdChecked: Bool = false
@@ -632,6 +643,75 @@ public struct AddDeviceView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#C084FC"), lineWidth: 1))
             }
 
+            // 5.5. THÔNG TIN TÀI SẢN & KẾ TOÁN (XUẤT XỨ, MODEL, NĂM MUA, NGUYÊN GIÁ)
+            VStack(alignment: .leading, spacing: 8) {
+                Button(action: { showAccountingSection.toggle() }) {
+                    HStack {
+                        Text("📋 Tài sản & Kế toán (Xuất xứ, Model, Giá...)")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#92400E"))
+                        Spacer()
+                        Image(systemName: showAccountingSection ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Color(hex: "#92400E"))
+                    }
+                }
+                if showAccountingSection {
+                    HStack(spacing: 8) {
+                        TextField("Model", text: $modelInput)
+                            .font(.system(size: 13))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                        TextField("Nhãn hiệu", text: $nhanHieuInput)
+                            .font(.system(size: 13))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Xuất xứ (China, VN...)", text: $xuatXuInput)
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#F59E0B")))
+                        TextField("ĐVT", text: $donViTinhInput)
+                            .font(.system(size: 13))
+                            .frame(width: 72)
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Năm mua", text: $namMuaInput)
+                            .font(.system(size: 13))
+                            .frame(width: 86)
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                        TextField("Nguyên giá (VNĐ)", text: $giaTriInput)
+                            .keyboardType(.numberPad)
+                            .font(.system(size: 13))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                    }
+                    HStack(spacing: 8) {
+                        TextField("TG khấu hao (VD: 5 năm)", text: $khauHaoInput)
+                            .font(.system(size: 13))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                        TextField("Đơn vị mua", text: $donViMuaInput)
+                            .font(.system(size: 13))
+                            .padding(8).background(Color.white).cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
+                    }
+                    Button(action: autoSuggestOriginFields) {
+                        Text("✨ Tự gợi ý Xuất xứ / Model theo Tên & Serial")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#B45309"))
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color(hex: "#FFFBEB"))
+            .cornerRadius(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#FDE68A"), lineWidth: 1))
+
             Divider().padding(.vertical, 4)
 
             // 6. READ-ONLY UNIT & DEPARTMENT
@@ -756,11 +836,40 @@ public struct AddDeviceView: View {
             self.isSubmitting = false
             switch result {
             case .success(let savedId):
+                self.autoSuggestOriginFields()
+                let savedModel = self.modelInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedBrand = self.nhanHieuInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedOrigin = self.xuatXuInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedDvt = self.donViTinhInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedYear = self.namMuaInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedPrice = Double(self.giaTriInput.filter { $0.isNumber }) ?? 0
+                let savedDep = self.khauHaoInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                let savedBuyer = self.donViMuaInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task {
+                    await self.patchAccountingFields(
+                        deviceId: savedId,
+                        model: savedModel,
+                        brand: savedBrand,
+                        origin: savedOrigin,
+                        dvt: savedDvt,
+                        year: savedYear,
+                        price: savedPrice,
+                        depreciation: savedDep,
+                        buyer: savedBuyer
+                    )
+                }
                 self.localMessage = "Đã thêm thiết bị thành công"
                 self.isSuccessMessage = true
                 self.id = ""
                 self.serialNumber = ""
                 self.ten = ""
+                self.modelInput = ""
+                self.nhanHieuInput = ""
+                self.xuatXuInput = ""
+                self.donViTinhInput = "Cái"
+                self.giaTriInput = ""
+                self.khauHaoInput = ""
+                self.donViMuaInput = ""
                 self.donViMuon = ""
                 self.phongBanMuon = ""
                 self.nguoiMuon = ""
@@ -775,5 +884,55 @@ public struct AddDeviceView: View {
                 self.isSuccessMessage = false
             }
         }
+    }
+
+    private func autoSuggestOriginFields() {
+        let sn = serialNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let low = ten.lowercased()
+        var o = ""
+        var b = ""
+        if sn.hasPrefix("BE9Y") || low.contains("lq2180") || low.contains("lq-2180") || low.contains("lq2190") { o = "Indonesia"; b = "Epson" }
+        else if sn.hasPrefix("UEFF") || sn.hasPrefix("UEHF") || low.contains("t82") || low.contains("t88") { o = "China"; b = "Epson" }
+        else if sn.hasPrefix("UNH") || low.contains("virdi") || low.contains("ac1000") { o = "Malaysia"; b = "Virdi" }
+        else if sn.hasPrefix("BCAF") || low.contains("wincor") { o = "China"; b = "Wincor" }
+        else if low.contains("hp") && sn.count >= 4 {
+            let hpMap: [String: String] = ["CN": "China", "VN": "Vietnam", "TH": "Thailand", "MY": "Malaysia", "JP": "Japan", "MX": "Mexico"]
+            o = hpMap[String(sn.prefix(2))] ?? "China"; b = "HP"
+        }
+        else if low.contains("bizerba") { o = "China"; b = "Bizerba" }
+        else if low.contains("fargo") { o = "China"; b = "Fargo" }
+        else if low.contains("dell") || low.contains("optiplex") { o = "China"; b = "Dell" }
+        else if low.contains("ibm") { o = "China"; b = "IBM" }
+        else if low.contains("apc") || low.contains("ups") { o = "China"; b = "APC" }
+        else if low.contains("canon") { o = "Vietnam"; b = "Canon" }
+        else if low.contains("brother") { o = "Vietnam"; b = "Brother" }
+        else if low.contains("epson") { o = "China"; b = "Epson" }
+        if xuatXuInput.isEmpty && !o.isEmpty { xuatXuInput = o }
+        if nhanHieuInput.isEmpty && !b.isEmpty { nhanHieuInput = b }
+        if modelInput.isEmpty && !b.isEmpty { modelInput = b }
+    }
+
+    private func patchAccountingFields(
+        deviceId: String, model: String, brand: String, origin: String,
+        dvt: String, year: String, price: Double, depreciation: String, buyer: String
+    ) async {
+        var fields: [String: Any] = [:]
+        var masks: [String] = []
+        if !model.isEmpty { fields["model"] = ["stringValue": model]; masks.append("model") }
+        if !brand.isEmpty { fields["nhanHieu"] = ["stringValue": brand]; masks.append("nhanHieu") }
+        if !origin.isEmpty { fields["xuatXu"] = ["stringValue": origin]; masks.append("xuatXu") }
+        if !dvt.isEmpty { fields["donViTinh"] = ["stringValue": dvt]; masks.append("donViTinh") }
+        if !year.isEmpty { fields["namMua"] = ["stringValue": year]; masks.append("namMua") }
+        if price > 0 { fields["giaTri"] = ["doubleValue": price]; masks.append("giaTri") }
+        if !depreciation.isEmpty { fields["thoiGianKhauHao"] = ["stringValue": depreciation]; masks.append("thoiGianKhauHao") }
+        if !buyer.isEmpty { fields["tenDonViMua"] = ["stringValue": buyer]; masks.append("tenDonViMua") }
+        guard !masks.isEmpty else { return }
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanComp = comp.isEmpty ? "SGCOOP" : comp
+        let maskQuery = masks.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
+        let urlStr = "\(ServerConfig.resolveFirestoreUrl(for: "companies/\(cleanComp)/devices/\(deviceId)"))?\(maskQuery)"
+        guard let url = URL(string: urlStr),
+              let body = try? JSONSerialization.data(withJSONObject: ["fields": fields]) else { return }
+        _ = await DatabaseHelper.safePatch(url: url, body: body, idToken: viewModel.idToken)
     }
 }
