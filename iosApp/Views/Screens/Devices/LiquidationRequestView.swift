@@ -210,7 +210,7 @@ public struct LiquidationRequestView: View {
                                     .frame(width: 40, height: 40)
                             }
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("Đề nghị thanh lý (ISO)")
+                                Text("Đề nghị thanh lý")
                                     .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(.white)
                                 Text("Quét QR lập danh sách & duyệt thanh lý")
@@ -277,7 +277,7 @@ public struct LiquidationRequestView: View {
                                     scanFeedback = nil
                                     showCreateSheet = true
                                 }) {
-                                    Text("📷 Quét QR lập đề nghị thanh lý (ISO)")
+                                    Text("📷 Quét QR lập đề nghị thanh lý")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundColor(.white)
                                         .padding(.horizontal, 16)
@@ -720,7 +720,7 @@ public struct LiquidationRequestView: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("Lập đề nghị thanh lý (ISO)")
+            .navigationTitle("Lập đề nghị thanh lý")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
