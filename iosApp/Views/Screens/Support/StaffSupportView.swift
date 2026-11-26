@@ -810,47 +810,30 @@ public struct CreateTicketSheetView: View {
                 .background(Color(.tertiarySystemFill))
                 .cornerRadius(5)
             }) {
-                // 1. Đơn vị / Vị trí yêu cầu (Cố định tài khoản)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .foregroundColor(Color.appPrimaryPink)
-                            .font(.system(size: 14))
-                            .frame(width: 20)
+                // 1. Đơn vị / Vị trí yêu cầu (Gom gọn trong 1 ô duy nhất - Cố định tài khoản)
+                HStack(spacing: 8) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .foregroundColor(Color.appPrimaryPink)
+                        .font(.system(size: 14))
+                        .frame(width: 20)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Đơn vị / Chi nhánh")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.secondary)
-                            Text(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có đơn vị được gán cho tài khoản" : donVi)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundColor(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Đơn vị / Chi nhánh")
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundColor(.secondary)
+                        Text(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có đơn vị được gán cho tài khoản" : donVi)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
+                            .lineLimit(1)
                     }
-                    .padding(.vertical, 2)
 
-                    if !donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        HStack(spacing: 5) {
-                            Image(systemName: "building.2.fill")
-                                .font(.system(size: 10))
-                                .foregroundColor(.blue)
-                            Text("🏢 Đơn vị: \(donVi)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.blue)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.blue.opacity(0.14))
-                        .cornerRadius(6)
-                    }
+                    Spacer()
+
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
                 }
+                .padding(.vertical, 2)
 
                 // 2. Số điện thoại liên hệ (Cố định tài khoản)
                 HStack(spacing: 8) {
