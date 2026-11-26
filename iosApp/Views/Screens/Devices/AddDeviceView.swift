@@ -31,6 +31,7 @@ public struct AddDeviceView: View {
     @State private var donViTinhInput: String = "Cái"
     @State private var namMuaInput: String = String(Calendar.current.component(.year, from: Date()))
     @State private var giaTriInput: String = ""
+    @State private var giaTriConLaiInput: String = ""
     @State private var khauHaoInput: String = ""
     @State private var donViMuaInput: String = ""
 
@@ -684,22 +685,27 @@ public struct AddDeviceView: View {
                             .frame(width: 86)
                             .padding(8).background(Color.white).cornerRadius(8)
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
-                        TextField("Nguyên giá (VNĐ)", text: $giaTriInput)
-                            .keyboardType(.numberPad)
+                        TextField("Thời gian khấu hao (VD: 5 năm)", text: $khauHaoInput)
                             .font(.system(size: 13))
                             .padding(8).background(Color.white).cornerRadius(8)
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
                     }
                     HStack(spacing: 8) {
-                        TextField("TG khấu hao (VD: 5 năm)", text: $khauHaoInput)
+                        TextField("Nguyên giá (VNĐ)", text: $giaTriInput)
+                            .keyboardType(.numberPad)
                             .font(.system(size: 13))
                             .padding(8).background(Color.white).cornerRadius(8)
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
-                        TextField("Đơn vị mua", text: $donViMuaInput)
+                        TextField("Giá trị còn lại (VNĐ)", text: $giaTriConLaiInput)
+                            .keyboardType(.numberPad)
                             .font(.system(size: 13))
                             .padding(8).background(Color.white).cornerRadius(8)
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
                     }
+                    TextField("Tên đơn vị mua", text: $donViMuaInput)
+                        .font(.system(size: 13))
+                        .padding(8).background(Color.white).cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A")))
                     Button(action: autoSuggestOriginFields) {
                         Text("✨ Tự gợi ý Xuất xứ / Model theo Tên & Serial")
                             .font(.system(size: 11.5, weight: .bold))
@@ -843,6 +849,7 @@ public struct AddDeviceView: View {
                 let savedDvt = self.donViTinhInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 let savedYear = self.namMuaInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 let savedPrice = Double(self.giaTriInput.filter { $0.isNumber }) ?? 0
+                let savedResidual = Double(self.giaTriConLaiInput.filter { $0.isNumber })
                 let savedDep = self.khauHaoInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 let savedBuyer = self.donViMuaInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 Task {
@@ -854,6 +861,7 @@ public struct AddDeviceView: View {
                         dvt: savedDvt,
                         year: savedYear,
                         price: savedPrice,
+                        residual: savedResidual,
                         depreciation: savedDep,
                         buyer: savedBuyer
                     )
@@ -868,6 +876,7 @@ public struct AddDeviceView: View {
                 self.xuatXuInput = ""
                 self.donViTinhInput = "Cái"
                 self.giaTriInput = ""
+                self.giaTriConLaiInput = ""
                 self.khauHaoInput = ""
                 self.donViMuaInput = ""
                 self.donViMuon = ""
@@ -914,7 +923,7 @@ public struct AddDeviceView: View {
 
     private func patchAccountingFields(
         deviceId: String, model: String, brand: String, origin: String,
-        dvt: String, year: String, price: Double, depreciation: String, buyer: String
+        dvt: String, year: String, price: Double, residual: Double?, depreciation: String, buyer: String
     ) async {
         var fields: [String: Any] = [:]
         var masks: [String] = []
@@ -924,6 +933,7 @@ public struct AddDeviceView: View {
         if !dvt.isEmpty { fields["donViTinh"] = ["stringValue": dvt]; masks.append("donViTinh") }
         if !year.isEmpty { fields["namMua"] = ["stringValue": year]; masks.append("namMua") }
         if price > 0 { fields["giaTri"] = ["doubleValue": price]; masks.append("giaTri") }
+        if let res = residual { fields["giaTriConLai"] = ["doubleValue": res]; masks.append("giaTriConLai") }
         if !depreciation.isEmpty { fields["thoiGianKhauHao"] = ["stringValue": depreciation]; masks.append("thoiGianKhauHao") }
         if !buyer.isEmpty { fields["tenDonViMua"] = ["stringValue": buyer]; masks.append("tenDonViMua") }
         guard !masks.isEmpty else { return }
