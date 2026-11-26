@@ -82,6 +82,14 @@ public struct SupportRatingReportView: View {
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(.white)
                             Spacer()
+                            if !viewModel.user.isStaff && !isLoading {
+                                Button(action: exportMonthlyCsv) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 40, height: 40)
+                                }
+                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 8)
@@ -696,5 +704,45 @@ public struct SupportRatingReportView: View {
         }
         
         stats = newStats.sorted { $0.avgRating > $1.avgRating }
+    }
+
+    private func exportMonthlyCsv() {
+        let monthTitle = formatMonth(selectedMonth)
+        var lines: [String] = []
+        lines.append("BAO CAO TONG HOP TICKET THEO PHAN LOAI SU CO - \(monthTitle)")
+        lines.append("Tong so Ticket,\(systemTotalTickets),Luot danh gia,\(systemTotalRatings),Tuan thu SLA (%),\(String(format: "%.1f", systemSlaCompliance))%")
+        lines.append("")
+        lines.append("I. CO CAU THEO PHAN LOAI SU CO")
+        lines.append("STT,Phan loai su co,So Ticket,Ty trong (%),Tuan thu SLA (%),Diem sao TB")
+        for (idx, cat) in categoryStats.enumerated() {
+            let avgStr = cat.avgRating > 0 ? String(format: "%.2f", cat.avgRating) : "-"
+            lines.append("\(idx + 1),\"\(cat.label)\",\(cat.count),\(String(format: "%.1f", cat.percent))%,\(String(format: "%.1f", cat.slaRate))%,\(avgStr)")
+        }
+        lines.append("-,TONG CONG,\(systemTotalTickets),100.0%,\(String(format: "%.1f", systemSlaCompliance))%,\(String(format: "%.2f", systemAvgRating))")
+        lines.append("")
+        lines.append("II. BANG XEP HANG KY THUAT VIEN")
+        lines.append("STT,Ky thuat vien,So Ticket,Da dong,Tuan thu SLA (%),Diem sao TB")
+        for (idx, s) in stats.enumerated() {
+            lines.append("\(idx + 1),\"\(s.name)\",\(s.totalTickets),\(s.closedTickets),\(String(format: "%.1f", s.slaRate))%,\(String(format: "%.2f", s.avgRating))")
+        }
+
+        let csvText = "\u{FEFF}" + lines.joined(separator: "\n")
+        let safeMonth = monthTitle.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "/", with: "-")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("BaoCao_Ticket_\(safeMonth).csv")
+        do {
+            try csvText.write(to: fileURL, atomically: true, encoding: .utf8)
+            DispatchQueue.main.async {
+                guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                      let rootVC = scene.windows.first?.rootViewController else { return }
+                let vc = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+                if let popover = vc.popoverPresentationController {
+                    popover.sourceView = rootVC.view
+                    popover.sourceRect = CGRect(x: rootVC.view.bounds.midX, y: rootVC.view.bounds.midY, width: 0, height: 0)
+                }
+                rootVC.present(vc, animated: true)
+            }
+        } catch {
+            print("Export monthly CSV error: \(error)")
+        }
     }
 }
