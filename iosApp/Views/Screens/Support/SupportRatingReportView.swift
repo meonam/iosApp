@@ -10,7 +10,19 @@ public struct SupportRatingReportView: View {
     // Filters
     @State private var selectedMonth: Date = Date()
     @State private var selectedKtv: String = "Tất cả"
+    @State private var selectedCategory: String = "ALL" // ALL | HARDWARE | SOFTWARE | NETWORK | OTHER
     @State private var ktvList: [String] = ["Tất cả"]
+
+    struct CategoryStat: Identifiable {
+        let id: String
+        let label: String
+        let icon: String
+        let count: Int
+        let percent: Double
+        let slaRate: Double
+        let avgRating: Double
+    }
+    @State private var categoryStats: [CategoryStat] = []
 
     private var canViewAllReports: Bool {
         viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
@@ -232,6 +244,62 @@ public struct SupportRatingReportView: View {
                                 .cornerRadius(12)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(slaColor(systemSlaCompliance).opacity(0.3), lineWidth: 1))
                                 
+                                // Cơ cấu theo Phân loại sự cố (Phần cứng / Phần mềm / Mạng / Khác)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack {
+                                        Text("PHÂN LOẠI SỰ CỐ (\(systemTotalTickets) PHIẾU)")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(.appTextSecondary)
+                                        Spacer()
+                                        if selectedCategory != "ALL" {
+                                            Button("Tất cả") {
+                                                selectedCategory = "ALL"
+                                                calculateStats()
+                                            }
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .foregroundColor(.appPrimaryPink)
+                                        }
+                                    }
+                                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                                        ForEach(categoryStats) { cat in
+                                            let isSel = selectedCategory == cat.id
+                                            Button(action: {
+                                                selectedCategory = (isSel ? "ALL" : cat.id)
+                                                calculateStats()
+                                            }) {
+                                                VStack(alignment: .leading, spacing: 4) {
+                                                    HStack {
+                                                        Text("\(cat.icon) \(cat.label)")
+                                                            .font(.system(size: 11.5, weight: .bold))
+                                                            .foregroundColor(Color.appTextPrimary)
+                                                        Spacer()
+                                                        Text(String(format: "%.0f%%", cat.percent))
+                                                            .font(.system(size: 11, weight: .heavy))
+                                                            .foregroundColor(.appPrimary)
+                                                    }
+                                                    HStack {
+                                                        Text("\(cat.count) phiếu")
+                                                            .font(.system(size: 13, weight: .black))
+                                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                                        Spacer()
+                                                        Text(String(format: "SLA %.0f%%", cat.slaRate))
+                                                            .font(.system(size: 10.5, weight: .semibold))
+                                                            .foregroundColor(slaColor(cat.slaRate))
+                                                    }
+                                                }
+                                                .padding(9)
+                                                .background(isSel ? Color.appPrimary.opacity(0.1) : Color.appBackground)
+                                                .cornerRadius(8)
+                                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? Color.appPrimary : Color.appCardBorder, lineWidth: isSel ? 1.5 : 1))
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(14)
+                                .background(Color.appSurface)
+                                .cornerRadius(12)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
+
                                 // KTV Leaderboard (chỉ hiển thị toàn công ty khi có quyền Admin/HelpDesk; KTV/Chuyên viên chỉ xem kết quả cá nhân)
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(canViewAllReports ? "BẢNG XẾP HẠNG KỸ THUẬT VIÊN" : "HIỆU SUẤT CÁ NHÂN")
@@ -427,6 +495,7 @@ public struct SupportRatingReportView: View {
                         let t = SupportTicket(
                             id: id,
                             status: DatabaseHelper.getString(fields["status"] as? [String: Any]),
+                            category: DatabaseHelper.getString(fields["category"] as? [String: Any]),
                             priority: DatabaseHelper.getString(fields["priority"] as? [String: Any]),
                             createdAt: DatabaseHelper.getInt64(fields["createdAt"] as? [String: Any]),
                             lastMessageAt: DatabaseHelper.getInt64(fields["lastMessageAt"] as? [String: Any]),
@@ -472,6 +541,14 @@ public struct SupportRatingReportView: View {
         }
     }
     
+    private func normalizeCategoryKey(_ raw: String) -> String {
+        let c = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if c == "HARDWARE" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") { return "HARDWARE" }
+        if c == "SOFTWARE" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") { return "SOFTWARE" }
+        if c == "NETWORK" || c.contains("MẠNG") || c.contains("MANG") { return "NETWORK" }
+        return "OTHER"
+    }
+
     private func calculateStats() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
@@ -497,11 +574,37 @@ public struct SupportRatingReportView: View {
         }
         
         // 2. Lọc theo KTV (Admin / HelpDesk)
-        let filtered = monthTickets.filter { t in
+        let ktvFiltered = monthTickets.filter { t in
             if !canViewAllReports || selectedKtv == "Tất cả" { return true }
             let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
             let name = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
             return name == selectedKtv
+        }
+
+        // Tính cơ cấu 4 loại sự cố trên tập ktvFiltered (để người dùng bấm lọc qua lại được)
+        let catDefs: [(String, String, String)] = [
+            ("HARDWARE", "Phần cứng", "🖥️"),
+            ("SOFTWARE", "Phần mềm", "💾"),
+            ("NETWORK", "Mạng", "🌐"),
+            ("OTHER", "Khác", "➕")
+        ]
+        let baseTotal = ktvFiltered.count
+        categoryStats = catDefs.map { (key, label, icon) in
+            let list = ktvFiltered.filter { normalizeCategoryKey($0.category) == key }
+            let cnt = list.count
+            let pct = baseTotal > 0 ? (Double(cnt) * 100.0 / Double(baseTotal)) : 0.0
+            let slaPool = list.filter { $0.status.uppercased() == "CLOSED" || $0.effectiveRating > 0 }
+            let slaTarget = slaPool.isEmpty ? list : slaPool
+            let slaOn = slaTarget.filter { !$0.isSlaBreached() }.count
+            let slaR = slaTarget.isEmpty ? 100.0 : (Double(slaOn) * 100.0 / Double(slaTarget.count))
+            let rated = list.filter { $0.effectiveRating > 0 }
+            let avgR = rated.isEmpty ? 0.0 : Double(rated.reduce(0) { $0 + $1.effectiveRating }) / Double(rated.count)
+            return CategoryStat(id: key, label: label, icon: icon, count: cnt, percent: pct, slaRate: slaR, avgRating: avgR)
+        }
+
+        // 3. Lọc theo Loại sự cố đang chọn
+        let filtered = ktvFiltered.filter { t in
+            selectedCategory == "ALL" || normalizeCategoryKey(t.category) == selectedCategory
         }
         
         systemTotalTickets = filtered.count

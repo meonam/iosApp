@@ -34,6 +34,10 @@ public struct EmployeeKpiRow: Identifiable {
     public var totalKpiScore: Double = 0.0
     public var ratingRank: String = "Chưa phát sinh ca"
     public var roleGroup: String = "TECHNICIAN" // "TECHNICIAN" | "SPECIALIST"
+    public var hardwareCount: Int = 0
+    public var softwareCount: Int = 0
+    public var networkCount: Int = 0
+    public var otherCount: Int = 0
 }
 
 private struct KpiUserEntry {
@@ -271,6 +275,24 @@ public struct EmployeeKpiReportView: View {
                                         miniStatCard(label: "Quãng đường", value: String(format: "%.1f km", totalKmSum), accent: Color(hex: "#7C3AED"))
                                         miniStatCard(label: "Công tác phí", value: formatCurrency(totalExpenseSum), accent: Color.appPrimaryPink)
                                     }
+                                    HStack {
+                                        let hwSum = visibleItems.reduce(0) { $0 + $1.hardwareCount }
+                                        let swSum = visibleItems.reduce(0) { $0 + $1.softwareCount }
+                                        let netSum = visibleItems.reduce(0) { $0 + $1.networkCount }
+                                        let othSum = visibleItems.reduce(0) { $0 + $1.otherCount }
+                                        Text("🖥️ P.cứng: \(hwSum)").font(.system(size: 11, weight: .bold)).foregroundColor(Color(hex: "#0284C7"))
+                                        Spacer()
+                                        Text("💾 P.mềm: \(swSum)").font(.system(size: 11, weight: .bold)).foregroundColor(Color(hex: "#7C3AED"))
+                                        Spacer()
+                                        Text("🌐 Mạng: \(netSum)").font(.system(size: 11, weight: .bold)).foregroundColor(Color(hex: "#D97706"))
+                                        Spacer()
+                                        Text("➕ Khác: \(othSum)").font(.system(size: 11, weight: .bold)).foregroundColor(Color.appTextSecondary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.appSurface)
+                                    .cornerRadius(10)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
                                 }
 
                                 // Search & Role Filter for Admin/HelpDesk/Manager
@@ -457,6 +479,7 @@ public struct EmployeeKpiReportView: View {
 
                     detailTitle("2. Ticket & SLA (P1 15% + P2 35%)")
                     detailRow("Tổng phiếu / Hoàn thành", "\(row.totalTickets) phiếu (Hoàn thành: \(row.completedTickets))")
+                    detailRow("Phân loại sự cố", "P.cứng: \(row.hardwareCount) • P.mềm: \(row.softwareCount) • Mạng: \(row.networkCount) • Khác: \(row.otherCount)")
                     detailRow("SLA Phản hồi P1 (≤30p)", "\(row.p1OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p1OnTimeRate)))")
                     detailRow("SLA Xử lý P2", "\(row.p2OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p2OnTimeRate)))")
 
@@ -613,7 +636,11 @@ public struct EmployeeKpiReportView: View {
                     totalExpenseAmount: DatabaseHelper.getDouble(f["totalExpenseAmount"] as? [String: Any]),
                     totalKpiScore: DatabaseHelper.getDouble(f["totalKpiScore"] as? [String: Any]),
                     ratingRank: DatabaseHelper.getString(f["ratingRank"] as? [String: Any]),
-                    roleGroup: roleGrp
+                    roleGroup: roleGrp,
+                    hardwareCount: DatabaseHelper.getInt(f["hardwareCount"] as? [String: Any]),
+                    softwareCount: DatabaseHelper.getInt(f["softwareCount"] as? [String: Any]),
+                    networkCount: DatabaseHelper.getInt(f["networkCount"] as? [String: Any]),
+                    otherCount: DatabaseHelper.getInt(f["otherCount"] as? [String: Any])
                 ))
             }
             let sorted = parsed.sorted { $0.totalKpiScore != $1.totalKpiScore ? $0.totalKpiScore > $1.totalKpiScore : $0.totalTickets > $1.totalTickets }
@@ -721,6 +748,7 @@ public struct EmployeeKpiReportView: View {
                 let t = SupportTicket(
                     id: ticketId,
                     status: status,
+                    category: DatabaseHelper.getString(f["category"] as? [String: Any]),
                     priority: DatabaseHelper.getString(f["priority"] as? [String: Any]),
                     createdAt: createdAt,
                     lastMessageAt: DatabaseHelper.getInt64(f["lastMessageAt"] as? [String: Any]),
@@ -839,6 +867,14 @@ public struct EmployeeKpiReportView: View {
             let p2On = tList.filter { !$0.isSlaBreached() }.count
             let p2Rate = totalT > 0 ? (Double(p2On) * 100.0 / Double(totalT)) : 100.0
             let completed = tList.filter { let s = $0.status.uppercased(); return s == "RESOLVED" || s == "CLOSED" }.count
+            var hwCount = 0; var swCount = 0; var netCount = 0; var othCount = 0
+            for tk in tList {
+                let c = tk.category.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if c == "HARDWARE" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") { hwCount += 1 }
+                else if c == "SOFTWARE" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") { swCount += 1 }
+                else if c == "NETWORK" || c.contains("MẠNG") || c.contains("MANG") { netCount += 1 }
+                else { othCount += 1 }
+            }
 
             let rated = tList.filter { $0.effectiveRating > 0 }
             let csatCnt = rated.count
@@ -914,7 +950,11 @@ public struct EmployeeKpiReportView: View {
                 totalExpenseAmount: expAmt,
                 totalKpiScore: kpi,
                 ratingRank: rank,
-                roleGroup: (u != nil && isSpecialistEntry(u!)) ? "SPECIALIST" : "TECHNICIAN"
+                roleGroup: (u != nil && isSpecialistEntry(u!)) ? "SPECIALIST" : "TECHNICIAN",
+                hardwareCount: hwCount,
+                softwareCount: swCount,
+                networkCount: netCount,
+                otherCount: othCount
             )
         }.sorted { $0.totalKpiScore != $1.totalKpiScore ? $0.totalKpiScore > $1.totalKpiScore : $0.totalTickets > $1.totalTickets }
             .enumerated().map { idx, r -> EmployeeKpiRow in
@@ -934,7 +974,7 @@ public struct EmployeeKpiReportView: View {
     private func exportCsv() {
         guard !visibleItems.isEmpty else { return }
         func esc(_ s: String) -> String { "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-        var csv = "\u{FEFF}STT,Mã NV,Họ và tên,Email,Đơn vị,Khu vực,Phòng ban,Nhóm vai trò,Tổng phiếu,Hoàn thành,P1 đúng hạn,Tỷ lệ P1 (%),P2 đúng hạn,Tỷ lệ P2 (%),Phiếu đánh giá,Tỷ lệ đánh giá (%),CSAT TB (sao),Hài lòng (%),Ngày công,Đi muộn,Về sớm,Vi phạm,Số chuyến Onsite,Quãng đường (km),Công tác phí (VNĐ),Điểm KPI (%),Xếp loại\n"
+        var csv = "\u{FEFF}STT,Mã NV,Họ và tên,Email,Đơn vị,Khu vực,Phòng ban,Nhóm vai trò,Tổng phiếu,Phần cứng,Phần mềm,Mạng,Khác,Hoàn thành,P1 đúng hạn,Tỷ lệ P1 (%),P2 đúng hạn,Tỷ lệ P2 (%),Phiếu đánh giá,Tỷ lệ đánh giá (%),CSAT TB (sao),Hài lòng (%),Ngày công,Đi muộn,Về sớm,Vi phạm,Số chuyến Onsite,Quãng đường (km),Công tác phí (VNĐ),Điểm KPI (%),Xếp loại\n"
         for (idx, it) in visibleItems.enumerated() {
             csv += [
                 "\(idx + 1)",
@@ -946,6 +986,10 @@ public struct EmployeeKpiReportView: View {
                 esc(it.departmentName),
                 esc(it.roleGroup == "SPECIALIST" ? "Chuyên viên" : "KTV"),
                 "\(it.totalTickets)",
+                "\(it.hardwareCount)",
+                "\(it.softwareCount)",
+                "\(it.networkCount)",
+                "\(it.otherCount)",
                 "\(it.completedTickets)",
                 "\(it.p1OnTimeCount)",
                 String(format: "%.1f", it.p1OnTimeRate),
