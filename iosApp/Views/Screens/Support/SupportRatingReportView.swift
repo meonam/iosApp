@@ -551,8 +551,8 @@ public struct SupportRatingReportView: View {
     
     private func normalizeCategoryKey(_ raw: String) -> String {
         let c = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if c == "HARDWARE" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") { return "HARDWARE" }
-        if c == "SOFTWARE" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") { return "SOFTWARE" }
+        if c == "HARDWARE" || c == "PRINTER" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") || c.contains("MÁY IN") || c.contains("MAY IN") { return "HARDWARE" }
+        if c == "SOFTWARE" || c == "ACCOUNT" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") || c.contains("TÀI KHOẢN") { return "SOFTWARE" }
         if c == "NETWORK" || c.contains("MẠNG") || c.contains("MANG") { return "NETWORK" }
         return "OTHER"
     }

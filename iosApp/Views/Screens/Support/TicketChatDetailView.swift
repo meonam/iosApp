@@ -1493,8 +1493,6 @@ public struct TicketChatDetailView: View {
                                 ("HARDWARE", "🖥️ Phần cứng"),
                                 ("SOFTWARE", "💾 Phần mềm"),
                                 ("NETWORK", "🌐 Mạng/Internet"),
-                                ("PRINTER", "🖨️ Máy in"),
-                                ("ACCOUNT", "👤 Tài khoản"),
                                 ("OTHER", "➕ Khác")
                             ]
                             ForEach(cats, id: \.key) { c in
@@ -2524,11 +2522,9 @@ public struct TicketChatDetailView: View {
 
     private func categoryBadgeText(_ cat: String) -> String {
         switch cat.uppercased() {
-        case "HARDWARE": return "🖥️ Phần cứng"
-        case "SOFTWARE": return "💾 Phần mềm"
+        case "HARDWARE", "PRINTER": return "🖥️ Phần cứng"
+        case "SOFTWARE", "ACCOUNT": return "💾 Phần mềm"
         case "NETWORK": return "🌐 Mạng/Internet"
-        case "PRINTER": return "🖨️ Máy in"
-        case "ACCOUNT": return "👤 Tài khoản"
         case "OTHER": return "➕ Khác"
         default: return "➕ \(cat.isEmpty ? "Khác" : cat)"
         }

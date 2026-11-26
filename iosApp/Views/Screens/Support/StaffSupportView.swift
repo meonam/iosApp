@@ -568,9 +568,7 @@ public struct CreateTicketSheetView: View {
         ("HARDWARE", "🖥️ Phần cứng / Thiết bị"),
         ("SOFTWARE", "💾 Phần mềm / Ứng dụng"),
         ("NETWORK", "🌐 Mạng / Internet"),
-        ("PRINTER", "🖨️ Máy in / POS"),
-        ("ACCOUNT", "👤 Tài khoản / Đăng nhập"),
-        ("OTHER", "➕ Vấn đề khác")
+        ("OTHER", "➕ Khác")
     ]
 
     public var body: some View {

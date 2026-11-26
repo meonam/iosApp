@@ -870,8 +870,8 @@ public struct EmployeeKpiReportView: View {
             var hwCount = 0; var swCount = 0; var netCount = 0; var othCount = 0
             for tk in tList {
                 let c = tk.category.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                if c == "HARDWARE" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") { hwCount += 1 }
-                else if c == "SOFTWARE" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") { swCount += 1 }
+                if c == "HARDWARE" || c == "PRINTER" || c.contains("PHẦN CỨNG") || c.contains("PHAN CUNG") || c.contains("MÁY IN") || c.contains("MAY IN") { hwCount += 1 }
+                else if c == "SOFTWARE" || c == "ACCOUNT" || c.contains("PHẦN MỀM") || c.contains("PHAN MEM") || c.contains("ỨNG DỤNG") || c.contains("TÀI KHOẢN") { swCount += 1 }
                 else if c == "NETWORK" || c.contains("MẠNG") || c.contains("MANG") { netCount += 1 }
                 else { othCount += 1 }
             }

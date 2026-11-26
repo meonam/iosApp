@@ -88,14 +88,12 @@ public struct TicketItemView: View {
 
     private var categoryText: String {
         switch ticket.category.uppercased() {
-        case "HARDWARE": return "🖥️ Phần cứng"
-        case "SOFTWARE": return "💾 Phần mềm"
+        case "HARDWARE", "PRINTER": return "🖥️ Phần cứng"
+        case "SOFTWARE", "ACCOUNT": return "💾 Phần mềm"
         case "NETWORK":  return "🌐 Mạng/Internet"
-        case "PRINTER":  return "🖨️ Máy in"
-        case "ACCOUNT":  return "👤 Tài khoản"
         case "OTHER":    return "➕ Khác"
         default:
-            return ticket.category.isEmpty ? "💾 Phần mềm" : "💾 \(ticket.category)"
+            return ticket.category.isEmpty ? "💾 Phần mềm" : "➕ \(ticket.category)"
         }
     }
 
