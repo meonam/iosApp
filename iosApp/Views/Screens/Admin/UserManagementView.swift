@@ -1342,18 +1342,18 @@ public struct UserManagementView: View {
                             }
                         }
 
-                        // 8.5. PHÂN QUYỀN MENU MỞ RỘNG CHO NHÂN VIÊN ĐƠN VỊ
+                        // 8.5. QUYỀN MỞ RỘNG & ỦY QUYỀN CHỨC NĂNG
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
                                 Image(systemName: "shield.lefthalf.filled")
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundColor(Color.appPrimaryPink)
-                                Text("🛡️ PHÂN QUYỀN MENU MỞ RỘNG CHO NHÂN VIÊN")
+                                Text("🛡️ QUYỀN MỞ RỘNG & ỦY QUYỀN CHỨC NĂNG")
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundColor(Color.appSecondaryDarkBlue)
                             }
 
-                            Text("Tùy chọn mở riêng các menu Nhân sự, Báo cáo hoặc Thiết bị cho tài khoản này:")
+                            Text("Tùy chọn mở thêm chức năng ngoài vai trò mặc định (đồng bộ Web, Desktop & Mobile):")
                                 .font(.system(size: 11))
                                 .foregroundColor(.gray)
 
@@ -1367,7 +1367,7 @@ public struct UserManagementView: View {
                                         Text("Mở menu Chấm công & Lịch trực")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundColor(Color.appSecondaryDarkBlue)
-                                        Text("Cho phép nhân viên sử dụng điểm danh GPS và xem lịch trực")
+                                        Text("Cho phép điểm danh GPS và xem lịch phân ca (mặc định khóa với Nhân viên)")
                                             .font(.system(size: 11))
                                             .foregroundColor(.gray)
                                     }
@@ -1382,10 +1382,10 @@ public struct UserManagementView: View {
                                     set: { if $0 { permCustomPermissions.insert(pReports) } else { permCustomPermissions.remove(pReports) } }
                                 )) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Mở menu Báo cáo & Thống kê")
+                                        Text("Mở Trung tâm Báo cáo (Ticket / CSAT / KPI)")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundColor(Color.appSecondaryDarkBlue)
-                                        Text("Cho phép nhân viên xem các báo cáo tổng hợp và biểu mẫu")
+                                        Text("Cho phép xem báo cáo tổng hợp sự cố, CSAT và KPI")
                                             .font(.system(size: 11))
                                             .foregroundColor(.gray)
                                     }
@@ -1400,10 +1400,28 @@ public struct UserManagementView: View {
                                     set: { if $0 { permCustomPermissions.insert(pDevices) } else { permCustomPermissions.remove(pDevices) } }
                                 )) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Mở menu Quản lý thiết bị")
+                                        Text("Mở menu Quản lý Thiết bị (Chuyên viên)")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundColor(Color.appSecondaryDarkBlue)
-                                        Text("Cho phép nhân viên xem danh sách thiết bị thuộc đơn vị")
+                                        Text("Cho phép Chuyên viên nghiệp vụ xem danh sách thiết bị (mặc định ẩn)")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.gray)
+                                    }
+                                }
+                                .toggleStyle(SwitchToggleStyle(tint: Color.appPrimaryPink))
+
+                                Divider()
+
+                                let pApproveLiq = "APPROVE_LIQUIDATION"
+                                Toggle(isOn: Binding(
+                                    get: { permCustomPermissions.contains(pApproveLiq) },
+                                    set: { if $0 { permCustomPermissions.insert(pApproveLiq) } else { permCustomPermissions.remove(pApproveLiq) } }
+                                )) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Phê duyệt Thanh lý thiết bị")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                        Text("Ủy quyền xem và duyệt các đề xuất thanh lý thiết bị toàn hệ thống")
                                             .font(.system(size: 11))
                                             .foregroundColor(.gray)
                                     }
