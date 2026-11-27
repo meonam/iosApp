@@ -305,6 +305,14 @@ public class SupportViewModel: ObservableObject {
                 if let autoOff = fields["enableAutoDispatchOffHours"] as? [String: Any], let b = autoOff["booleanValue"] as? Bool {
                     cfg.enableAutoDispatchOffHours = b
                 }
+                if let autoBiz = fields["enableAutoDispatchBusinessHours"] as? [String: Any], let b = autoBiz["booleanValue"] as? Bool {
+                    cfg.enableAutoDispatchBusinessHours = b
+                }
+                if let useGps = fields["autoDispatchUseGpsProximity"] as? [String: Any], let b = useGps["booleanValue"] as? Bool {
+                    cfg.autoDispatchUseGpsProximity = b
+                }
+                let maxConc = DatabaseHelper.getInt(fields["autoDispatchMaxConcurrentTickets"] as? [String: Any])
+                if maxConc > 0 { cfg.autoDispatchMaxConcurrentTickets = maxConc }
                 let wdS = DatabaseHelper.getString(fields["helpdeskWeekdayStart"] as? [String: Any])
                 if !wdS.isEmpty { cfg.helpdeskWeekdayStart = wdS }
                 let wdE = DatabaseHelper.getString(fields["helpdeskWeekdayEnd"] as? [String: Any])

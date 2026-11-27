@@ -1,9 +1,10 @@
 import Foundation
 import UIKit
+import CoreLocation
 
 // MARK: - PRESENCE HELPER (ĐỒNG BỘ 1:1 THEO PRESENCEHELPER.KT CỦA ANDROID)
-// Cập nhật trạng thái isOnline và lastActiveAt của người dùng lên Firestore
-// Để các nền tảng khác (Web/Desktop/Android) thấy ngay trạng thái Online/Offline trong Form điều phối
+// Cập nhật trạng thái isOnline, lastActiveAt và tọa độ GPS cache nhẹ (lastLat/lastLng/lastLocationAt)
+// Để hệ thống điều phối tự động theo Group + Ca làm việc + Online + Khoảng cách GPS
 public class PresenceHelper {
     public static let shared = PresenceHelper()
 
@@ -11,6 +12,7 @@ public class PresenceHelper {
     private var currentCompanyId: String = ""
     private var currentEmail: String = ""
     private var currentIdToken: String = ""
+    private let passiveLocationManager = CLLocationManager()
 
     private init() {}
 
@@ -52,16 +54,33 @@ public class PresenceHelper {
         guard !cleanEmail.isEmpty, !cleanCompId.isEmpty else { return }
 
         let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanCompId)/users/\(encodedEmail)?updateMask.fieldPaths=lastActiveAt&updateMask.fieldPaths=isOnline"
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
 
+        var fields: [String: Any] = [
+            "lastActiveAt": ["integerValue": "\(nowMs)"],
+            "isOnline": ["booleanValue": isOnline]
+        ]
+        var maskParams = "updateMask.fieldPaths=lastActiveAt&updateMask.fieldPaths=isOnline"
+
+        if isOnline {
+            let authStatus = passiveLocationManager.authorizationStatus
+            if (authStatus == .authorizedWhenInUse || authStatus == .authorizedAlways),
+               let loc = passiveLocationManager.location,
+               loc.coordinate.latitude != 0, loc.coordinate.longitude != 0,
+               Date().timeIntervalSince(loc.timestamp) <= 3600 {
+                let locMs = Int64(loc.timestamp.timeIntervalSince1970 * 1000)
+                fields["lastLat"] = ["doubleValue": loc.coordinate.latitude]
+                fields["lastLng"] = ["doubleValue": loc.coordinate.longitude]
+                fields["lastLocationAt"] = ["integerValue": "\(locMs)"]
+                maskParams += "&updateMask.fieldPaths=lastLat&updateMask.fieldPaths=lastLng&updateMask.fieldPaths=lastLocationAt"
+            }
+        }
+
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanCompId)/users/\(encodedEmail)?\(maskParams)"
         guard let url = URL(string: urlStr) else { return }
 
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let bodyObj: [String: Any] = [
-            "fields": [
-                "lastActiveAt": ["integerValue": "\(nowMs)"],
-                "isOnline": ["booleanValue": isOnline]
-            ]
+            "fields": fields
         ]
 
         guard let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }

@@ -905,6 +905,9 @@ public struct SlaConfig: Codable, Hashable {
     public var slaPenaltyPercentDefault: Int = 0         // % Trừ KPI khi vi phạm SLA
     public var enableHelpdeskSla: Bool = true           // Bật/tắt SLA cho Tổng đài tiếp nhận HelpDesk (mặc định true)
     public var enableAutoDispatchOffHours: Bool = true  // Tự động điều phối ngoài ca trực HelpDesk
+    public var enableAutoDispatchBusinessHours: Bool = false // Tự động điều phối trong giờ hành chính (Group + Ca + GPS + Online)
+    public var autoDispatchUseGpsProximity: Bool = true      // Ưu tiên KTV đứng gần đơn vị nhất theo GPS
+    public var autoDispatchMaxConcurrentTickets: Int = 3     // Ngưỡng tải tối đa mỗi KTV trong giờ hành chính
     public var helpdeskWeekdayStart: String = "08:00"   // Giờ bắt đầu trực T2 - T6
     public var helpdeskWeekdayEnd: String = "17:30"     // Giờ kết thúc trực T2 - T6
     public var helpdeskSaturdayStart: String = "08:00"  // Giờ bắt đầu trực T7
@@ -931,6 +934,9 @@ public struct SlaConfig: Codable, Hashable {
         slaPenaltyPercentDefault: Int = 0,
         enableHelpdeskSla: Bool = true,
         enableAutoDispatchOffHours: Bool = true,
+        enableAutoDispatchBusinessHours: Bool = false,
+        autoDispatchUseGpsProximity: Bool = true,
+        autoDispatchMaxConcurrentTickets: Int = 3,
         helpdeskWeekdayStart: String = "08:00",
         helpdeskWeekdayEnd: String = "17:30",
         helpdeskSaturdayStart: String = "08:00",
@@ -956,6 +962,9 @@ public struct SlaConfig: Codable, Hashable {
         self.slaPenaltyPercentDefault = slaPenaltyPercentDefault
         self.enableHelpdeskSla = enableHelpdeskSla
         self.enableAutoDispatchOffHours = enableAutoDispatchOffHours
+        self.enableAutoDispatchBusinessHours = enableAutoDispatchBusinessHours
+        self.autoDispatchUseGpsProximity = autoDispatchUseGpsProximity
+        self.autoDispatchMaxConcurrentTickets = autoDispatchMaxConcurrentTickets
         self.helpdeskWeekdayStart = helpdeskWeekdayStart
         self.helpdeskWeekdayEnd = helpdeskWeekdayEnd
         self.helpdeskSaturdayStart = helpdeskSaturdayStart
