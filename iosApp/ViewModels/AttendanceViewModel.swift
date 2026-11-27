@@ -68,8 +68,18 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     // Device Binding (Anti-Buddy Punching - Đồng bộ Android)
     @Published public var deviceMismatchError: (boundDevice: String, currentDevice: String)? = nil
     
+    // Mã thiết bị bền vững lưu trong iOS Keychain (không bị đổi khi gỡ/cài lại app)
+    private static let keychainDeviceIdKey = "qltb_attendance_device_id"
+
     public var currentDeviceId: String {
-        UIDevice.current.identifierForVendor?.uuidString ?? "IOS_DEVICE_\(user.email)"
+        if let saved = KeychainHelper.load(key: Self.keychainDeviceIdKey),
+           !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let generated = (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        KeychainHelper.save(key: Self.keychainDeviceIdKey, data: generated)
+        return generated
     }
     
     public var currentDeviceName: String {
@@ -1317,21 +1327,67 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         getReq.httpMethod = "GET"
         if !idToken.isEmpty { getReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
 
+        // 1. Fail-Closed: Không lấy được dữ liệu từ máy chủ -> CHẶN chấm công (chống tắt mạng lách khóa máy)
         guard let (data, http) = await DatabaseHelper.executeSafeRequest(getReq), http.statusCode == 200 else {
-            // Không lấy được dữ liệu do mạng -> cho phép qua để không chặn nhân viên
-            return .success(isNewlyBound: false, deviceName: devName)
+            return .error(message: "Không thể kết nối máy chủ để xác thực thiết bị chấm công. Vui lòng kiểm tra mạng và thử lại!")
         }
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let fields = json["fields"] as? [String: Any] else {
-            return .success(isNewlyBound: false, deviceName: devName)
+            return .error(message: "Dữ liệu tài khoản không hợp lệ khi xác thực thiết bị chấm công.")
         }
 
-        let boundDeviceId = (fields["boundDeviceId"] as? [String: Any])?["stringValue"] as? String ?? ""
-        let boundDeviceName = (fields["boundDeviceName"] as? [String: Any])?["stringValue"] as? String ?? ""
+        let boundDeviceId = ((fields["boundDeviceId"] as? [String: Any])?["stringValue"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let boundDeviceName = ((fields["boundDeviceName"] as? [String: Any])?["stringValue"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 2. Kiểm tra chiều ngược 1-1: Thiết bị này có đang gắn cho tài khoản KHÁC không?
+        let queryUrlStr = "\(ServerConfig.documentsBaseUrl):runQuery"
+        if let qUrl = URL(string: queryUrlStr) {
+            var qReq = URLRequest(url: qUrl)
+            qReq.httpMethod = "POST"
+            if !idToken.isEmpty { qReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            qReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let qBody: [String: Any] = [
+                "parent": "projects/\(ServerConfig.projectId)/databases/(default)/documents/companies/\(cleanComp)",
+                "structuredQuery": [
+                    "from": [["collectionId": "users"]],
+                    "where": [
+                        "fieldFilter": [
+                            "field": ["fieldPath": "boundDeviceId"],
+                            "op": "EQUAL",
+                            "value": ["stringValue": deviceId]
+                        ]
+                    ],
+                    "limit": 5
+                ]
+            ]
+            qReq.httpBody = try? JSONSerialization.data(withJSONObject: qBody)
+            if let (qData, qHttp) = await DatabaseHelper.executeSafeRequest(qReq),
+               qHttp.statusCode == 200,
+               let arr = try? JSONSerialization.jsonObject(with: qData) as? [[String: Any]] {
+                for row in arr {
+                    if let doc = row["document"] as? [String: Any],
+                       let docFields = doc["fields"] as? [String: Any] {
+                        let docName = (doc["name"] as? String ?? "").components(separatedBy: "/").last?.lowercased() ?? ""
+                        let otherEmail = DatabaseHelper.getString(docFields["email"] as? [String: Any]).lowercased()
+                        let effectiveOther = otherEmail.isEmpty ? docName : otherEmail
+                        if !effectiveOther.isEmpty && effectiveOther != cleanEmail {
+                            let otherName = DatabaseHelper.getString(docFields["fullName"] as? [String: Any])
+                            let displayOwner = otherName.isEmpty ? effectiveOther : "\(otherName) (\(effectiveOther))"
+                            return .deviceMismatch(
+                                boundDeviceName: "Máy này đã gắn với tài khoản \(displayOwner)",
+                                currentDeviceName: devName
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         if boundDeviceId.isEmpty {
-            // Chưa có thiết bị gán -> Tự động gán thiết bị hiện tại làm thiết bị chính chủ
+            // Chưa có thiết bị gán -> Tự động gán thiết bị hiện tại làm thiết bị chính chủ (Server cũng xác thực 1-1)
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let updateUrlStr = "\(userUrlStr)?updateMask.fieldPaths=boundDeviceId&updateMask.fieldPaths=boundDeviceName&updateMask.fieldPaths=boundDevicePlatform&updateMask.fieldPaths=boundDeviceAt"
             if let updateUrl = URL(string: updateUrlStr) {
@@ -1348,12 +1404,26 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     ]
                 ]
                 patchReq.httpBody = try? JSONSerialization.data(withJSONObject: patchBody)
-                _ = await DatabaseHelper.executeSafeRequest(patchReq)
+                guard let (pData, pHttp) = await DatabaseHelper.executeSafeRequest(patchReq) else {
+                    return .error(message: "Không thể lưu liên kết thiết bị lên máy chủ. Vui lòng thử lại!")
+                }
+                if pHttp.statusCode == 409 || pHttp.statusCode == 403 {
+                    var serverMsg = "Thiết bị này đã được liên kết với tài khoản khác!"
+                    if let errJson = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
+                       let errObj = errJson["error"] as? [String: Any],
+                       let m = errObj["message"] as? String, !m.isEmpty {
+                        serverMsg = m
+                    }
+                    return .deviceMismatch(boundDeviceName: serverMsg, currentDeviceName: devName)
+                }
+                if pHttp.statusCode != 200 {
+                    return .error(message: "Lỗi máy chủ khi liên kết thiết bị (HTTP \(pHttp.statusCode)).")
+                }
             }
             return .success(isNewlyBound: true, deviceName: devName)
         }
 
-        if boundDeviceId == deviceId {
+        if boundDeviceId.caseInsensitiveCompare(deviceId) == .orderedSame {
             return .success(isNewlyBound: false, deviceName: boundDeviceName.isEmpty ? devName : boundDeviceName)
         } else {
             return .deviceMismatch(
