@@ -49,6 +49,10 @@ public struct UserManagementView: View {
     @State private var permToastMessage: String? = nil
     @State private var isResettingDeviceBind: Bool = false
     @State private var showResetDeviceBindConfirm: Bool = false
+    @State private var resetDeviceReasonInput: String = "Đổi điện thoại mới"
+    @State private var showCooldownOverrideConfirm: Bool = false
+    @State private var cooldownOverrideReasonInput: String = "Bàn giao máy công ty sang nhân sự mới"
+    @State private var isOverridingCooldown: Bool = false
 
     // Tab 3: Đặt lại mật khẩu
     @State private var resetSelectedUser: User? = nil
@@ -1434,12 +1438,20 @@ public struct UserManagementView: View {
                         .cornerRadius(10)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
 
-                        // 9. THIẾT BỊ CHẤM CÔNG CỐ ĐỊNH (CHỐNG CHẤM CÔNG HỘ) - ĐỒNG BỘ 1:1 ANDROID & WEB
+                        // 9. THIẾT BỊ CHẤM CÔNG CỐ ĐỊNH (CHỐNG CHẤM CÔNG HỘ) - ĐỒNG BỘ 1:1 ANDROID, WEB & DESKTOP
                         let liveSelectedUser = viewModel.allUsers.first(where: { $0.email.caseInsensitiveCompare(user.email) == .orderedSame }) ?? user
                         let boundDevId = liveSelectedUser.boundDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
                         let boundDevName = liveSelectedUser.boundDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
                         let boundDevPlatform = liveSelectedUser.boundDevicePlatform.trimmingCharacters(in: .whitespacesAndNewlines)
                         let boundDevAt = liveSelectedUser.boundDeviceAt
+                        let resetCount = liveSelectedUser.deviceResetCount
+                        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                        let daysSinceLastReset: Int? = liveSelectedUser.lastDeviceResetAt > 0 ? Int((nowMs - liveSelectedUser.lastDeviceResetAt) / 86400000) : nil
+                        let isRecentSwap = (daysSinceLastReset ?? 999) <= 30 && daysSinceLastReset != nil
+                        let relDevId = liveSelectedUser.lastReleasedDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let relDevName = liveSelectedUser.lastReleasedDeviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? relDevId : liveSelectedUser.lastReleasedDeviceName
+                        let cooldownRemainMs: Int64 = (!relDevId.isEmpty && liveSelectedUser.lastReleasedAt > 0) ? (liveSelectedUser.lastReleasedAt + 86400000 - nowMs) : 0
+                        let isCallerAdmin = viewModel.currentUser.isAdmin || viewModel.currentUser.isSuperAdmin
 
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 8) {
@@ -1466,9 +1478,25 @@ public struct UserManagementView: View {
                                     Text("🕒 Ngày liên kết: \(dateStr)  •  Mã định danh: \(String(boundDevId.prefix(12)))...")
                                         .font(.system(size: 11))
                                         .foregroundColor(.gray)
+
+                                    if resetCount > 0 {
+                                        let dayText: String = {
+                                            guard let d = daysSinceLastReset else { return "" }
+                                            return d == 0 ? " (lần gần nhất hôm nay)" : " (lần gần nhất cách đây \(d) ngày)"
+                                        }()
+                                        Text("\(isRecentSwap ? "⚠️ Cảnh báo đổi máy gần đây: " : "ℹ️ Lịch sử đổi máy: ")Đã mở khóa đổi máy \(resetCount) lần\(dayText).\(isRecentSwap ? " Vui lòng xác minh kỹ để tránh chấm công hộ!" : "")")
+                                            .font(.system(size: 11, weight: isRecentSwap ? .semibold : .regular))
+                                            .foregroundColor(isRecentSwap ? Color(hex: "#9F1239") : Color(hex: "#475569"))
+                                            .padding(8)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(isRecentSwap ? Color(hex: "#FFF1F2") : Color(hex: "#F8FAFC"))
+                                            .cornerRadius(8)
+                                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(isRecentSwap ? Color(hex: "#FECDD3") : Color(hex: "#E2E8F0"), lineWidth: 1))
+                                    }
                                 }
 
                                 Button(action: {
+                                    resetDeviceReasonInput = "Đổi điện thoại mới"
                                     showResetDeviceBindConfirm = true
                                 }) {
                                     HStack(spacing: 6) {
@@ -1490,31 +1518,92 @@ public struct UserManagementView: View {
                                 }
                                 .disabled(isResettingDeviceBind)
                                 .alert("Hủy liên kết thiết bị chấm công?", isPresented: $showResetDeviceBindConfirm) {
+                                    TextField("Lý do mở khóa (ghi Nhật ký hoạt động)", text: $resetDeviceReasonInput)
                                     Button("Hủy", role: .cancel) {}
                                     Button("Xác nhận mở khóa", role: .destructive) {
                                         isResettingDeviceBind = true
+                                        let reasonStr = resetDeviceReasonInput
                                         Task {
-                                            let ok = await viewModel.resetUserDeviceBinding(email: liveSelectedUser.email)
+                                            let ok = await viewModel.resetUserDeviceBinding(email: liveSelectedUser.email, reason: reasonStr)
                                             isResettingDeviceBind = false
                                             if ok {
                                                 if var currentSel = permSelectedUser {
+                                                    let curNow = Int64(Date().timeIntervalSince1970 * 1000)
+                                                    currentSel.lastReleasedDeviceId = boundDevId
+                                                    currentSel.lastReleasedDeviceName = boundDevName.isEmpty ? boundDevId : boundDevName
+                                                    currentSel.lastReleasedAt = curNow
+                                                    currentSel.lastDeviceResetAt = curNow
+                                                    currentSel.deviceResetCount = resetCount + 1
                                                     currentSel.boundDeviceId = ""
                                                     currentSel.boundDeviceName = ""
                                                     currentSel.boundDevicePlatform = ""
                                                     currentSel.boundDeviceAt = 0
                                                     permSelectedUser = currentSel
                                                 }
-                                                permToastMessage = "✅ Đã hủy liên kết thiết bị chấm công cho \(liveSelectedUser.email)!"
+                                                permToastMessage = "✅ Đã hủy liên kết thiết bị chấm công cho \(liveSelectedUser.email) và lưu Nhật ký hoạt động!"
                                             }
                                         }
                                     }
                                 } message: {
-                                    Text("Sau khi hủy liên kết, nhân viên \(liveSelectedUser.fullName.isEmpty ? liveSelectedUser.email : liveSelectedUser.fullName) có thể đăng nhập trên điện thoại mới. Thiết bị đầu tiên nhân viên dùng để chấm công tiếp theo sẽ tự động được khóa làm thiết bị cố định mới.")
+                                    let warnSuffix = isRecentSwap ? "\n\n⚠️ CẢNH BÁO: Nhân sự này đã đổi máy \(resetCount) lần (lần gần nhất cách đây \(daysSinceLastReset ?? 0) ngày) — xác minh kỹ tránh chấm công hộ!" : ""
+                                    Text("Mở khóa máy cho \(liveSelectedUser.fullName.isEmpty ? liveSelectedUser.email : liveSelectedUser.fullName). Máy cũ sẽ bị khóa nguội 24 giờ không thể gắn sang tài khoản khác.\(warnSuffix)")
                                 }
                             } else {
                                 Text("Chưa liên kết thiết bị cố định. Thiết bị đầu tiên nhân viên dùng để chấm công sẽ tự động được khóa với tài khoản này.")
                                     .font(.system(size: 11.5))
                                     .foregroundColor(.gray)
+                            }
+
+                            if cooldownRemainMs > 0 {
+                                let hrsLeft = Int(cooldownRemainMs / 3600000)
+                                let minsLeft = Int(ceil(Double(cooldownRemainMs % 3600000) / 60000.0))
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("⏳ Máy cũ (\(relDevName)) đang khóa nguội 24h (còn \(hrsLeft)g \(minsLeft)p — tạm chặn gắn sang tài khoản khác để chống chuyền máy chấm công hộ).")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(Color(hex: "#92400E"))
+
+                                    if isCallerAdmin {
+                                        Button(action: {
+                                            cooldownOverrideReasonInput = "Bàn giao máy công ty sang nhân sự mới"
+                                            showCooldownOverrideConfirm = true
+                                        }) {
+                                            Text("⚡ Gỡ khóa nguội ngay (Admin)")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .frame(maxWidth: .infinity)
+                                                .frame(height: 34)
+                                                .background(Color(hex: "#D97706"))
+                                                .cornerRadius(8)
+                                        }
+                                        .disabled(isOverridingCooldown)
+                                        .alert("Gỡ sớm khóa nguội 24 giờ?", isPresented: $showCooldownOverrideConfirm) {
+                                            TextField("Lý do gỡ khóa nguội (ghi Nhật ký)", text: $cooldownOverrideReasonInput)
+                                            Button("Hủy", role: .cancel) {}
+                                            Button("Xác nhận gỡ ngay", role: .destructive) {
+                                                isOverridingCooldown = true
+                                                let reasonStr = cooldownOverrideReasonInput
+                                                Task {
+                                                    let ok = await viewModel.overrideDeviceCooldown(email: liveSelectedUser.email, reason: reasonStr)
+                                                    isOverridingCooldown = false
+                                                    if ok {
+                                                        if var currentSel = permSelectedUser {
+                                                            currentSel.lastReleasedDeviceId = ""
+                                                            currentSel.lastReleasedAt = 0
+                                                            permSelectedUser = currentSel
+                                                        }
+                                                        permToastMessage = "✅ Đã gỡ sớm khóa nguội 24h cho máy cũ của \(liveSelectedUser.email)!"
+                                                    }
+                                                }
+                                            }
+                                        } message: {
+                                            Text("Chỉ gỡ sớm khi thực sự bàn giao máy cũ \"\(relDevName)\" sang nhân sự khác ngay trong ngày.")
+                                        }
+                                    }
+                                }
+                                .padding(10)
+                                .background(Color(hex: "#FFFBEB"))
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FDE68A"), lineWidth: 1))
                             }
                         }
                         .padding(12)

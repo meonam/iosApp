@@ -177,7 +177,12 @@ public class AdminViewModel: ObservableObject {
                 boundDeviceId: DatabaseHelper.getString(fields["boundDeviceId"] as? [String: Any]),
                 boundDeviceName: DatabaseHelper.getString(fields["boundDeviceName"] as? [String: Any]),
                 boundDevicePlatform: DatabaseHelper.getString(fields["boundDevicePlatform"] as? [String: Any]),
-                boundDeviceAt: DatabaseHelper.getInt64(fields["boundDeviceAt"] as? [String: Any])
+                boundDeviceAt: DatabaseHelper.getInt64(fields["boundDeviceAt"] as? [String: Any]),
+                deviceResetCount: Int(DatabaseHelper.getInt64(fields["deviceResetCount"] as? [String: Any])),
+                lastDeviceResetAt: DatabaseHelper.getInt64(fields["lastDeviceResetAt"] as? [String: Any]),
+                lastReleasedDeviceId: DatabaseHelper.getString(fields["lastReleasedDeviceId"] as? [String: Any]),
+                lastReleasedDeviceName: DatabaseHelper.getString(fields["lastReleasedDeviceName"] as? [String: Any]),
+                lastReleasedAt: DatabaseHelper.getInt64(fields["lastReleasedAt"] as? [String: Any])
             )
         }
 
@@ -312,27 +317,63 @@ public class AdminViewModel: ObservableObject {
 
     // MARK: - RESET USER DEVICE BINDING (HỦY LIÊN KẾT MÁY CHẤM CÔNG - CHỐNG CHẤM CÔNG HỘ)
     @discardableResult
-    public func resetUserDeviceBinding(email: String) async -> Bool {
+    public func resetUserDeviceBinding(email: String, reason: String = "") async -> Bool {
         isLoading = true
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let patchFields: [String: Any] = [
+        var patchFields: [String: Any] = [
             "boundDeviceId": DatabaseHelper.valueToFirestore(""),
             "boundDeviceName": DatabaseHelper.valueToFirestore(""),
             "boundDevicePlatform": DatabaseHelper.valueToFirestore(""),
             "boundDeviceAt": DatabaseHelper.valueToFirestore(Int64(0)),
             "updatedAt": DatabaseHelper.valueToFirestore(nowMs)
         ]
-        let updateMasks = ["boundDeviceId", "boundDeviceName", "boundDevicePlatform", "boundDeviceAt", "updatedAt"]
+        var updateMasks = ["boundDeviceId", "boundDeviceName", "boundDevicePlatform", "boundDeviceAt", "updatedAt"]
+        let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanReason.isEmpty {
+            patchFields["deviceResetReason"] = DatabaseHelper.valueToFirestore(cleanReason)
+            updateMasks.append("deviceResetReason")
+        }
         await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
 
         if let idx = allUsers.firstIndex(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
+            let prevId = allUsers[idx].boundDeviceId
+            let prevName = allUsers[idx].boundDeviceName.isEmpty ? prevId : allUsers[idx].boundDeviceName
             allUsers[idx].boundDeviceId = ""
             allUsers[idx].boundDeviceName = ""
             allUsers[idx].boundDevicePlatform = ""
             allUsers[idx].boundDeviceAt = 0
+            allUsers[idx].deviceResetCount += 1
+            allUsers[idx].lastDeviceResetAt = nowMs
+            allUsers[idx].lastReleasedDeviceId = prevId
+            allUsers[idx].lastReleasedDeviceName = prevName
+            allUsers[idx].lastReleasedAt = nowMs
         }
         self.isLoading = false
-        self.successMessage = "✅ Đã hủy liên kết thiết bị chấm công của \(email). Nhân viên có thể chấm công trên điện thoại mới."
+        self.successMessage = "✅ Đã hủy liên kết thiết bị chấm công của \(email) và lưu Nhật ký hoạt động."
+        return true
+    }
+
+    // MARK: - OVERRIDE 24H DEVICE COOLDOWN (CHỈ ADMIN)
+    @discardableResult
+    public func overrideDeviceCooldown(email: String, reason: String = "") async -> Bool {
+        isLoading = true
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let patchFields: [String: Any] = [
+            "lastReleasedDeviceId": DatabaseHelper.valueToFirestore(""),
+            "lastReleasedAt": DatabaseHelper.valueToFirestore(Int64(0)),
+            "cooldownOverrideReason": DatabaseHelper.valueToFirestore(cleanReason.isEmpty ? "Admin gỡ sớm khóa nguội 24h" : cleanReason),
+            "updatedAt": DatabaseHelper.valueToFirestore(nowMs)
+        ]
+        let updateMasks = ["lastReleasedDeviceId", "lastReleasedAt", "cooldownOverrideReason", "updatedAt"]
+        await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+
+        if let idx = allUsers.firstIndex(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
+            allUsers[idx].lastReleasedDeviceId = ""
+            allUsers[idx].lastReleasedAt = 0
+        }
+        self.isLoading = false
+        self.successMessage = "✅ Đã gỡ sớm khóa nguội 24h cho máy cũ của \(email) và lưu Nhật ký hoạt động."
         return true
     }
 

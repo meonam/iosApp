@@ -53,6 +53,11 @@ public struct User: Identifiable, Codable, Hashable {
     public var boundDeviceName: String
     public var boundDevicePlatform: String
     public var boundDeviceAt: Int64
+    public var deviceResetCount: Int
+    public var lastDeviceResetAt: Int64
+    public var lastReleasedDeviceId: String
+    public var lastReleasedDeviceName: String
+    public var lastReleasedAt: Int64
     public var isOnDuty: Bool
     public var onDutyShift: String
     public var onDutySource: String
@@ -85,6 +90,11 @@ public struct User: Identifiable, Codable, Hashable {
         boundDeviceName: String = "",
         boundDevicePlatform: String = "",
         boundDeviceAt: Int64 = 0,
+        deviceResetCount: Int = 0,
+        lastDeviceResetAt: Int64 = 0,
+        lastReleasedDeviceId: String = "",
+        lastReleasedDeviceName: String = "",
+        lastReleasedAt: Int64 = 0,
         isOnDuty: Bool = false,
         onDutyShift: String = "",
         onDutySource: String = "",
@@ -116,6 +126,11 @@ public struct User: Identifiable, Codable, Hashable {
         self.boundDeviceName = boundDeviceName
         self.boundDevicePlatform = boundDevicePlatform
         self.boundDeviceAt = boundDeviceAt
+        self.deviceResetCount = deviceResetCount
+        self.lastDeviceResetAt = lastDeviceResetAt
+        self.lastReleasedDeviceId = lastReleasedDeviceId
+        self.lastReleasedDeviceName = lastReleasedDeviceName
+        self.lastReleasedAt = lastReleasedAt
         self.isOnDuty = isOnDuty
         self.onDutyShift = onDutyShift
         self.onDutySource = onDutySource
