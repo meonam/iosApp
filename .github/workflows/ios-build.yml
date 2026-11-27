@@ -2,7 +2,7 @@ name: Build iOS App (.IPA) via GitHub Actions
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "sgcoop-handover" ]
     tags: [ "v*" ]
   workflow_dispatch:
 
