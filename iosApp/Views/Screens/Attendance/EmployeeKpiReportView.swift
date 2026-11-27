@@ -852,7 +852,9 @@ public struct EmployeeKpiReportView: View {
             }
         }
 
-        let computed: [EmployeeKpiRow] = activeEmails.map { em in
+        var computed: [EmployeeKpiRow] = []
+        computed.reserveCapacity(activeEmails.count)
+        for em in activeEmails {
             let u = userMap[em]
             let empName = u?.fullName ?? (em.components(separatedBy: "@").first ?? em)
             let empId = (u?.maNhanVien.isEmpty == false ? u!.maNhanVien : "NV\(String((em.components(separatedBy: "@").first ?? "").prefix(5)).uppercased())")
@@ -921,7 +923,7 @@ public struct EmployeeKpiReportView: View {
                 rank = "Cần cải thiện (D)"
             }
 
-            return EmployeeKpiRow(
+            let row = EmployeeKpiRow(
                 employeeId: empId,
                 employeeName: empName,
                 email: em,
@@ -956,10 +958,15 @@ public struct EmployeeKpiReportView: View {
                 networkCount: netCount,
                 otherCount: othCount
             )
-        }.sorted { $0.totalKpiScore != $1.totalKpiScore ? $0.totalKpiScore > $1.totalKpiScore : $0.totalTickets > $1.totalTickets }
-            .enumerated().map { idx, r -> EmployeeKpiRow in
-                var copy = r; copy.stt = idx + 1; return copy
-            }
+            computed.append(row)
+        }
+        computed.sort { a, b in
+            if a.totalKpiScore != b.totalKpiScore { return a.totalKpiScore > b.totalKpiScore }
+            return a.totalTickets > b.totalTickets
+        }
+        for idx in computed.indices {
+            computed[idx].stt = idx + 1
+        }
 
         await MainActor.run {
             self.isLockedSnapshot = false
