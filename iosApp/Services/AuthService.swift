@@ -602,12 +602,12 @@ public class AuthService {
         }
     }
 
-    // 5. Làm mới Firebase ID Token khi hết hạn (Đồng bộ máy chủ VM 103.179.172.229 & Google securetoken)
+    // 5. Làm mới Firebase ID Token khi hết hạn (Đồng bộ máy chủ VM supportcenter-dev.saigonco-op.vn & Google securetoken)
     public func refreshToken(refreshToken: String) async -> (idToken: String, newRefreshToken: String)? {
         let clean = refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !clean.starts(with: "refresh_") else { return nil }
 
-        // 1. Thử máy chủ chính 103.179.172.229 /v1/token (Custom JWT Token)
+        // 1. Thử máy chủ chính supportcenter-dev.saigonco-op.vn /v1/token (Custom JWT Token)
         if let serverUrl = URL(string: "\(ServerConfig.serverBaseUrl)/v1/token") {
             var req = URLRequest(url: serverUrl)
             req.httpMethod = "POST"

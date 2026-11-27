@@ -193,7 +193,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     }
 
     public func synthesizeToFile(text: String, outputFile: URL, voice: String = "vi-VN-HoaiMyNeural") async -> Bool {
-        // 1. Ưu tiên Server Backend (CloudFly VPS 103.179.172.229) - 100% chuẩn giọng VTV, có cache
+        // 1. Ưu tiên Server Backend (CloudFly VPS supportcenter-dev.saigonco-op.vn) - 100% chuẩn giọng VTV, có cache
         if await fetchTtsFromServer(text: text, outputFile: outputFile, voice: voice) {
             return true
         }
