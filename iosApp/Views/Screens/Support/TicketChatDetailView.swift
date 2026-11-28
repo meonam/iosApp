@@ -973,8 +973,9 @@ public struct TicketChatDetailView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.left.arrow.right")
                                     .font(.system(size: 11))
-                                Text("🔄 Không thể nhận ca? Bàn giao / Chuyển HelpDesk")
+                                Text("🔄 Bàn giao / Chuyển HelpDesk")
                                     .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
                             }
                             .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#4F46E5"))
                             .frame(maxWidth: .infinity)
@@ -1759,13 +1760,84 @@ public struct TicketChatDetailView: View {
         }
     }
 
+    static func formatClusterOrTeamName(_ raw: String, region: String = "") -> String {
+        let c = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanReg = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.isEmpty && cleanReg.isEmpty { return "" }
+        if c == "TO_HA_TANG_BAO_MAT" || c.contains("HA_TANG") { return "Tổ Hạ tầng mạng & Bảo mật" }
+        if c == "TO_KY_THUAT_UNG_DUNG" || c.contains("KY_THUAT_UNG_DUNG") { return "Tổ Kỹ thuật ứng dụng" }
+        if c == "TO_PHAN_TICH_NGHIEP_VU" || c.contains("PHAN_TICH_NGHIEP_VU") { return "Tổ Phân tích nghiệp vụ" }
+        if c == "TO_NEN_TANG_DU_LIEU" || c.contains("NEN_TANG_DU_LIEU") { return "Tổ Nền tảng dữ liệu" }
+        if c == "TO_RND_CONG_NGHE" || c.contains("RND_CONG_NGHE") { return "Tổ Nghiên cứu & PT Công nghệ" }
+        if c == "HELPDESK" { return "Phòng Helpdesk" }
+        if c == "ITTT" { return "IT Tập trung" }
+        if c == "PCNTT" { return "Phòng CNTT & CĐS" }
+        if c == "PNV" { return "Phòng Nghiệp Vụ" }
+        if c == "QLTB" { return "Phòng Quản lý thiết bị" }
+        var base = ""
+        if c == "MIENTAY" || c == "MIENTAY_1" || c == "KV_MIENTAY_1" || c.contains("MIEN TAY") || c.contains("MIỀN TÂY") {
+            base = "Cụm Miền Tây"
+        } else if c == "BACMIENTRUNG" || c == "MIENBAC" || c == "MIEN_BAC" {
+            base = "Cụm Bắc Miền Trung và Miền Bắc"
+        } else if c == "MIENTRUNG" || c == "MIEN_TRUNG" {
+            base = "Cụm Miền Trung và Tây Nguyên"
+        } else if c == "MIENDONG" || c == "MIEN_DONG" {
+            base = "Cụm Miền Đông"
+        } else if c == "HCM_BD" || c == "HCM_BINHDUONG" {
+            base = "Cụm HCM - Bình Dương"
+        } else if c == "HCM_1" || c == "HCM1" {
+            base = "Cụm HCM 1"
+        } else if c == "HCM_2" || c == "HCM2" {
+            base = "Cụm HCM 2"
+        } else if c == "HCM_3" || c == "HCM3" {
+            base = "Cụm HCM 3"
+        } else if c.hasPrefix("CỤM") || c.hasPrefix("CUM") {
+            base = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if !c.isEmpty {
+            base = "Cụm \(raw.trimmingCharacters(in: .whitespacesAndNewlines))"
+        }
+        if cleanReg.isEmpty { return base }
+        if base.isEmpty { return cleanReg }
+        if cleanReg.localizedCaseInsensitiveContains(base) { return cleanReg }
+        if base.localizedCaseInsensitiveContains(cleanReg) { return base }
+        return "\(base) (\(cleanReg))"
+    }
+
+    private func humanizeCodesInText(_ text: String) -> String {
+        var s = text
+        let pairs: [(String, String)] = [
+            ("Cụm BACMIENTRUNG", "Cụm Bắc Miền Trung và Miền Bắc"),
+            ("Cụm MIENTRUNG", "Cụm Miền Trung và Tây Nguyên"),
+            ("Cụm MIENTAY_1", "Cụm Miền Tây"),
+            ("Cụm MIENTAY", "Cụm Miền Tây"),
+            ("Cụm MIENDONG", "Cụm Miền Đông"),
+            ("Cụm MIENBAC", "Cụm Bắc Miền Trung và Miền Bắc"),
+            ("Cụm HCM_BD", "Cụm HCM - Bình Dương"),
+            ("Cụm HCM_1", "Cụm HCM 1"),
+            ("Cụm HCM_2", "Cụm HCM 2"),
+            ("Cụm HCM_3", "Cụm HCM 3"),
+            ("TO_HA_TANG_BAO_MAT", "Tổ Hạ tầng mạng & Bảo mật"),
+            ("TO_KY_THUAT_UNG_DUNG", "Tổ Kỹ thuật ứng dụng"),
+            ("TO_PHAN_TICH_NGHIEP_VU", "Tổ Phân tích nghiệp vụ"),
+            ("TO_NEN_TANG_DU_LIEU", "Tổ Nền tảng dữ liệu"),
+            ("TO_RND_CONG_NGHE", "Tổ Nghiên cứu & PT Công nghệ")
+        ]
+        for (from, to) in pairs {
+            s = s.replacingOccurrences(of: from, with: to, options: .caseInsensitive)
+        }
+        s = s.replacingOccurrences(of: #"(Cụm [^,()]+),\s*Khu vực\s+(\1[^)]*)"#, with: "$2", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"Khu vực\s+(Cụm )"#, with: "$1", options: [.regularExpression, .caseInsensitive])
+        return s
+    }
+
     private func systemEventPillView(text: String, time: String) -> some View {
-        let colors = systemEventColors(for: text)
+        let displayText = humanizeCodesInText(text)
+        let colors = systemEventColors(for: displayText)
 
         return HStack {
             Spacer(minLength: 8)
             HStack(alignment: .center, spacing: 6) {
-                Text(text)
+                Text(displayText)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(colors.textColor)
                     .multilineTextAlignment(.center)

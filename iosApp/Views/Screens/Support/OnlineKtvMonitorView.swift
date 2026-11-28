@@ -1001,7 +1001,7 @@ public struct OnlineKtvMonitorView: View {
 
                 // ROW 3: Cluster & Unit Tags & Location pill
                 HStack(spacing: 6) {
-                    Text("🎯 Cụm: \(ktv.maKhuVuc.isEmpty ? "Chưa gán" : ktv.maKhuVuc)")
+                    Text("🎯 \(ktv.maKhuVuc.isEmpty ? "Chưa gán" : TicketChatDetailView.formatClusterOrTeamName(ktv.maKhuVuc))")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(Color.dynamic(light: "#0369A1", dark: "#38BDF8"))
                         .lineLimit(1)
@@ -1108,7 +1108,7 @@ public struct OnlineKtvMonitorView: View {
                             .cornerRadius(4)
                     }
 
-                    Text("🎯 Cụm: \(violator.maKhuVuc.isEmpty ? "Chưa gán" : violator.maKhuVuc) • 🏢 \(violator.unitName.isEmpty ? "IT TẬP TRUNG" : violator.unitName)" + (!violator.phone.isEmpty ? " • 📞 \(violator.phone)" : ""))
+                    Text("🎯 \(violator.maKhuVuc.isEmpty ? "Chưa gán" : TicketChatDetailView.formatClusterOrTeamName(violator.maKhuVuc)) • 🏢 \(violator.unitName.isEmpty ? "IT TẬP TRUNG" : violator.unitName)" + (!violator.phone.isEmpty ? " • 📞 \(violator.phone)" : ""))
                         .font(.system(size: 11))
                         .foregroundColor(Color.appTextSecondary)
                 }
@@ -1394,7 +1394,7 @@ struct AssignShiftSheet: View {
                             Text(ktv.name)
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundColor(Color.appTextPrimary)
-                            Text("MNV: \(ktv.mnvDisplay) • Cụm: \(ktv.maKhuVuc.isEmpty ? "Chưa gán" : ktv.maKhuVuc)")
+                            Text("MNV: \(ktv.mnvDisplay) • \(ktv.maKhuVuc.isEmpty ? "Chưa gán cụm" : TicketChatDetailView.formatClusterOrTeamName(ktv.maKhuVuc))")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(Color.appTextSecondary)
                         }

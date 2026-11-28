@@ -287,7 +287,8 @@ public struct HandoverTicketSheetView: View {
                                                             .foregroundColor(Color.appTextSecondary)
 
                                                         if tech.isSpecialist {
-                                                            Text("Chuyên viên")
+                                                            let teamName = TicketChatDetailView.formatClusterOrTeamName(tech.toNghiepVu)
+                                                            Text(teamName.isEmpty ? "Chuyên viên" : teamName)
                                                                 .font(.system(size: 9.5, weight: .semibold))
                                                                 .foregroundColor(colorScheme == .dark ? Color(hex: "#D8B4FE") : Color(hex: "#7E22CE"))
                                                                 .padding(.horizontal, 6)
@@ -295,7 +296,8 @@ public struct HandoverTicketSheetView: View {
                                                                 .background(colorScheme == .dark ? Color(hex: "#3B0764") : Color(hex: "#F3E8FF"))
                                                                 .cornerRadius(4)
                                                         } else {
-                                                            Text(tech.maKhuVuc.isEmpty ? "Kỹ thuật viên" : "KTV • Cụm \(tech.maKhuVuc)")
+                                                            let clusterLabel = TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc)
+                                                            Text(clusterLabel.isEmpty ? "Kỹ thuật viên" : clusterLabel)
                                                                 .font(.system(size: 9.5, weight: .semibold))
                                                                 .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#3730A3"))
                                                                 .padding(.horizontal, 6)

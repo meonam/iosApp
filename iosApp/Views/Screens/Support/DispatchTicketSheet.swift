@@ -583,7 +583,7 @@ public struct DispatchTicketSheet: View {
                                                 .foregroundColor(statusColor)
 
                                             if !tech.maKhuVuc.isEmpty {
-                                                Text("• Cụm: \(tech.maKhuVuc)")
+                                                Text("• \(TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc))")
                                                     .font(.system(size: 11))
                                                     .foregroundColor(Color.appTextSecondary)
                                             }
