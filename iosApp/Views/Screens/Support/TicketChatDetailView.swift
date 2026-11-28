@@ -53,6 +53,7 @@ public struct TicketChatDetailView: View {
     @State private var rejectReasonText: String = ""
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
+    @State private var isHeaderExpanded: Bool = false
 
     // SLA countdown timer
     @State private var slaCountdown: String = ""
@@ -255,11 +256,11 @@ public struct TicketChatDetailView: View {
                         slaCountdownBar
                     }
 
-                    // ── 4. DYNAMIC CONTEXTUAL ACTION BANNERS ────────────
-                    contextualActionBanners
-
-                    // ── 5. CHAT MESSAGES LIST ───────────────────────────
+                    // ── 4. CHAT MESSAGES LIST (CHIẾM TỐI ĐA KHÔNG GIAN MÀN HÌNH) ──
                     messagesListView
+
+                    // ── 5. COMPACT 1-ROW CONTEXTUAL ACTION BAR (NGAY TRÊN Ô NHẬP CHAT) ──
+                    contextualActionBanners
 
                     // ── 6. INPUT BAR (hoặc banner Đã đóng / Đã từ chối) ──────────────
                     if ticket.isRejected {
@@ -428,10 +429,10 @@ public struct TicketChatDetailView: View {
                 .highPriorityGesture(TapGesture().onEnded { onBack() })
                 .padding(.leading, 4)
 
-                // Tiêu đề TopBar đồng bộ 1:1 với Android: "Đang hỗ trợ #APP-..."
+                // Tiêu đề TopBar gọn: chỉ hiện mã phiếu "#APP-..." để không bị cắt chữ
                 let displayCode = "#\(currentTicket.cleanDisplayCode)"
 
-                Text("Đang hỗ trợ \(displayCode)")
+                Text(displayCode)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.white)
                     .lineLimit(1)
@@ -628,10 +629,18 @@ public struct TicketChatDetailView: View {
         VStack(alignment: .leading, spacing: 3) {
             // Hàng 1: Mã ticket chuẩn hoá • Tiêu đề sự cố
             HStack(spacing: 6) {
-                let displayCode = "#\(currentTicket.cleanDisplayCode)"
+                let effectiveDonViTitle: String = {
+                    let cLower = ticket.creatorName.lowercased()
+                    if ticket.donVi.localizedCaseInsensitiveContains("Điện Biên Phủ") &&
+                        (cLower.contains("co.op") || cLower.contains("coop") || cLower.contains("chi nhánh") || cLower.contains("cửa hàng")) {
+                        return ticket.creatorName
+                    }
+                    return ticket.donVi
+                }()
                 let subject = currentTicket.subject.isEmpty ? "Chi tiết hỗ trợ" : currentTicket.subject
-                Text("\(displayCode) • \(subject)")
-                    .font(.system(size: 14, weight: .bold))
+                let compactTitle = effectiveDonViTitle.isEmpty ? subject : "🏬 \(effectiveDonViTitle) • \(subject)"
+                Text(compactTitle)
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                     .lineLimit(1)
 
@@ -694,9 +703,22 @@ public struct TicketChatDetailView: View {
                         .background(Color(hex: "#DCFCE7"))
                         .cornerRadius(4)
                 }
+
+                Button(action: { withAnimation(.easeInOut(duration: 0.18)) { isHeaderExpanded.toggle() } }) {
+                    Image(systemName: isHeaderExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.appTextSecondary)
+                        .padding(4)
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.18)) { isHeaderExpanded.toggle() }
             }
 
-            // Hàng 2: Nhóm thông tin Kênh tiếp nhận, Đơn vị, Người gửi & Bộ phận (Badge pills + Scroll)
+            // Hàng 2: Nhóm thông tin Kênh tiếp nhận, Đơn vị, Người gửi & Bộ phận (chỉ hiện khi bấm mở rộng -> tiết kiệm không gian chat)
+            if isHeaderExpanded {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     let channelText: String = {
@@ -757,6 +779,7 @@ public struct TicketChatDetailView: View {
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.appCardBorder, lineWidth: 0.5))
                     }
                 }
+            }
             }
         }
         .padding(.horizontal, 14)
@@ -918,194 +941,85 @@ public struct TicketChatDetailView: View {
                 let needsSelection = !isAcknowledgedByUser || (currentMethod.isEmpty && !isSpecTicket)
 
                 if needsSelection {
-                    // Thẻ Tiếp nhận ca (Dành cho KTV hoặc Chuyên viên nhận phiếu)
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 16))
-                                .foregroundColor(Color(hex: "#15803D"))
-                            Text(isSpecTicket ? "🎯 Chuyên viên tiếp nhận xử lý sự cố:" : "🎯 Chọn phương án tiếp nhận xử lý:")
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundColor(colorScheme == .dark ? Color(hex: "#86EFAC") : Color(hex: "#166534"))
-                        }
-
-                        Text("Vui lòng chọn phương án để hệ thống tự động thông báo vào khung chat:")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color.appTextSecondary)
-
-                        HStack(spacing: 8) {
-                            Button(action: {
-                                viewModel.selectHandlingMethod(ticketId: ticket.id, method: "REMOTE") { _ in }
-                            }) {
-                                HStack(spacing: 4) {
-                                    Text("💻")
-                                    Text("Xử lý từ xa")
-                                        .font(.system(size: 12, weight: .bold))
-                                }
+                    // Thanh hành động 1 dòng siêu gọn ngay trên ô chat (vùng ngón cái, không chiếm không gian khung chat)
+                    HStack(spacing: 6) {
+                        Button(action: {
+                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: "REMOTE") { _ in }
+                        }) {
+                            Text("💻 Xử lý từ xa")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .lineLimit(1)
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                                .frame(height: 36)
                                 .background(Color(hex: "#2563EB"))
                                 .cornerRadius(8)
-                            }
+                        }
 
-                            Button(action: {
-                                viewModel.selectHandlingMethod(ticketId: ticket.id, method: "ONSITE") { _ in }
-                                activeSheet = .liveTracking
-                            }) {
-                                HStack(spacing: 4) {
-                                    Text("🛵")
-                                    Text("Đến đơn vị")
-                                        .font(.system(size: 12, weight: .bold))
-                                }
+                        Button(action: {
+                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: "ONSITE") { _ in }
+                            activeSheet = .liveTracking
+                        }) {
+                            Text("🛵 Đến đơn vị")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .lineLimit(1)
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                                .frame(height: 36)
                                 .background(Color(hex: "#002A8F"))
                                 .cornerRadius(8)
-                            }
                         }
 
                         Button(action: {
                             viewModel.fetchKtvTechnicians()
                             activeSheet = .handover
                         }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.left.arrow.right")
-                                    .font(.system(size: 11))
-                                Text("🔄 Bàn giao / Chuyển HelpDesk")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#4F46E5"))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 34)
-                            .background(colorScheme == .dark ? Color(hex: "#312E81").opacity(0.3) : Color(hex: "#EEF2FF"))
-                            .cornerRadius(8)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#C7D2FE").opacity(colorScheme == .dark ? 0.3 : 1), lineWidth: 1))
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#4F46E5"))
+                                .frame(width: 40, height: 36)
+                                .background(colorScheme == .dark ? Color(hex: "#312E81").opacity(0.35) : Color(hex: "#EEF2FF"))
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#C7D2FE").opacity(colorScheme == .dark ? 0.35 : 1), lineWidth: 1))
                         }
                     }
-                    .padding(10)
-                    .background(colorScheme == .dark ? Color(hex: "#064E3B").opacity(0.25) : Color(hex: "#F0FDF4"))
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(colorScheme == .dark ? Color(hex: "#059669").opacity(0.4) : Color(hex: "#86EFAC"), lineWidth: 1))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.appSurface)
                 } else {
-                    // Đã tiếp nhận -> Thẻ trạng thái phương thức xử lý & các nút Báo xong / Bàn giao
-                    VStack(spacing: 6) {
-                        if currentMethod == "REMOTE" || (currentMethod.isEmpty && isSpecTicket && isAcknowledgedByUser) {
-                            HStack {
-                                Text("💻 Phương án: Xử lý từ xa (UltraViewer/ĐT)")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(colorScheme == .dark ? Color(hex: "#93C5FD") : Color(hex: "#1E40AF"))
-                                    .lineLimit(1)
-
-                                Spacer()
-
-                                Button(action: {
-                                    viewModel.selectHandlingMethod(ticketId: ticket.id, method: "ONSITE") { _ in }
-                                    activeSheet = .liveTracking
-                                }) {
-                                    Text("Đổi sang di chuyển 🛵")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(Color(hex: "#2563EB"))
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(colorScheme == .dark ? Color(hex: "#1E3A8A").opacity(0.25) : Color(hex: "#EFF6FF"))
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(colorScheme == .dark ? Color(hex: "#3B82F6").opacity(0.3) : Color(hex: "#BFDBFE"), lineWidth: 1))
-                            .padding(.horizontal, 12)
-                        } else if currentMethod == "ONSITE" {
-                            HStack {
-                                HStack(spacing: 4) {
-                                    Text("🛵")
-                                    Text("Phương án: Di chuyển đến đơn vị")
-                                        .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundColor(colorScheme == .dark ? Color(hex: "#FCD34D") : Color(hex: "#92400E"))
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                HStack(spacing: 8) {
-                                    Button(action: { activeSheet = .liveTracking }) {
-                                        Text("Bản đồ 🧭")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(Color(hex: "#002A8F"))
-                                    }
-
-                                    Button(action: {
-                                        viewModel.selectHandlingMethod(ticketId: ticket.id, method: "REMOTE") { _ in }
-                                    }) {
-                                        Text("Đổi sang từ xa 💻")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(Color(hex: "#2563EB"))
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(colorScheme == .dark ? Color(hex: "#78350F").opacity(0.25) : Color(hex: "#FFFBEB"))
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(colorScheme == .dark ? Color(hex: "#D97706").opacity(0.3) : Color(hex: "#FDE68A"), lineWidth: 1))
-                            .padding(.horizontal, 12)
+                    // Đã tiếp nhận -> 1 dòng gọn duy nhất: Đổi phương án + Báo đã xong
+                    let isRemoteNow = currentMethod == "REMOTE" || (currentMethod.isEmpty && isSpecTicket && isAcknowledgedByUser)
+                    HStack(spacing: 6) {
+                        Button(action: {
+                            let nextMethod = isRemoteNow ? "ONSITE" : "REMOTE"
+                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: nextMethod) { _ in }
+                            if nextMethod == "ONSITE" { activeSheet = .liveTracking }
+                        }) {
+                            Text(isRemoteNow ? "💻 Từ xa • Đổi 🛵" : "🛵 Đến đơn vị • Đổi 💻")
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .foregroundColor(isRemoteNow ? (colorScheme == .dark ? Color(hex: "#93C5FD") : Color(hex: "#1D4ED8")) : (colorScheme == .dark ? Color(hex: "#FCD34D") : Color(hex: "#92400E")))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .background(isRemoteNow ? (colorScheme == .dark ? Color(hex: "#1E3A8A").opacity(0.25) : Color(hex: "#EFF6FF")) : (colorScheme == .dark ? Color(hex: "#78350F").opacity(0.25) : Color(hex: "#FFFBEB")))
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isRemoteNow ? Color(hex: "#BFDBFE") : Color(hex: "#FDE68A"), lineWidth: 1))
                         }
 
-                        // Hai thẻ hành động: Báo đã xong & Bàn giao ca
-                        HStack(spacing: 8) {
-                            Button(action: { activeSheet = .techResolve }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(Color(hex: "#16A34A"))
-                                        .font(.system(size: 14))
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("🛠️ Báo đã xong")
-                                            .font(.system(size: 11.5, weight: .bold))
-                                            .foregroundColor(colorScheme == .dark ? Color(hex: "#4ADE80") : Color(hex: "#15803D"))
-                                        Text("Báo cáo hoàn thành")
-                                            .font(.system(size: 9.5))
-                                            .foregroundColor(colorScheme == .dark ? Color(hex: "#86EFAC") : Color(hex: "#166534"))
-                                    }
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(colorScheme == .dark ? Color(hex: "#064E3B").opacity(0.3) : Color(hex: "#F0FDF4"))
-                                .cornerRadius(10)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(colorScheme == .dark ? Color(hex: "#059669").opacity(0.3) : Color(hex: "#BBF7D0"), lineWidth: 1))
-                            }
-
-                            Button(action: {
-                                viewModel.fetchKtvTechnicians()
-                                activeSheet = .handover
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "arrow.left.arrow.right")
-                                        .foregroundColor(Color(hex: "#4F46E5"))
-                                        .font(.system(size: 14))
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("🔄 Bàn giao ca")
-                                            .font(.system(size: 11.5, weight: .bold))
-                                            .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#4338CA"))
-                                        Text("Chuyển KTV / HelpDesk")
-                                            .font(.system(size: 9.5))
-                                            .foregroundColor(colorScheme == .dark ? Color(hex: "#C7D2FE") : Color(hex: "#4F46E5"))
-                                    }
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(colorScheme == .dark ? Color(hex: "#312E81").opacity(0.3) : Color(hex: "#EEF2FF"))
-                                .cornerRadius(10)
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(colorScheme == .dark ? Color(hex: "#6366F1").opacity(0.3) : Color(hex: "#C7D2FE"), lineWidth: 1))
-                            }
+                        Button(action: { activeSheet = .techResolve }) {
+                            Text("🛠️ Báo đã xong")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .lineLimit(1)
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .background(Color(hex: "#16A34A"))
+                                .cornerRadius(8)
                         }
-                        .padding(.horizontal, 12)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.appSurface)
                 }
             }
 
