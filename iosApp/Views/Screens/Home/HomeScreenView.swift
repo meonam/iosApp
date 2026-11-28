@@ -1206,8 +1206,8 @@ public struct HomeScreenView: View {
 
                     guideSection(
                         icon: "qrcode.viewfinder",
-                        title: "3. Quét Mã QR & Quản Lý Tài Sản 📱",
-                        desc: "Sử dụng camera điện thoại hoặc máy quét mã vạch (trong menu Cài đặt máy quét) để tra cứu và cập nhật trạng thái thiết bị. In tem nhãn QR thực hiện trên Web Portal và ứng dụng Desktop."
+                        title: "3. Quét Mã QR & In Tem Tài Sản 📱",
+                        desc: "Sử dụng camera điện thoại hoặc máy quét mã vạch (trong menu Cài đặt máy quét) để tra cứu, cập nhật trạng thái thiết bị và in tem nhãn QR ngay trên ứng dụng di động, Web Portal hoặc Desktop."
                     )
 
                     guideSection(

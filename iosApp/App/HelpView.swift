@@ -18,37 +18,54 @@ public struct HelpView: View {
     @State private var feedbackError: Bool = false
     @State private var showSafari: Bool = false
     @State private var safariURL: URL? = nil
-    @State private var selectedRoleFilter: String = "ALL"
+    @State private var selectedRoleFilter: String = "ADMIN"
 
     private let allCategories = HelpRepository.getHelpCategories()
 
     private var normRole: String {
-        let r = (authViewModel.currentUser?.role ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let user = authViewModel.currentUser else { return "" }
+        if user.isSuperAdmin || user.isAdmin { return "ADMIN" }
+        if user.isHelpDesk { return "HELPDESK" }
+        if user.isWarehouse { return "WAREHOUSE" }
+        if user.isSpecialist { return "SPECIALIST" }
+        if user.isManager { return "MANAGER" }
+        if user.isTechnician { return "TECH" }
+        if user.isDeptStaff { return "DEPT_STAFF" }
+        if user.isStaff { return "STAFF" }
+
+        let r = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch r {
-        case "QUANLY", "PHONGBAN": return "MANAGER"
-        case "KYTHUAT", "KYTHUATVIEN": return "TECH"
-        case "CHUYENVIEN": return "SPECIALIST"
-        case "NHANVIEN": return "STAFF"
-        default: return r
+        case "SUPER_ADMIN", "SUPERADMIN", "ADMIN", "DEVELOPER", "QUANTRI", "QUANTRIVIEN": return "ADMIN"
+        case "HELPDESK", "HELP_DESK", "HD": return "HELPDESK"
+        case "WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO": return "WAREHOUSE"
+        case "SPECIALIST", "CHUYENVIEN", "CHUYEN_VIEN": return "SPECIALIST"
+        case "MANAGER", "QUANLY", "PHONGBAN", "LEADER", "TRUONGPHONG", "PHOPHONG": return "MANAGER"
+        case "TECHNICIAN", "KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECH", "INCIDENT_HANDLER": return "TECH"
+        case "DEPT_STAFF", "NHANVIEN_PHONGBAN", "NV_PHONGBAN", "PHONGBAN_STAFF": return "DEPT_STAFF"
+        case "STAFF", "NHANVIEN", "USER", "EMPLOYEE": return "STAFF"
+        default: return ""
         }
     }
 
-    private var isAdminOrHelpdesk: Bool {
-        return normRole == "ADMIN" || normRole == "HELPDESK"
+    // Chỉ Quản trị viên (Admin / Super Admin) mới có quyền lọc xem tài liệu của các vai trò khác
+    private var isAdminOnly: Bool {
+        return normRole == "ADMIN"
     }
 
     private var filteredCategories: [HelpCategory] {
-        if isAdminOrHelpdesk {
+        if normRole.isEmpty {
+            return allCategories.filter { $0.targetRoles.contains("PUBLIC") }
+        }
+        if isAdminOnly {
             if selectedRoleFilter == "ALL" {
                 return allCategories
             }
             return allCategories.filter { cat in
-                cat.targetRoles.isEmpty || cat.targetRoles.contains(selectedRoleFilter)
+                cat.targetRoles.contains("PUBLIC") || cat.targetRoles.contains(selectedRoleFilter)
             }
-        } else {
-            return allCategories.filter { cat in
-                cat.targetRoles.isEmpty || cat.targetRoles.contains(normRole)
-            }
+        }
+        return allCategories.filter { cat in
+            cat.targetRoles.contains("PUBLIC") || cat.targetRoles.contains(normRole)
         }
     }
 
@@ -117,10 +134,12 @@ public struct HelpView: View {
                                                         switch normRole {
                                                         case "ADMIN": return "Quản trị viên"
                                                         case "HELPDESK": return "HelpDesk"
+                                                        case "WAREHOUSE": return "Quản lý Kho"
                                                         case "MANAGER": return "Quản lý"
                                                         case "TECH": return "Kỹ thuật viên"
                                                         case "SPECIALIST": return "Chuyên viên"
-                                                        case "STAFF": return "Nhân viên"
+                                                        case "DEPT_STAFF": return "NV Phòng ban"
+                                                        case "STAFF": return "NV Đơn vị"
                                                         default: return normRole
                                                         }
                                                     }()
@@ -134,26 +153,31 @@ public struct HelpView: View {
                                                 }
                                             }
 
-                                            Text(isAdminOrHelpdesk
-                                                ? "Hướng dẫn vận hành toàn hệ thống (bấm lọc vai trò bên dưới)"
-                                                : "Hướng dẫn được tối ưu cho vai trò của bạn")
+                                            Text(isAdminOnly
+                                                ? "Chế độ Admin — mặc định tài liệu Admin, có thể lọc vai trò"
+                                                : (normRole.isEmpty
+                                                   ? "Hướng dẫn đăng nhập & bảo mật tài khoản"
+                                                   : "Tài liệu hiển thị riêng theo đúng vai trò của bạn"))
                                                 .font(.system(size: 12))
                                                 .foregroundColor(Color.appTextSecondary)
                                         }
                                         Spacer()
                                     }
 
-                                    // Lọc vai trò (chỉ hiển thị cho Admin / HelpDesk)
-                                    if isAdminOrHelpdesk {
+                                    // Lọc vai trò CHỈ hiển thị cho Quản trị viên (Admin / Super Admin)
+                                    if isAdminOnly {
                                         ScrollView(.horizontal, showsIndicators: false) {
                                             HStack(spacing: 8) {
                                                 let filterOptions: [(key: String, label: String)] = [
-                                                    ("ALL", "Tất cả"),
-                                                    ("STAFF", "Nhân viên"),
-                                                    ("TECH", "Kỹ thuật viên"),
-                                                    ("SPECIALIST", "Chuyên viên"),
+                                                    ("ADMIN", "Admin"),
                                                     ("HELPDESK", "HelpDesk"),
-                                                    ("MANAGER", "Quản lý")
+                                                    ("TECH", "KTV"),
+                                                    ("SPECIALIST", "Chuyên viên"),
+                                                    ("MANAGER", "Quản lý"),
+                                                    ("WAREHOUSE", "Kho"),
+                                                    ("DEPT_STAFF", "NV Phòng ban"),
+                                                    ("STAFF", "NV Đơn vị"),
+                                                    ("ALL", "Tất cả")
                                                 ]
                                                 ForEach(filterOptions, id: \.key) { opt in
                                                     let isSelected = selectedRoleFilter == opt.key
@@ -413,11 +437,14 @@ fileprivate struct HelpArticleWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {
         let bgColorHex = isDark ? "#0F172A" : "#FFFFFF"
         let textColorHex = isDark ? "#F8FAFC" : "#0F172A"
-        let subTextHex = isDark ? "#94A3B8" : "#475569"
+        let subTextHex = isDark ? "#CBD5E1" : "#334155"
         let h3ColorHex = isDark ? "#60A5FA" : "#002A8F"
         let h4ColorHex = isDark ? "#93C5FD" : "#0369A1"
         let cardBorderHex = isDark ? "#334155" : "#E2E8F0"
         let cardBgHex = isDark ? "#1E293B" : "#F8FAFC"
+        let heroBgHex = isDark ? "#172554" : "#EFF6FF"
+        let heroBorderHex = isDark ? "#1D4ED8" : "#BFDBFE"
+        let tableHeaderBg = isDark ? "#1E293B" : "#F1F5F9"
 
         let htmlHeader = """
         <!DOCTYPE html>
@@ -444,6 +471,36 @@ fileprivate struct HelpArticleWebView: UIViewRepresentable {
                     box-sizing: border-box;
                     word-break: normal;
                     overflow-wrap: break-word;
+                }
+                .doc-hero {
+                    background-color: \(heroBgHex);
+                    border: 1px solid \(heroBorderHex);
+                    border-left: 4px solid \(h3ColorHex);
+                    border-radius: 10px;
+                    padding: 12px 14px;
+                    margin-bottom: 14px;
+                }
+                .doc-hero h3 {
+                    color: \(h3ColorHex);
+                    font-size: 15.5px;
+                    font-weight: 800;
+                    border-bottom: none;
+                    padding-bottom: 0;
+                    margin: 0 0 4px 0;
+                }
+                .doc-sub {
+                    margin: 0;
+                    font-size: 12.5px;
+                    color: \(subTextHex);
+                }
+                .p-tag {
+                    display: inline-block;
+                    padding: 2px 8px;
+                    margin-right: 5px;
+                    margin-top: 3px;
+                    border-radius: 999px;
+                    font-size: 10.5px;
+                    font-weight: bold;
                 }
                 h3 {
                     color: \(h3ColorHex);
@@ -476,6 +533,63 @@ fileprivate struct HelpArticleWebView: UIViewRepresentable {
                 i, em {
                     color: \(subTextHex);
                 }
+                table.step-table {
+                    border-collapse: separate;
+                    border-spacing: 0 8px;
+                    width: 100%;
+                    margin: 6px 0 12px 0;
+                }
+                table.step-table td {
+                    border: none;
+                    padding: 0;
+                    vertical-align: top;
+                }
+                .step-num-cell {
+                    width: 32px;
+                    padding-top: 2px;
+                }
+                .step-num {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 999px;
+                    background-color: #002a8f;
+                    color: #ffffff;
+                    font-size: 12px;
+                    font-weight: bold;
+                    text-align: center;
+                    line-height: 24px;
+                }
+                .step-body-cell {
+                    background-color: \(cardBgHex);
+                    border: 1px solid \(cardBorderHex);
+                    border-radius: 8px;
+                    padding: 10px 12px;
+                }
+                .step-desc {
+                    font-size: 13px;
+                    color: \(subTextHex);
+                    line-height: 1.5;
+                    margin-top: 4px;
+                }
+                table.data-table {
+                    border-collapse: collapse;
+                    width: 100%;
+                    margin: 12px 0;
+                    font-size: 12.5px;
+                }
+                table.data-table th {
+                    background-color: \(tableHeaderBg);
+                    color: \(textColorHex);
+                    font-weight: bold;
+                    text-align: left;
+                    border: 1px solid \(cardBorderHex);
+                    padding: 7px 9px;
+                }
+                table.data-table td {
+                    border: 1px solid \(cardBorderHex);
+                    padding: 7px 9px;
+                    color: \(subTextHex);
+                }
                 .badge {
                     display: inline-block;
                     padding: 2px 7px;
@@ -496,6 +610,7 @@ fileprivate struct HelpArticleWebView: UIViewRepresentable {
                     padding: 10px 14px;
                     margin: 12px 0;
                     border-radius: 0 6px 6px 0;
+                    color: \(isDark ? "#E0F2FE" : "#0C4A6E");
                 }
                 .callout-warning {
                     background-color: \(isDark ? "#3B2D14" : "#FFFBEB");
@@ -503,10 +618,19 @@ fileprivate struct HelpArticleWebView: UIViewRepresentable {
                     padding: 10px 14px;
                     margin: 12px 0;
                     border-radius: 0 6px 6px 0;
+                    color: \(isDark ? "#FEF3C7" : "#78350F");
+                }
+                .callout-danger {
+                    background-color: \(isDark ? "#450A0A" : "#FEF2F2");
+                    border-left: 4px solid #dc2626;
+                    padding: 10px 14px;
+                    margin: 12px 0;
+                    border-radius: 0 6px 6px 0;
+                    color: \(isDark ? "#FECACA" : "#7F1D1D");
                 }
                 code {
                     background-color: \(isDark ? "#334155" : "#F1F5F9");
-                    color: #e11d48;
+                    color: \(isDark ? "#FDA4AF" : "#e11d48");
                     padding: 2px 5px;
                     font-family: Menlo, Monaco, monospace;
                     font-size: 12px;
@@ -576,1425 +700,303 @@ public class HelpRepository {
 
     private static let categoriesCache: [HelpCategory] = [
         HelpCategory(
-            title: "0. Tổng Quan & Ma Trận Phân Quyền",
-            iconName: "chart.bar.doc.horizontal",
+            title: "Đăng Nhập, Tài Khoản & Bảo Mật",
+            iconName: "person.crop.circle.badge.checkmark",
             defaultExpanded: true,
-            targetRoles: [],
-            articles: [
-                HelpArticle(
-                    id: "overview_roles",
-                    title: "0.1. Ma Trận Quyền Hạn 4 Vai Trò Chính",
-                    htmlContent: #"""
-
-          <div style="border-left:5px solid #002a8f;padding-left:10px;margin-bottom:14px">
-            <h3 style="margin:0;color:#002a8f;border:none;font-size:15px;font-weight:bold;text-transform:uppercase">MA TRẬN QUYỀN HẠN THEO VAI TRÒ — HỆ THỐNG IT SERVICE & ASSETS</h3>
-            <p style="margin:4px 0 0;font-size:12px;color:#64748b">Mỗi vai trò có phạm vi quyền hạn riêng biệt, rõ ràng trên cả 4 nền tảng.</p>
-          </div>
-
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:16px">
-            <tr style="background:#f1f5f9">
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:12px;color:#002a8f;text-align:left">Vai Trò</th>
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:11.5px;color:#002a8f">Tạo phiếu HT</th>
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:11.5px;color:#002a8f">Điều phối</th>
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:11.5px;color:#002a8f">Nhận & Xử lý</th>
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:11.5px;color:#002a8f">Quản lý TB</th>
-              <th style="padding:8px 10px;border:1px solid #cbd5e1;font-size:11.5px;color:#002a8f">Báo cáo</th>
-            </tr>
-            <tr>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0"><span style="display:inline-block;padding:2px 7px;background:#0369a1;color:#fff;font-size:11px;font-weight:bold;border-radius:3px">🎧 HelpDesk</span></td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Điều phối</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Chỉ xem</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Giới hạn</td>
-            </tr>
-            <tr style="background:#f8fafc">
-              <td style="padding:7px 10px;border:1px solid #e2e8f0"><span style="display:inline-block;padding:2px 7px;background:#b45309;color:#fff;font-size:11px;font-weight:bold;border-radius:3px">🛠️ KTV</span></td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:11.5px;font-weight:bold">✗ KHÔNG</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Nhận & Xử lý</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Chỉ xem</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Cá nhân</td>
-            </tr>
-            <tr>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0"><span style="display:inline-block;padding:2px 7px;background:#7e22ce;color:#fff;font-size:11px;font-weight:bold;border-radius:3px">🔬 Chuyên Viên</span></td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:11.5px;font-weight:bold">✗ KHÔNG</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Nhận & Xử lý</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Chỉ xem</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">Cá nhân</td>
-            </tr>
-            <tr style="background:#f8fafc">
-              <td style="padding:7px 10px;border:1px solid #e2e8f0"><span style="display:inline-block;padding:2px 7px;background:#0f766e;color:#fff;font-size:11px;font-weight:bold;border-radius:3px">🏢 Quản Lý</span></td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Có</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Có</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px">✓ Phòng ban</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px">✓ Phòng ban</td>
-            </tr>
-            <tr>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0"><span style="display:inline-block;padding:2px 7px;background:#e11d48;color:#fff;font-size:11px;font-weight:bold;border-radius:3px">👤 Nhân Viên</span></td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#16a34a;font-size:12px;font-weight:bold">✓ Có</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#64748b;font-size:12px">TB cá nhân</td>
-              <td style="padding:7px 10px;border:1px solid #e2e8f0;text-align:center;color:#dc2626;font-size:12px">✗</td>
-            </tr>
-          </table>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ Quy tắc KTV & Chuyên viên:</b> Hai vai trò này <b>TUYỆT ĐỐI KHÔNG</b> được phép tạo phiếu hỗ trợ mới. Nút "+ Tạo yêu cầu" đã bị ẩn hoàn toàn trên tất cả 4 nền tảng.</div>
-
-          <div style="border-left:5px solid #002a8f;padding-left:10px;margin:14px 0 10px">
-            <h4 style="margin:0;color:#002a8f;font-size:12.5px;font-weight:bold;text-transform:uppercase">HỖ TRỢ THEO NỀN TẢNG</h4>
-          </div>
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse">
-            <tr style="background:#f1f5f9">
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:11.5px;color:#002a8f">Vai Trò</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:11.5px;color:#16a34a">Android</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:11.5px;color:#555">iOS</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:11.5px;color:#0ea5e9">Web</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:11.5px;color:#7c3aed">Desktop</th>
-            </tr>
-            <tr><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11.5px;font-weight:bold">HelpDesk</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11.5px;font-weight:bold">KTV / Chuyên viên</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#d97706;text-align:center">✓ Nhận xử lý</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#d97706;text-align:center">✓ Nhận xử lý</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#d97706;text-align:center">✓ Nhận xử lý</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#d97706;text-align:center">✓ Nhận xử lý</td></tr>
-            <tr><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11.5px;font-weight:bold">Quản Lý (Manager)</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Đầy đủ</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Đầy đủ</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Đầy đủ</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Đầy đủ</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11.5px;font-weight:bold">Nhân viên (Staff)</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Tạo & Theo dõi</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Tạo & Theo dõi</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Tạo & Theo dõi</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:11px;color:#16a34a;text-align:center">✓ Tạo & Theo dõi</td></tr>
-          </table>
-        
-"""#
-                )
-            ]
-        ),
-        HelpCategory(
-            title: "1. Đăng Nhập & Bảo Mật Tài Khoản",
-            iconName: "building.2",
-            defaultExpanded: true,
-            targetRoles: [],
+            targetRoles: ["PUBLIC"],
             articles: [
                 HelpArticle(
                     id: "auth_login",
-                    title: "1.1. Đăng nhập, Đổi mật khẩu & Quên mật khẩu",
+                    title: "1.1. Đăng nhập, Quên mật khẩu & Đổi mật khẩu",
                     htmlContent: #"""
-
-          <h3>ĐĂNG NHẬP & BẢO MẬT TÀI KHOẢN</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>A. Đăng nhập</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhập Email & Mật khẩu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tài khoản gắn với Email công vụ được Admin cấp phát.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đăng nhập lần đầu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Hệ thống tự bật hộp thoại yêu cầu <b>đổi mật khẩu mới</b> (tối thiểu 6 ký tự) để đảm bảo bảo mật.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn ứng dụng</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5"><b>Android/iOS:</b> Mở App IT Service & Assets → Nhập thông tin → Đăng nhập.<br><b>Web:</b> Truy cập trình duyệt → Nhập Email & Mật khẩu.<br><b>Desktop:</b> Mở ứng dụng → Nhập thông tin → Đăng nhập.</div></div>
-  </div>
-
-          <h4>B. Quên mật khẩu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "Quên mật khẩu"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tại màn hình đăng nhập, bấm liên kết <b>Quên mật khẩu</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhập Email đăng ký</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Hệ thống gửi link đặt lại mật khẩu vào hộp thư.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đặt mật khẩu mới</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở Email → bấm link → đặt mật khẩu mới (tối thiểu 6 ký tự).</div></div>
-  </div>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📌 Lưu ý:</b> Không chia sẻ mật khẩu. Mỗi tài khoản chỉ đăng nhập đồng thời trên 1 thiết bị.</div>
-        
+<div class="doc-hero"><h3>ĐĂNG NHẬP & QUẢN LÝ MẬT KHẨU</h3><p class="doc-sub">Hướng dẫn truy cập hệ thống IT Service & Assets trên trình duyệt Web, phần mềm Desktop và ứng dụng di động.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Truy cập hệ thống</b><div class="step-desc">Mở Web tại địa chỉ nội bộ doanh nghiệp, mở ứng dụng <b>IT Service & Assets</b> trên máy tính Windows hoặc điện thoại Android/iOS.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Nhập thông tin tài khoản</b><div class="step-desc">Điền <b>Email công ty</b> (ví dụ: <code>ten@saigonco-op.com.vn</code>) và <b>Mật khẩu</b> đã được Quản trị viên cấp qua email tự động.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Đổi mật khẩu lần đầu</b><div class="step-desc">Sau khi đăng nhập, vào mục <b>Hồ sơ cá nhân / Cài đặt tài khoản</b> để đổi sang mật khẩu riêng có độ bảo mật cao (tối thiểu 6 ký tự).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Quên mật khẩu</b><div class="step-desc">Tại màn hình Đăng nhập, bấm <b>Quên mật khẩu</b> để gửi yêu cầu hỗ trợ đến Quản trị viên/HelpDesk. Khi Admin thực hiện <b>Đặt lại mật khẩu</b>, hệ thống sẽ tự động gửi mật khẩu mới trực tiếp vào hộp thư M365 của bạn.</div></td></tr></table><div class="callout"><b>💡 Mẹo sử dụng:</b> Sau khi có bản cập nhật mới trên Web, nhấn tổ hợp <code>Ctrl + F5</code> để tải giao diện và tính năng mới nhất.</div>
 """#
-                )
+                ),
+                HelpArticle(
+                    id: "auth_security",
+                    title: "1.2. Bảo mật thiết bị & Làm quen Trang chủ",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>BẢO MẬT THIẾT BỊ & GIAO DIỆN TRANG CHỦ</h3><p class="doc-sub">Quy tắc bảo vệ phiên đăng nhập chính chủ và bố cục bàn làm việc điều hành mới.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Liên kết thiết bị chính chủ (Device Binding)</b><div class="step-desc">Trên điện thoại, tài khoản KTV/Chuyên viên chấm công có thể được gắn định danh thiết bị chính chủ để đảm bảo trung thực. Khi đổi điện thoại mới, liên hệ Quản trị viên để mở khóa liên kết thiết bị.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Trang chủ phân tích trực quan (Web & Desktop)</b><div class="step-desc">Ngay dưới thanh chào mừng là <b>2 biểu đồ chính</b> (Xu hướng hỗ trợ 7 ngày & Biểu đồ trạng thái/SLA) cùng <b>3 thẻ phân tích điều hành</b> (Kênh tiếp nhận, Top đơn vị phát sinh, Hiệu suất xử lý IT) thuộc đúng phạm vi quyền của bạn.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Bật âm thanh & quyền thông báo</b><div class="step-desc">Cho phép trình duyệt / điện thoại bật quyền <b>Thông báo</b> và <b>Microphone</b> để nghe cảnh báo giọng nói tiếng Việt (TTS) và gọi đàm thoại nội bộ In-App.</div></td></tr></table><div class="callout-warning"><b>🔒 Nguyên tắc phân quyền:</b> Mọi dữ liệu phiếu hỗ trợ, thiết bị, báo cáo và mục lục hướng dẫn bạn nhìn thấy đều được hệ thống tự động lọc theo đúng vai trò và đơn vị công tác của bạn.</div>
+"""#
+                ),
             ]
         ),
         HelpCategory(
-            title: "2. Hỗ Trợ Trực Tuyến — Nhân Viên (Staff)",
-            iconName: "headphones",
-            defaultExpanded: false,
-            targetRoles: ["STAFF", "MANAGER"],
+            title: "Hướng Dẫn Nhân Viên Đơn Vị / Siêu Thị",
+            iconName: "building.2.fill",
+            defaultExpanded: true,
+            targetRoles: ["STAFF"],
             articles: [
                 HelpArticle(
-                    id: "staff_ticket_android",
-                    title: "2.1. Staff: Tạo phiếu báo hỏng trên Android",
+                    id: "staff_create_ticket",
+                    title: "2.1. Gửi yêu cầu hỗ trợ IT (App / Web / Email)",
                     htmlContent: #"""
-
-          <h3>NHÂN VIÊN — TẠO PHIẾU BÁO HỎNG TRÊN ANDROID</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span>
-
-          <h4>Tạo phiếu hỗ trợ</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở mục Hỗ trợ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Thanh menu dưới → bấm biểu tượng <b>🎧 Hỗ trợ</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm nút "+ Tạo yêu cầu"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút màu xanh, góc trên bên phải.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn thiết bị gặp sự cố</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tìm kiếm hoặc chọn từ danh sách thiết bị được bàn giao cá nhân.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mô tả sự cố</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn <b>Danh mục lỗi</b>, <b>Mức độ ưu tiên</b> (Thấp / Trung / Cao / Khẩn cấp), nhập mô tả chi tiết.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đính kèm ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm 📷 Camera để chụp ảnh lỗi trực tiếp hoặc chọn từ thư viện (tối đa 5 ảnh).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">6</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Gửi phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Gửi yêu cầu]</b>. HelpDesk/Quản lý nhận thông báo ngay lập tức.</div></div>
-  </div>
-
-          <h4>Các trạng thái phiếu</h4>
-          <ul>
-            <li>🟡 <b>Chờ xử lý:</b> Phiếu vừa tạo, chờ HelpDesk điều phối.</li>
-            <li>🔵 <b>Đã điều phối:</b> KTV đã được giao — có thể chat trực tiếp với KTV.</li>
-            <li>🟣 <b>KTV đang di chuyển:</b> Bấm <b>🏍️ Theo dõi KTV</b> để xem lộ trình trên bản đồ.</li>
-            <li>🟢 <b>Hoàn thành:</b> Sự cố được khắc phục — cần đánh giá 1–5 ⭐.</li>
-          </ul>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>💡 Mẹo:</b> Nếu tự khắc phục được, bấm <b>"💡 Tôi đã tự xử lý xong"</b> để đóng phiếu nhanh — KTV không cần di chuyển.</div>
-        
+<div class="doc-hero"><h3>GỬI YÊU CẦU HỖ TRỢ SỰ CỐ IT</h3><p class="doc-sub">Nhân viên siêu thị / đơn vị có thể gửi yêu cầu qua App, Web, Desktop hoặc gửi Email trực tiếp.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Cách 1 — Tạo phiếu trên App / Web / Desktop</b><div class="step-desc">Vào mục <b>Trung tâm Hỗ trợ</b> → bấm nút <b>+ Gửi yêu cầu hỗ trợ</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Điền thông tin rõ ràng</b><div class="step-desc">Nhập <b>Tiêu đề ngắn gọn</b> (ví dụ: <i>Máy POS quầy 3 không in bill</i>), chọn <b>Loại sự cố</b> (Phần cứng / Phần mềm / Mạng), chọn <b>Mức độ ưu tiên</b> và mô tả chi tiết tình trạng.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Đính kèm hình ảnh / thiết bị</b><div class="step-desc">Chụp hoặc tải lên ảnh màn hình lỗi, ảnh tem mã thiết bị (hoặc chọn thiết bị liên quan) để IT chẩn đoán nhanh ngay từ xa.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Cách 2 — Gửi qua Email nội bộ</b><div class="step-desc">Gửi email mô tả sự cố (kèm ảnh chụp lỗi) về địa chỉ hộp thư hỗ trợ IT. Hệ thống tự động tạo mã phiếu <code>#EML-...</code> và đồng bộ phản hồi hai chiều qua email.</div></td></tr></table><div class="callout"><b>💡 Mẹo xử lý nhanh:</b> Ghi rõ tên phần mềm (TOPOS, MMS, Oracle...) hoặc vị trí quầy/máy trong tiêu đề giúp HelpDesk định tuyến chính xác ngay lập tức.</div>
 """#
                 ),
                 HelpArticle(
-                    id: "staff_ticket_ios",
-                    title: "2.2. Staff: Tạo phiếu báo hỏng trên iOS",
+                    id: "staff_track_call",
+                    title: "2.2. Theo dõi tiến độ, Chat & Gọi In-App với IT",
                     htmlContent: #"""
-
-          <h3>NHÂN VIÊN — TẠO PHIẾU BÁO HỎNG TRÊN iOS</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span>
-
-          <h4>Tạo phiếu trên iPhone / iPad</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Tab Hỗ trợ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm tab <b>"Hỗ Trợ"</b> trên thanh điều hướng dưới cùng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm nút "+"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút <b>+</b> màu xanh ở góc trên phải.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn thiết bị & Mô tả</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn thiết bị, danh mục lỗi, mức độ ưu tiên, nhập mô tả chi tiết.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đính kèm ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm biểu tượng Camera — iOS yêu cầu cấp quyền truy cập Camera & Thư viện ảnh lần đầu.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Gửi phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Gửi]</b>. Phiếu xuất hiện ngay trong danh sách của HelpDesk.</div></div>
-  </div>
-
-          <h4>Theo dõi KTV đang di chuyển</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu đang xử lý</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Vào danh sách phiếu → bấm phiếu đang có KTV được điều phối.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "🏍️ Theo dõi KTV"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bản đồ hiện lộ trình KTV di chuyển theo thời gian thực đến phòng bạn.</div></div>
-  </div>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📱 iOS:</b> Đảm bảo cho phép App IT Service & Assets truy cập <b>Vị trí</b> và <b>Thông báo đẩy</b> để nhận cập nhật trạng thái phiếu.</div>
-        
+<div class="doc-hero"><h3>THEO DÕI TIẾN ĐỘ, CHAT & GỌI ĐÀM THOẠI IN-APP</h3><p class="doc-sub">Trao đổi trực tiếp 2 chiều và theo dõi kỹ thuật viên đang di chuyển tới đơn vị.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Xem trạng thái phiếu Realtime</b><div class="step-desc">Mở phiếu trong <b>Trung tâm Hỗ trợ</b> để biết phiếu đang ở bước: <b>Chờ tiếp nhận</b> → <b>Đã điều phối</b> → <b>Đang xử lý</b> → <b>Chờ nghiệm thu</b> → <b>Đã đóng</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Trao đổi & gửi thêm ảnh trong khung chat</b><div class="step-desc">Nhắn tin trực tiếp với HelpDesk hoặc Kỹ thuật viên/Chuyên viên đang phụ trách ngay trong khung hội thoại của phiếu.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Gọi đàm thoại nội bộ In-App miễn phí</b><div class="step-desc">Bấm biểu tượng <b>📞 Gọi thoại</b> ngay trên thanh tiêu đề phiếu để trao đổi trực tiếp 2 chiều với HelpDesk hoặc KTV/Chuyên viên đang xử lý (hoạt động tốt cả qua Wi-Fi, 4G/5G và VPN).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Xem lộ trình KTV di chuyển (Onsite)</b><div class="step-desc">Khi KTV chọn xử lý tại chỗ và bắt đầu di chuyển, bấm <b>Xem lộ trình</b> để theo dõi vị trí và thời gian dự kiến KTV tới siêu thị.</div></td></tr></table>
 """#
                 ),
                 HelpArticle(
-                    id: "staff_ticket_web",
-                    title: "2.3. Staff: Tạo phiếu báo hỏng trên Web",
+                    id: "staff_rate_confirm",
+                    title: "2.3. Nghiệm thu, Đánh giá 4 tiêu chí & Mở lại phiếu",
                     htmlContent: #"""
-
-          <h3>NHÂN VIÊN — TẠO PHIẾU BÁO HỎNG TRÊN WEB</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span>
-
-          <h4>Tạo phiếu trên trình duyệt</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Vào mục Hỗ trợ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Menu trái → <b>Hỗ trợ → Danh sách phiếu</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "+ Tạo phiếu"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút màu xanh, góc trên bên phải.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điền form</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn thiết bị, loại sự cố, mức ưu tiên, mô tả chi tiết.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Upload ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Kéo thả ảnh vào vùng Upload hoặc bấm chọn file (JPG/PNG, tối đa 5MB/ảnh).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Gửi</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Gửi yêu cầu]</b>.</div></div>
-  </div>
-
-          <h4>Theo dõi phiếu & Chat</h4>
-          <ul>
-            <li>Danh sách phiếu màu sắc trực quan: 🟡 Chờ | 🔵 Xử lý | 🟢 Hoàn thành | 🔴 Hủy.</li>
-            <li>Bấm vào phiếu → xem chi tiết, chat và ảnh đính kèm.</li>
-            <li>Khung chat realtime — không cần refresh trang.</li>
-          </ul>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>💡 Mẹo Web:</b> Dùng ô tìm kiếm và bộ lọc Trạng thái để tìm nhanh phiếu cần xem.</div>
-        
+<div class="doc-hero"><h3>NGHIỆM THU & ĐÁNH GIÁ CHẤT LƯỢNG HỖ TRỢ</h3><p class="doc-sub">Xác nhận sự cố đã khắc phục và gửi đánh giá công tâm để nâng cao chất lượng dịch vụ IT.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Nhận thông báo hoàn tất</b><div class="step-desc">Khi IT hoàn thành xử lý, phiếu chuyển sang <b>Chờ nghiệm thu</b> và gửi thông báo trên App/Web đồng thời gửi Email nghiệm thu.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Đánh giá trên App / Web (4 tiêu chí)</b><div class="step-desc">Mở phiếu → bấm <b>Nghiệm thu & Đánh giá</b> → chấm điểm 1–5 sao cho 4 tiêu chí (<i>Thời gian phản hồi, Thời gian xử lý, Thái độ & chuyên môn, Chất lượng ổn định</i>) và nhập nhận xét nếu cần.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Đánh giá 1-Click ngay trong Email</b><div class="step-desc">Với phiếu gửi qua Email, bạn có thể bấm trực tiếp vào số sao (1★–5★) ngay trong email nghiệm thu mà không cần đăng nhập ứng dụng.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Mở lại phiếu nếu lỗi tái phát</b><div class="step-desc">Nếu sự cố chưa triệt để (và hệ thống đang bật cho phép mở lại), bấm <b>Chưa đạt / Mở lại phiếu</b> và ghi rõ lý do để IT tiếp tục xử lý.</div></td></tr></table><div class="callout-warning"><b>⏱️ Lưu ý tự động nghiệm thu:</b> Nếu sau thời hạn quy định (mặc định 24 giờ kể từ lúc IT báo hoàn tất) đơn vị không có phản hồi chưa đạt, hệ thống sẽ tự động ghi nhận nghiệm thu hoàn tất.</div>
 """#
                 ),
                 HelpArticle(
-                    id: "staff_ticket_desktop",
-                    title: "2.4. Staff: Tạo phiếu báo hỏng trên Desktop",
+                    id: "staff_devices",
+                    title: "2.4. Tra cứu & Quét mã QR thiết bị đơn vị",
                     htmlContent: #"""
-
-          <h3>NHÂN VIÊN — TẠO PHIẾU BÁO HỎNG TRÊN DESKTOP</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Tạo phiếu trên Desktop Windows</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở ứng dụng Desktop</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Double-click biểu tượng IT Service & Assets trên Desktop hoặc Start Menu.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Hỗ trợ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm mục <b>Hỗ trợ</b> trên thanh menu trái.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "+ Tạo yêu cầu"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm nút màu xanh, điền form sự cố.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đính kèm ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Kéo thả ảnh hoặc bấm Browse. Hỗ trợ đọc Barcode USB khi điền mã thiết bị.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Gửi phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Gửi]</b>. Desktop hiển thị toast xác nhận thành công.</div></div>
-  </div>
-
-          <h4>Lợi thế Desktop</h4>
-          <ul>
-            <li>Chạy nền liên tục — nhận thông báo dù đang làm việc ở app khác.</li>
-            <li>Hỗ trợ đầu đọc Barcode/QR USB để điền mã thiết bị cực nhanh.</li>
-            <li>In phiếu A4 trực tiếp từ ứng dụng.</li>
-          </ul>
-        
+<div class="doc-hero"><h3>TRA CỨU THIẾT BỊ THUỘC ĐƠN VỊ / SIÊU THỊ</h3><p class="doc-sub">Kiểm tra danh sách tài sản IT đang bàn giao tại đơn vị của bạn.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Xem danh sách thiết bị đơn vị</b><div class="step-desc">Vào mục <b>Thiết bị đơn vị / Quản lý thiết bị</b> để xem toàn bộ máy tính, POS, máy in, thiết bị mạng thuộc đơn vị mình.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Quét mã QR trên thân máy (Mobile)</b><div class="step-desc">Mở tính năng <b>Quét mã QR</b> trên Android/iOS, hướng camera vào tem nhãn trên thiết bị để xem nhanh cấu hình, người quản lý, lịch sử bảo hành và gửi báo hỏng ngay cho đúng thiết bị đó.</div></td></tr></table>
 """#
                 ),
-                HelpArticle(
-                    id: "staff_rating",
-                    title: "2.5. Staff: Đánh giá & Đóng phiếu (Tất cả nền tảng)",
-                    htmlContent: #"""
-
-          <h3>NHÂN VIÊN — ĐÁNH GIÁ & ĐÓNG PHIẾU</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>A. Tự đóng phiếu khi sự cố đã khắc phục</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu đang chờ xử lý</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Trong danh sách phiếu, bấm vào phiếu cần đóng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "💡 Tôi đã tự xử lý xong"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Phiếu chuyển trạng thái Hủy. KTV không cần di chuyển nếu chưa xuất phát.</div></div>
-  </div>
-
-          <h4>B. Đánh giá sau khi KTV hoàn thành</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhận thông báo</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khi KTV bấm Hoàn thành, bạn nhận thông báo đẩy "Phiếu của bạn đã được xử lý xong".</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở form đánh giá</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm vào thông báo hoặc mở phiếu trong danh sách.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn số sao 1–5 ⭐</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm vào số sao tương ứng mức độ hài lòng của bạn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhập nhận xét & Gửi</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Gõ nhận xét bổ sung (tùy chọn) → bấm <b>[Gửi đánh giá]</b>.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⏰ Quy tắc 24h:</b> Nếu không đánh giá trong 24h sau khi phiếu hoàn thành, hệ thống tự động ghi nhận <b>5.0★</b> cho KTV.</div>
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>🔒 Đánh giá bảo vệ:</b> Sau khi gửi, không thể chỉnh sửa lại để đảm bảo tính khách quan.</div>
-        
-"""#
-                )
             ]
         ),
         HelpCategory(
-            title: "3. Hỗ Trợ Trực Tuyến — KTV & Chuyên Viên",
-            iconName: "bicycle",
-            defaultExpanded: false,
-            targetRoles: ["TECH", "SPECIALIST"],
+            title: "Hướng Dẫn Nhân Viên Phòng Ban",
+            iconName: "laptopcomputer",
+            defaultExpanded: true,
+            targetRoles: ["DEPT_STAFF"],
             articles: [
                 HelpArticle(
-                    id: "ktv_android",
-                    title: "3.1. KTV/Chuyên viên: Nhận & Xử lý phiếu trên Android",
+                    id: "dept_support",
+                    title: "2.1. Gửi yêu cầu hỗ trợ IT, Gọi In-App & Đánh giá",
                     htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — NHẬN & XỬ LÝ PHIẾU TRÊN ANDROID</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ QUAN TRỌNG:</b> KTV và Chuyên viên <b>TUYỆT ĐỐI KHÔNG</b> được tạo phiếu hỗ trợ mới. Nút "+ Tạo yêu cầu" đã bị ẩn trên Android.</div>
-
-          <h4>A. Thiết lập thông báo (Làm ngay khi cài App)</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật thông báo đẩy</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Cài đặt điện thoại → Ứng dụng → IT Service & Assets → <b>Thông báo: Bật tất cả</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật giọng đọc TTS trong App</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">App → ⚙️ Settings → Thông báo → bật <b>Giọng đọc tiếng Việt</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cấp quyền Vị trí nền</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Cài đặt → Ứng dụng → IT Service & Assets → Vị trí → chọn <b>"Luôn cho phép"</b>.</div></div>
-  </div>
-
-          <h4>B. Nhận điều phối & Xử lý phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Khi có phiếu điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Điện thoại rung + âm thanh cảnh báo + <b>giọng đọc tiếng Việt 2 lần</b> nội dung sự cố (tên thiết bị, phòng, tầng).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm vào thông báo</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở trực tiếp phiếu được điều phối.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xác nhận tiếp nhận</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Tiếp nhận]</b> để xác nhận đã nhận lệnh điều phối.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chat với người dùng</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nhắn tin trong khung Chat. Ảnh lỗi có thể phóng to/thu nhỏ bằng 2 ngón tay.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bắt đầu di chuyển</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>🚀 "Bắt đầu di chuyển"</b> — GPS nền bật, vẽ lộ trình OSRM. Người dùng thấy bạn trên bản đồ.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">6</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đến nơi</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>📍 "Đã đến nơi"</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">7</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Hoàn thành sửa chữa</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>✅ "Hoàn thành"</b> → nhập ghi chú kết quả → Xác nhận. Người dùng nhận thông báo đánh giá.</div></div>
-  </div>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📍 GPS nền:</b> Nếu chưa cấp quyền "Luôn cho phép vị trí", lộ trình sẽ không ghi chính xác khi tắt màn hình — ảnh hưởng công tác phí.</div>
-        
+<div class="doc-hero"><h3>HỖ TRỢ IT CHO NHÂN VIÊN PHÒNG BAN</h3><p class="doc-sub">Tạo phiếu báo sự cố, trao đổi trực tuyến, gọi thoại In-App và nghiệm thu chất lượng xử lý.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Tạo phiếu hỗ trợ mới</b><div class="step-desc">Vào <b>Trung tâm Hỗ trợ</b> → bấm <b>+ Gửi yêu cầu hỗ trợ</b>, mô tả lỗi, chọn mức ưu tiên và đính kèm ảnh chụp lỗi (hoặc gửi email trực tiếp về hộp thư hỗ trợ IT).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Trao đổi & Gọi thoại In-App</b><div class="step-desc">Chat trực tiếp trong phiếu hoặc bấm nút <b>📞 Gọi thoại</b> để kết nối âm thanh 2 chiều miễn phí với HelpDesk / Chuyên viên / KTV phụ trách.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Nghiệm thu & Đánh giá 4 tiêu chí</b><div class="step-desc">Sau khi IT hoàn tất, mở phiếu (hoặc bấm link 1-Click trong email) để chấm sao 4 tiêu chí và xác nhận đóng phiếu.</div></td></tr></table>
 """#
                 ),
                 HelpArticle(
-                    id: "ktv_ios",
-                    title: "3.2. KTV/Chuyên viên: Nhận & Xử lý phiếu trên iOS",
+                    id: "dept_devices",
+                    title: "2.2. Quản lý & Cập nhật nhanh thiết bị phòng ban",
                     htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — NHẬN & XỬ LÝ PHIẾU TRÊN iOS</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ QUAN TRỌNG:</b> Nút "+ Tạo yêu cầu" đã ẩn hoàn toàn trên iOS với vai trò KTV / Chuyên viên.</div>
-
-          <h4>A. Thiết lập thông báo trên iOS (Bắt buộc)</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cho phép thông báo khi cài App</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khi App hỏi quyền → bấm <b>"Cho phép"</b>. Nếu bấm nhầm, vào <b>Cài đặt iPhone → IT Service & Assets → Thông báo → Bật tất cả</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật giọng đọc trong App</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">App → ⚙️ Settings → Thông báo → bật <b>Giọng đọc TTS</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cấp quyền Vị trí nền</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Cài đặt iPhone → IT Service & Assets → Vị trí → chọn <b>"Luôn luôn"</b>.</div></div>
-  </div>
-
-          <h4>B. Nhận & Xử lý phiếu trên iOS</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Khi được điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">iOS hiện banner thông báo + âm thanh + giọng đọc tiếng Việt 2 lần nội dung sự cố.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm banner thông báo, hoặc mở Tab Hỗ trợ → <b>Phiếu của tôi</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chat & Xem ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nhắn tin với người dùng. Vuốt xem ảnh, chụm/mở để phóng to.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bắt đầu di chuyển</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>🚀 "Bắt đầu di chuyển"</b>. Hệ thống gửi GPS, người dùng thấy lộ trình.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Hoàn thành</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm ✅ <b>Hoàn thành</b> → Nhập ghi chú → Xác nhận.</div></div>
-  </div>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>🔔 Không nghe giọng đọc?</b> Kiểm tra công tắc im lặng bên hông iPhone. Chế độ Tập trung (Focus) có thể chặn thông báo.</div>
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📍 GPS iOS:</b> Bắt buộc chọn "Luôn luôn" trong cài đặt vị trí để GPS ghi lộ trình ngay cả khi màn hình tắt.</div>
-        
+<div class="doc-hero"><h3>QUẢN LÝ & CẬP NHẬT NHANH THIẾT BỊ PHÒNG BAN</h3><p class="doc-sub">Theo dõi, tra cứu và cập nhật trạng thái thiết bị thuộc phòng ban phụ trách.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Tra cứu thiết bị phòng ban</b><div class="step-desc">Mở mục <b>Quản lý thiết bị</b> để lọc theo loại thiết bị, trạng thái (<i>Đang sử dụng, Bảo hành, Cho mượn, Hỏng</i>) hoặc tìm nhanh theo mã tài sản / số Serial.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Cập nhật nhanh 1-chạm (Quick Action)</b><div class="step-desc">Vào <b>Cập nhật nhanh</b>, quét mã QR/Barcode hoặc nhập mã tài sản để chuyển đổi tức thì trạng thái thiết bị (cấp phát, cho mượn, gửi bảo hành, thu hồi) kèm ghi chú bàn giao.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>In tem nhãn QR & Xuất danh sách</b><div class="step-desc">Vào <b>In tem / Xuất báo cáo</b> để in tem mã QR dán lên thiết bị (hỗ trợ cả Web, Desktop và máy in di động trên Android/iOS) hoặc xuất file Excel kiểm kê.</div></td></tr></table>
 """#
                 ),
-                HelpArticle(
-                    id: "ktv_web",
-                    title: "3.3. KTV/Chuyên viên: Nhận & Xử lý phiếu trên Web",
-                    htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — NHẬN & XỬ LÝ PHIẾU TRÊN WEB</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ QUAN TRỌNG:</b> KTV và Chuyên viên <b>KHÔNG</b> thấy nút "+ Tạo phiếu" trên Web Portal.</div>
-
-          <h4>A. Bật thông báo trình duyệt</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cho phép thông báo Web</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khi đăng nhập lần đầu, trình duyệt hỏi quyền thông báo → bấm <b>Cho phép</b>. Nếu bỏ qua, bấm biểu tượng 🔒 trên thanh URL → Thông báo → Cho phép.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật giọng đọc TTS</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm biểu tượng 🔊 trên Header → bật <b>Giọng đọc TTS</b>.</div></div>
-  </div>
-
-          <h4>B. Nhận & Xử lý phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Khi được điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Trình duyệt hiện pop-up thông báo + âm thanh cảnh báo + giọng đọc nội dung phiếu.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm pop-up hoặc vào menu <b>Hỗ trợ → Phiếu của tôi</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chat & Xem ảnh</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khung chat realtime bên phải. Bấm ảnh → phóng to bằng Zoom/Pan.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cập nhật trạng thái</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm lần lượt: <b>Tiếp nhận → Bắt đầu di chuyển → Đã đến → Hoàn thành</b>.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>💡 Mẹo:</b> Ghim tab Web IT Service & Assets (chuột phải vào tab → Pin Tab) để luôn chạy nền và không bỏ lỡ thông báo.</div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "ktv_desktop",
-                    title: "3.4. KTV/Chuyên viên: Nhận & Xử lý phiếu trên Desktop",
-                    htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — NHẬN & XỬ LÝ PHIẾU TRÊN DESKTOP</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ QUAN TRỌNG:</b> Nút "+ Tạo yêu cầu" <b>KHÔNG</b> hiển thị cho KTV / Chuyên viên trên Desktop.</div>
-
-          <h4>A. Thiết lập Desktop</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Khởi động App Desktop</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở IT Service & Assets Desktop. App chạy nền trong System Tray (góc phải taskbar).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật thông báo Windows</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Settings → Thông báo → bật <b>Thông báo hệ thống Windows</b> và <b>Âm thanh cảnh báo</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật giọng đọc TTS</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Settings → Giọng đọc → bật <b>TTS tiếng Việt</b>. Chọn chế độ <b>REPEAT</b> (lặp 30s) để không bỏ lỡ.</div></div>
-  </div>
-
-          <h4>B. Nhận & Xử lý phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Khi được điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Cửa sổ Desktop tự nổi lên + âm thanh cảnh báo + giọng đọc nội dung sự cố.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm thông báo Windows hoặc vào menu <b>Hỗ trợ</b> trong ứng dụng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xử lý & Chat</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khung chat, ảnh, các nút cập nhật trạng thái đầy đủ.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Hoàn thành</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm ✅ <b>Hoàn thành</b> → nhập ghi chú → xác nhận.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>🖥️ Ưu thế Desktop:</b> Chạy nền 24/7 — không bỏ lỡ lệnh điều phối kể cả khi đang dùng Microsoft Office hay ứng dụng khác.</div>
-        
-"""#
-                )
             ]
         ),
         HelpCategory(
-            title: "4. Hỗ Trợ Trực Tuyến — HelpDesk (Điều Phối Viên)",
+            title: "Hướng Dẫn Quản Lý Phòng Ban / Đơn Vị",
+            iconName: "chart.bar.doc.horizontal",
+            defaultExpanded: true,
+            targetRoles: ["MANAGER"],
+            articles: [
+                HelpArticle(
+                    id: "mgr_dashboard_support",
+                    title: "2.1. Giám sát Trang chủ điều hành & Phiếu hỗ trợ",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>GIÁM SÁT ĐIỀU HÀNH & PHIẾU HỖ TRỢ</h3><p class="doc-sub">Nắm bắt nhanh xu hướng sự cố, tỷ lệ SLA và chất lượng hỗ trợ trong phạm vi đơn vị/phòng ban quản lý.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Đọc Trang chủ Executive (Web & Desktop)</b><div class="step-desc">Theo dõi trực quan <b>Xu hướng phiếu 7 ngày</b> (Phát sinh vs Hoàn tất), <b>Biểu đồ Donut Trạng thái & SLA</b>, <b>Kênh tiếp nhận</b>, <b>Top Đơn vị phát sinh</b> và <b>Hiệu suất đội ngũ IT</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Theo dõi & gửi yêu cầu hỗ trợ</b><div class="step-desc">Vào <b>Trung tâm Hỗ trợ</b> để giám sát toàn bộ phiếu thuộc đơn vị/phòng ban, nhắc tiến độ qua chat hoặc gọi thoại In-App, tạo phiếu mới khi cần và đánh giá nghiệm thu.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "mgr_devices",
+                    title: "2.2. Quản lý tài sản, Bàn giao & In tem nhãn QR",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>QUẢN LÝ VÒNG ĐỜI TÀI SẢN & IN TEM QR</h3><p class="doc-sub">Quản lý đầy đủ tài sản phòng ban từ lúc nhập mới đến bàn giao, bảo hành và thanh lý.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Thêm mới & cập nhật thiết bị</b><div class="step-desc">Vào <b>Quản lý thiết bị</b> → thêm mới thủ công hoặc nhập hàng loạt từ Excel; cập nhật đầy đủ mã tài sản, Serial, cấu hình, vị trí và người sử dụng.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Cập nhật nhanh trạng thái bằng QR</b><div class="step-desc">Dùng <b>Cập nhật nhanh</b> để quét mã QR chuyển trạng thái (<i>Đang sử dụng, Cho mượn, Sửa chữa/Bảo hành, Thu hồi, Thanh lý</i>); mọi biến động đều được ghi vào <b>Nhật ký lịch sử</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>In tem QR & Biên bản bàn giao</b><div class="step-desc">Vào <b>In & Xuất</b> để in tem mã QR hàng loạt (hỗ trợ trên cả Web, Desktop, Android và iOS) và xuất biên bản bàn giao / kiểm kê chuẩn Nghị định 30.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "mgr_reports",
+                    title: "2.3. Trung tâm Báo cáo: Thống kê, CSAT & Chấm công",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>TRUNG TÂM BÁO CÁO QUẢN TRỊ</h3><p class="doc-sub">Khai thác số liệu phân tích phục vụ họp giao ban và đánh giá vận hành định kỳ.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Báo cáo Thống kê tài sản</b><div class="step-desc">Xem tỷ trọng thiết bị theo loại, trạng thái, đơn vị và xuất Excel tổng hợp.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Báo cáo Đánh giá hài lòng (CSAT)</b><div class="step-desc">Theo dõi điểm trung bình 4 tiêu chí, tỷ lệ hài lòng/chưa hài lòng, chi tiết phản hồi từ các siêu thị/đơn vị.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Báo cáo KPI & Chấm công (nếu được cấp quyền)</b><div class="step-desc">Theo dõi hiệu suất xử lý phiếu theo nhân sự, dữ liệu chấm công theo ca trực và bảng tổng hợp công tác phí di chuyển.</div></td></tr></table>
+"""#
+                ),
+            ]
+        ),
+        HelpCategory(
+            title: "Hướng Dẫn Quản Lý Kho Tài Sản",
+            iconName: "shippingbox.fill",
+            defaultExpanded: true,
+            targetRoles: ["WAREHOUSE"],
+            articles: [
+                HelpArticle(
+                    id: "wh_inventory",
+                    title: "2.1. Nhập kho mới, Nhập Excel & Kiểm kê tồn kho",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>NHẬP KHO & KIỂM KÊ TỒN KHO TÀI SẢN</h3><p class="doc-sub">Quy trình quản lý nhập xuất kho tài sản IT tập trung chính xác và minh bạch.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Nhập thiết bị mới vào kho</b><div class="step-desc">Vào <b>Quản lý thiết bị</b> → bấm <b>+ Thêm thiết bị</b>, nhập mã tài sản, loại thiết bị, số Serial, nhà cung cấp, thời hạn bảo hành và đặt trạng thái <b>Trong kho / Sẵn sàng</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Nhập hàng loạt từ Excel</b><div class="step-desc">Sử dụng tính năng <b>Nhập Excel</b> theo file mẫu chuẩn để đưa nhanh hàng chục/hàng trăm thiết bị mới vào kho.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Kiểm kê nhanh bằng mã QR</b><div class="step-desc">Dùng bộ lọc trạng thái <b>Trong kho</b> hoặc quét tem QR trên điện thoại để đối chiếu số lượng tồn thực tế và xuất báo cáo kiểm kê Excel.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "wh_lifecycle",
+                    title: "2.2. Cấp phát, Cho mượn, Thu hồi, Bảo hành & Thanh lý",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>ĐIỀU CHUYỂN & VÒNG ĐỜI THIẾT BỊ TRONG KHO</h3><p class="doc-sub">Kiểm soát chặt chẽ từng lần xuất cấp phát, cho mượn, bảo hành và thu hồi tài sản.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Cấp phát / Bàn giao cho Đơn vị</b><div class="step-desc">Chọn thiết bị (hoặc dùng <b>Cập nhật nhanh</b>) → chọn trạng thái <b>Đang sử dụng</b>, chọn đúng <b>Đơn vị / Siêu thị</b> và <b>Người nhận</b>, ghi chú số biên bản.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Cho mượn tạm & Thu hồi về kho</b><div class="step-desc">Chọn trạng thái <b>Đang cho mượn</b> kèm đơn vị/người mượn; khi nhận lại thiết bị, quét mã QR chuyển về <b>Trong kho / Thu hồi</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Gửi sửa chữa / Bảo hành & Thanh lý</b><div class="step-desc">Chuyển trạng thái <b>Sửa chữa / Bảo hành</b> khi gửi hãng hoặc chuyển <b>Đã thanh lý</b> khi có quyết định thanh lý. Mọi thao tác được lưu vết lịch sử không thể xóa.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "wh_qr_print",
+                    title: "2.3. In tem nhãn mã QR & Xuất biên bản bàn giao",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>IN TEM NHÃN MÃ QR & BIÊN BẢN CHUẨN</h3><p class="doc-sub">Dán tem định danh cho 100% tài sản trước khi xuất kho bàn giao.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Chọn thiết bị cần in tem</b><div class="step-desc">Vào <b>In tem / Xuất dữ liệu</b> → lọc theo lô nhập kho mới nhất hoặc tick chọn từng thiết bị.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>In tem mã QR</b><div class="step-desc">Chọn khổ giấy tem nhãn (máy in tem nhiệt hoặc giấy A4) và bấm <b>In tem QR</b>. Tính năng hỗ trợ đầy đủ trên Web, Desktop, Android và iOS.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Xuất biên bản bàn giao / thu hồi</b><div class="step-desc">Xuất biểu mẫu biên bản chuẩn để hai bên ký xác nhận khi giao nhận tài sản.</div></td></tr></table>
+"""#
+                ),
+            ]
+        ),
+        HelpCategory(
+            title: "Hướng Dẫn Kỹ Thuật Viên Địa Bàn (KTV)",
+            iconName: "wrench.and.screwdriver.fill",
+            defaultExpanded: true,
+            targetRoles: ["TECH"],
+            articles: [
+                HelpArticle(
+                    id: "tech_receive_work",
+                    title: "2.1. Nhận lệnh điều phối (TTS), Xác nhận ca & Remote/Onsite",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>NHẬN LỆNH ĐIỀU PHỐI & BẮT ĐẦU XỬ LÝ CA</h3><p class="doc-sub">Quy trình chuẩn khi nhận yêu cầu hỗ trợ mới từ HelpDesk hoặc hệ thống điều phối tự động.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Nhận thông báo giọng nói tiếng Việt (TTS)</b><div class="step-desc">Khi có lệnh điều phối mới (hoặc đồng nghiệp bàn giao ca), thiết bị sẽ phát giọng đọc thông báo tên đơn vị/siêu thị cần hỗ trợ kèm thông báo đẩy.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Bấm Xác nhận tiếp nhận ca ngay</b><div class="step-desc">Mở phiếu trong <b>Trung tâm Hỗ trợ</b> và bấm <b>Xác nhận tiếp nhận</b> để dừng chuông cảnh báo và ghi nhận mốc thời gian phản hồi SLA.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Chọn phương thức xử lý Remote hoặc Onsite</b><div class="step-desc">Chọn <b>Hỗ trợ từ xa (Remote)</b> nếu xử lý qua Ultraview/AnyDesk/điện thoại, hoặc chọn <b>Hỗ trợ tại chỗ (Onsite)</b> nếu cần di chuyển trực tiếp đến siêu thị/đơn vị.</div></td></tr></table><div class="callout-warning"><b>⚠️ Lưu ý SLA:</b> Tiếp nhận ca chậm quá thời hạn quy định có thể làm hệ thống tự động cảnh báo SLA hoặc chuyển ca cho KTV khác trong cụm.</div>
+"""#
+                ),
+                HelpArticle(
+                    id: "tech_gps_call",
+                    title: "2.2. Định vị GPS lộ trình di chuyển & Gọi In-App",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>ĐỊNH VỊ LỘ TRÌNH GPS & GỌI ĐÀM THOẠI IN-APP</h3><p class="doc-sub">Minh bạch lộ trình di chuyển Onsite và liên lạc nhanh 2 chiều không tốn cước gọi.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Bật chia sẻ lộ trình GPS (Mobile)</b><div class="step-desc">Khi chọn <b>Onsite</b> và bắt đầu di chuyển, bấm <b>Bắt đầu di chuyển</b> để hệ thống ghi nhận lộ trình thực tế, khoảng cách km và thời gian dự kiến đến nơi (ETA) gửi cho đơn vị & HelpDesk.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Xác nhận Đã tới đơn vị</b><div class="step-desc">Khi đến siêu thị/chi nhánh, bấm <b>Đã đến nơi</b> để kết thúc chặng di chuyển và ghi nhận dữ liệu công tác phí tự động.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Gọi đàm thoại nội bộ In-App</b><div class="step-desc">Bấm biểu tượng <b>📞 Gọi thoại</b> ngay trong khung chat phiếu để gọi 2 chiều trực tiếp cho <b>Người báo sự cố</b> hoặc <b>HelpDesk</b> (hoạt động xuyên Wi-Fi, 4G/5G và VPN).</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "tech_handover",
+                    title: "2.3. Bàn giao ca cho KTV khác & Chuyển trả HelpDesk",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>BÀN GIAO CA & CHUYỂN TRẢ PHIẾU VỀ HELPDESK</h3><p class="doc-sub">Chuyển giao công việc liền mạch khi hết ca trực, quá tải hoặc sự cố ngoài phạm vi địa bàn.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Mở form Bàn giao ca / Chuyển ticket</b><div class="step-desc">Trong màn hình chi tiết phiếu đang phụ trách, bấm nút <b>Bàn giao / Chuyển ca</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Chọn đồng nghiệp KTV tiếp nhận (Tab 1)</b><div class="step-desc">Danh sách tự động ưu tiên hiển thị KTV đang <b>Đang trực / Online</b> và <b>Rảnh (0 việc)</b> lên đầu. Chọn đúng KTV nhận bàn giao.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Hoặc Chuyển trả về HelpDesk (Tab 2)</b><div class="step-desc">Nếu sự cố thuộc phần mềm/ứng dụng chuyên sâu hoặc cần phân công lại, chọn tab <b>Chuyển về HelpDesk</b> — hệ thống sẽ xóa phân công cũ, đưa phiếu về hàng đợi <code>OPEN</code> và phát cảnh báo TTS cho HelpDesk.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Chọn nhanh lý do mẫu & Xác nhận</b><div class="step-desc">Bấm 1 chạm vào các <b>chip lý do mẫu</b> (<i>Hết ca trực, Đang quá tải, Cần Onsite...</i>) hoặc nhập chi tiết tình trạng đang làm dở → bấm <b>Xác nhận</b>.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "tech_resolve_devices",
+                    title: "2.4. Báo hoàn tất xử lý & Quét QR cập nhật thiết bị",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>HOÀN TẤT PHIẾU & THAO TÁC THIẾT BỊ BẰNG QR</h3><p class="doc-sub">Ghi nhận kết quả xử lý rõ ràng và cập nhật kịp thời hiện trạng thiết bị tại đơn vị.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Chụp ảnh nghiệm thu & Báo hoàn tất</b><div class="step-desc">Sau khi khắc phục xong, gửi ảnh kết quả vào khung chat → bấm <b>Hoàn tất xử lý</b>, nhập tóm tắt nguyên nhân & giải pháp để chuyển phiếu sang <b>Chờ nghiệm thu</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Tra cứu & Quét mã QR thiết bị</b><div class="step-desc">Dùng <b>Quản lý thiết bị</b> hoặc <b>Cập nhật nhanh (QR)</b> để tra cứu lịch sử hỏng hóc, cập nhật trạng thái sửa chữa/bảo hành hoặc in lại tem QR bị mờ.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "tech_attendance_kpi",
+                    title: "2.5. Chấm công theo Lịch trực, Công tác phí & KPI cá nhân",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>CHẤM CÔNG CA TRỰC, CÔNG TÁC PHÍ & KPI CÁ NHÂN</h3><p class="doc-sub">Theo dõi lịch phân ca tuần, điểm danh vào/tan ca và kiểm tra điểm hiệu suất cá nhân.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Xem Lịch phân ca tuần</b><div class="step-desc">Vào mục <b>Lịch phân ca</b> để nắm rõ ca trực hàng ngày (<i>Ca Sáng, Ca Chiều, Hành chính, Trực...</i>).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Chấm công vào ca / tan ca bằng GPS (Mobile)</b><div class="step-desc">Mở mục <b>Chấm công</b> → bấm <b>Check-In vào ca</b> (trạng thái tự động chuyển sang <b>Đang trực / On-Duty</b> trên bản đồ điều phối) và bấm <b>Check-Out</b> khi kết thúc ca.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Xem KPI cá nhân & Công tác phí</b><div class="step-desc">Vào <b>Báo cáo KPI cá nhân / Chấm công</b> để theo dõi tổng số ca hoàn tất, tỷ lệ đạt SLA, điểm đánh giá sao trung bình từ siêu thị và tổng km di chuyển Onsite.</div></td></tr></table>
+"""#
+                ),
+            ]
+        ),
+        HelpCategory(
+            title: "Hướng Dẫn Chuyên Viên Nghiệp Vụ (Khối Ứng Dụng)",
+            iconName: "cpu.fill",
+            defaultExpanded: true,
+            targetRoles: ["SPECIALIST"],
+            articles: [
+                HelpArticle(
+                    id: "spec_receive_work",
+                    title: "2.1. Tiếp nhận phiếu Tổ chuyên môn & Cảnh báo TTS",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>TIẾP NHẬN PHIẾU KHỐI ỨNG DỤNG & NGHIỆP VỤ</h3><p class="doc-sub">Cách theo dõi hàng đợi của Tổ chuyên môn và tiếp nhận phiếu đích danh.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Phạm vi phiếu hiển thị</b><div class="step-desc">Tại <b>Trung tâm Hỗ trợ</b>, bạn nhìn thấy toàn bộ phiếu được HelpDesk giao đích danh cho bạn và các phiếu phân công chung cho <b>Tổ chuyên môn</b> của bạn (<i>Kỹ thuật Ứng dụng, Dữ liệu & Báo cáo, Hạ tầng Mạng, An toàn Thông tin...</i>).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Nhận cảnh báo giọng nói & Email</b><div class="step-desc">Khi có phiếu mới chuyển vào Tổ hoặc giao trực tiếp, hệ thống phát cảnh báo giọng nói tiếng Việt (TTS) và gửi thông báo kèm đường dẫn xử lý nhanh 1-Click qua Email (nếu Admin bật).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Xác nhận tiếp nhận ca</b><div class="step-desc">Mở phiếu → kiểm tra tên <b>Ứng dụng nghiệp vụ</b> (TOPOS, MMS, Oracle, ERP...) và bấm <b>Xác nhận tiếp nhận</b> để đứng tên xử lý chính.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "spec_handle_call",
+                    title: "2.2. Xử lý sự cố, Trao đổi & Gọi đàm thoại In-App",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>XỬ LÝ SỰ CỐ ỨNG DỤNG & TRAO ĐỔI TRỰC TUYẾN</h3><p class="doc-sub">Phối hợp nhanh với siêu thị, phòng ban và HelpDesk trong cùng một khung hội thoại.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Trao đổi & gửi tài liệu đính kèm</b><div class="step-desc">Xem mô tả lỗi, file log/ảnh chụp từ đơn vị gửi lên và phản hồi trực tiếp trong khung chat (nếu phiếu đến từ Email M365, phản hồi của bạn sẽ được đồng bộ qua email).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Gọi đàm thoại nội bộ In-App</b><div class="step-desc">Bấm nút <b>📞 Gọi thoại</b> trên thanh tiêu đề phiếu để gọi âm thanh 2 chiều trực tiếp cho Người yêu cầu hoặc HelpDesk giúp làm rõ nghiệp vụ nhanh chóng.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "spec_handover_resolve",
+                    title: "2.3. Bàn giao đồng nghiệp cùng Tổ, Trả HelpDesk & Hoàn tất",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>BÀN GIAO CHUYÊN VIÊN & HOÀN TẤT XỬ LÝ</h3><p class="doc-sub">Chuyển giao phiếu linh hoạt giữa các thành viên cùng Tổ hoặc hoàn tất nghiệm thu.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Bàn giao cho Chuyên viên cùng Tổ</b><div class="step-desc">Bấm <b>Bàn giao / Chuyển ca</b> → danh sách tự động ưu tiên hiển thị <b>Chuyên viên cùng Tổ</b> đang <b>Online & rảnh việc nhất</b> lên đầu. Chọn người nhận và bấm chip lý do mẫu (hoặc nhập lý do).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Chuyển trả về HelpDesk</b><div class="step-desc">Nếu lỗi thực tế thuộc phần cứng/địa bàn ngoài phạm vi ứng dụng, chọn tab <b>Chuyển về HelpDesk</b> để trả phiếu về hàng đợi điều phối KTV địa bàn.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Xác nhận hoàn tất xử lý</b><div class="step-desc">Bấm <b>Hoàn tất xử lý</b> và ghi rõ kết quả khắc phục (hoặc bấm nút <b>1-Click Hoàn tất</b> trong email điều phối) để chuyển phiếu sang bước nghiệm thu & đánh giá.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "spec_attendance_kpi",
+                    title: "2.4. Chấm công, Lịch trực & Xem điểm KPI cá nhân",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>CHẤM CÔNG & THEO DÕI ĐIỂM KPI CÁ NHÂN</h3><p class="doc-sub">Kiểm tra lịch trực ca và chỉ số hiệu suất xử lý phiếu nghiệp vụ của bản thân.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Lịch trực & Chấm công</b><div class="step-desc">Theo dõi lịch trực trong mục <b>Lịch phân ca</b> và thực hiện <b>Chấm công</b> đúng giờ để hiển thị trạng thái <b>Đang trực</b> khi HelpDesk điều phối.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Theo dõi KPI cá nhân</b><div class="step-desc">Mở <b>Báo cáo KPI cá nhân</b> để xem tổng số phiếu đã hoàn tất, tỷ lệ đảm bảo SLA và điểm hài lòng sao trung bình từ các đơn vị.</div></td></tr></table>
+"""#
+                ),
+            ]
+        ),
+        HelpCategory(
+            title: "Hướng Dẫn Tổng Đài HelpDesk",
             iconName: "headphones",
-            defaultExpanded: false,
+            defaultExpanded: true,
             targetRoles: ["HELPDESK"],
             articles: [
                 HelpArticle(
-                    id: "helpdesk_android",
-                    title: "4.1. HelpDesk: Điều phối phiếu trên Android",
+                    id: "hd_intake_tts",
+                    title: "2.1. Tiếp nhận đa kênh (App/Email M365) & Cảnh báo TTS",
                     htmlContent: #"""
-
-          <h3>HELPDESK — ĐIỀU PHỐI PHIẾU TRÊN ANDROID</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ Lưu ý:</b> HelpDesk <b>KHÔNG</b> được tạo phiếu hỗ trợ mới — chỉ điều phối và theo dõi tiến độ.</div>
-
-          <h4>Màn hình chính HelpDesk</h4>
-          <ul>
-            <li>Dashboard tổng quan: Phiếu mới / Đang xử lý / Hoàn thành trong ngày.</li>
-            <li>Nhận thông báo đẩy + giọng đọc khi có phiếu mới từ nhân viên.</li>
-          </ul>
-
-          <h4>Quy trình điều phối phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhận thông báo phiếu mới</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khi nhân viên tạo phiếu, HelpDesk nhận thông báo đẩy + âm thanh tức thì.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xem chi tiết phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm thông báo → đọc mô tả, xem ảnh hiện trường, xác định mức ưu tiên.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn KTV / Chuyên viên</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Điều phối]</b> → chọn từ danh sách KTV/Chuyên viên (hiển thị Online/Offline, số phiếu đang xử lý).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xác nhận điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Xác nhận]</b>. KTV được chọn nhận thông báo giọng nói 2 lần ngay lập tức.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Theo dõi tiến độ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Trạng thái cập nhật realtime: Điều phối → Di chuyển → Đã đến → Hoàn thành.</div></div>
-  </div>
-
-          <h4>Màn hình giám sát KTV</h4>
-          <ul>
-            <li>Bấm biểu tượng <b>📊 Giám sát KTV</b> để xem bảng tổng quan KTV đang hoạt động.</li>
-            <li>Hiển thị: Tên KTV, trạng thái, số phiếu đang xử lý, vị trí GPS trên bản đồ.</li>
-          </ul>
-        
+<div class="doc-hero"><h3>TIẾP NHẬN ĐA KÊNH & CẢNH BÁO GIỌNG NÓI TTS</h3><p class="doc-sub">Quản lý tập trung toàn bộ phiếu đến từ Ứng dụng, Web và Email M365 tự động.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Theo dõi hàng đợi phiếu Realtime</b><div class="step-desc">Vào <b>Trung tâm Hỗ trợ</b> để xem toàn bộ phiếu theo bộ lọc trạng thái: <b>Chờ tiếp nhận</b>, <b>Đã điều phối / Đang xử lý</b>, <b>Chờ nghiệm thu</b>, <b>Quá hạn SLA</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Tiếp nhận Email tự động (M365)</b><div class="step-desc">Email gửi về hộp thư hỗ trợ được tự động chuyển thành phiếu mang nhãn <b>Email</b> (<code>#EML-...</code>); mọi tin nhắn phản hồi trên phiếu có thể gửi trả email liền mạch cho đơn vị.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Nghe cảnh báo giọng nói tiếng Việt (TTS)</b><div class="step-desc">Hệ thống tự động đọc thông báo khi có: <b>Phiếu mới</b> (từ App hoặc Email), <b>KTV/CV chuyển trả về HelpDesk</b> (<code>[Chuyển về HelpDesk]</code>), <b>KTV hoàn tất</b> và <b>Đơn vị đánh giá</b>. Bạn có thể bật/tắt âm thanh trên thanh công cụ.</div></td></tr></table>
 """#
                 ),
                 HelpArticle(
-                    id: "helpdesk_ios",
-                    title: "4.2. HelpDesk: Điều phối phiếu trên iOS",
+                    id: "hd_dispatch",
+                    title: "2.2. Điều phối thông minh (KTV Cụm, Tổ Chuyên viên & Phối hợp)",
                     htmlContent: #"""
-
-          <h3>HELPDESK — ĐIỀU PHỐI PHIẾU TRÊN iOS</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span>
-
-          <div style="background:#fff1f2;border-left:4px solid #e11d48;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ Lưu ý:</b> Nút "+ Tạo yêu cầu" đã ẩn với role HelpDesk trên iOS.</div>
-
-          <h4>Thiết lập thông báo HelpDesk trên iOS</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật thông báo đẩy</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Cài đặt iPhone → IT Service & Assets → Thông báo → bật <b>Cho phép thông báo</b>, <b>Âm thanh</b>, <b>Thông báo khóa màn hình</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bật giọng đọc</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">App → Settings → Thông báo → bật <b>Giọng đọc TTS</b>.</div></div>
-  </div>
-
-          <h4>Điều phối phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Tab Hỗ trợ → Danh sách Chờ điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Lọc phiếu trạng thái <b>Chờ xử lý</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở chi tiết phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm vào phiếu → xem mô tả, ảnh, chat lịch sử.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điều phối KTV/Chuyên viên</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>Điều phối</b> → chọn người phù hợp → Xác nhận.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Theo dõi trên Live Tracking</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tab <b>🗺️ Live Tracking</b>: xem bản đồ vị trí tất cả KTV đang hoạt động.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📱 Mẹo iOS:</b> Bật chế độ <b>Màn hình luôn bật</b> (iPhone Pro) để theo dõi dashboard liên tục mà không cần mở khóa.</div>
-        
+<div class="doc-hero"><h3>ĐIỀU PHỐI KTV ĐỊA BÀN, CHUYÊN VIÊN & PHỐI HỢP</h3><p class="doc-sub">Sử dụng bộ công cụ gợi ý thông minh để chọn đúng người rảnh nhất chỉ trong vài giây.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Mở Form Điều phối / Chuyển giao</b><div class="step-desc">Trên phiếu đang mở, bấm nút <b>⚡ Điều phối KTV / Chuyên viên</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Chế độ 1 — Kỹ thuật viên (Địa bàn)</b><div class="step-desc">Hệ thống tự nhận diện <b>Cụm sở tại</b> của siêu thị/đơn vị, hiển thị đầy đủ danh sách <b>Cụm động</b> kèm số KTV đang rảnh, và đưa ra <b>💡 Gợi ý KTV Online & 0 việc</b>. Bạn có thể chọn Cụm khác để điều động <b>Chi viện</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Chế độ 2 — Chuyên viên (Khối Ứng dụng)</b><div class="step-desc">Chọn <b>Tổ chuyên môn</b> (hệ thống tự gắn nhãn <code>💡 GỢI Ý</code> theo tên ứng dụng trong tiêu đề phiếu), chọn <b>Ứng dụng nghiệp vụ</b>, sau đó chọn đích danh Chuyên viên hoặc chọn <b>Phân công chung cho cả Tổ (Team Pool)</b>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">4</div></td><td class="step-body-cell"><b>Điều động thêm KTV phối hợp & Chip ghi chú nhanh</b><div class="step-desc">Với sự cố phức tạp đã có KTV chính, mở tab <b>Điều động thêm KTV phối hợp</b> để gắn thêm nhân sự hỗ trợ. Dùng các <b>chip ghi chú nhanh</b> (<i>Ưu tiên xử lý gấp, Hỗ trợ Remote trước...</i>) để tiết kiệm thao tác gõ.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">5</div></td><td class="step-body-cell"><b>Điều phối đối tác ngoài qua Email</b><div class="step-desc">Với nhà cung cấp / đơn vị bảo hành ngoài công ty, dùng chế độ <b>Nhập Email ngoài hệ thống</b> để gửi kèm liên kết 1-Click hoàn tất (hệ thống tự chặn nhập email nội bộ Saigon Co.op để đảm bảo theo dõi KPI).</div></td></tr></table>
 """#
                 ),
                 HelpArticle(
-                    id: "helpdesk_web",
-                    title: "4.3. HelpDesk: Điều phối phiếu trên Web",
+                    id: "hd_monitor_call",
+                    title: "2.3. Giám sát trực tuyến, Lịch trực GPS & Gọi In-App",
                     htmlContent: #"""
-
-          <h3>HELPDESK — ĐIỀU PHỐI PHIẾU TRÊN WEB</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span>
-
-          <h4>Bảng điều phối Web (đầy đủ nhất)</h4>
-          <ul>
-            <li>Menu → <b>Hỗ trợ → Danh sách phiếu</b>: Lọc theo Trạng thái, Ngày, Phòng ban, KTV.</li>
-            <li>Màu sắc cột Trạng thái trực quan. Filter dropdown cho từng cột.</li>
-          </ul>
-
-          <h4>Quy trình điều phối trên Web</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lọc phiếu "Chờ điều phối"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Dropdown Trạng thái → chọn <b>Chờ xử lý</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm vào phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Panel chi tiết mở bên phải (split view) — không cần rời khỏi trang.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn KTV/Chuyên viên</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Dropdown <b>Điều phối cho</b> → gõ tên tìm kiếm. KTV Online được ưu tiên đầu danh sách.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xác nhận</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Xác nhận điều phối]</b>. Phiếu chuyển màu xanh — Đang xử lý.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Theo dõi Live</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút 🗺️ <b>Live Tracking</b> mở bản đồ realtime tất cả KTV.</div></div>
-  </div>
-
-          <h4>Dashboard thống kê HelpDesk</h4>
-          <ul>
-            <li>Widget: Phiếu hôm nay / Tổng tháng / % SLA đúng hạn.</li>
-            <li>Biểu đồ phân bố phiếu theo giờ, KTV, phòng ban.</li>
-          </ul>
-        
+<div class="doc-hero"><h3>GIÁM SÁT ĐỘI NGŨ TRỰC TUYẾN & GỌI ĐÀM THOẠI</h3><p class="doc-sub">Kiểm soát quân số trực ca theo thời gian thực và kết nối tức thì khi có sự cố khẩn.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Giám sát trực tuyến (Online Monitor)</b><div class="step-desc">Vào <b>Giám sát trực tuyến</b> để xem danh sách KTV/Chuyên viên đang Online, Đang trực ca, số phiếu đang nắm giữ và vị trí GPS hiện tại.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Theo dõi Lịch phân ca tuần</b><div class="step-desc">Vào <b>Lịch phân ca</b> để nắm chính xác nhân sự trực sáng/chiều/hành chính/ngoài giờ trước khi điều phối.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Gọi đàm thoại nội bộ In-App</b><div class="step-desc">Bấm biểu tượng <b>📞 Gọi thoại</b> ngay trong khung chat phiếu để gọi 2 chiều trực tiếp cho <b>Đơn vị báo sự cố</b> hoặc <b>KTV/Chuyên viên</b> đang xử lý.</div></td></tr></table>
 """#
                 ),
                 HelpArticle(
-                    id: "helpdesk_desktop",
-                    title: "4.4. HelpDesk: Điều phối phiếu trên Desktop",
+                    id: "hd_close_reports",
+                    title: "2.4. Nghiệm thu, Đóng/Từ chối phiếu & Báo cáo SLA/CSAT",
                     htmlContent: #"""
-
-          <h3>HELPDESK — ĐIỀU PHỐI PHIẾU TRÊN DESKTOP</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Ưu điểm Desktop cho HelpDesk</h4>
-          <ul>
-            <li>Màn hình lớn, nhiều cột dữ liệu — phù hợp xử lý lượng phiếu lớn.</li>
-            <li>Chạy nền 24/7 — không bỏ lỡ phiếu mới.</li>
-            <li>In phiếu điều phối A4 trực tiếp từ ứng dụng.</li>
-            <li>Chế độ giọng đọc REPEAT: lặp 30s cho đến khi HelpDesk mở phiếu.</li>
-          </ul>
-
-          <h4>Quy trình điều phối trên Desktop</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Hỗ trợ → Danh sách phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở ứng dụng, bấm <b>Hỗ trợ</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lọc & Tìm kiếm</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Thanh tìm kiếm + filter trạng thái, ngày, phòng ban.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Double-click phiếu → bấm <b>Điều phối</b> → chọn KTV.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">In phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>🖨️ In phiếu A4</b> để có bản in vật lý chuẩn NĐ 30.</div></div>
-  </div>
-        
+<div class="doc-hero"><h3>NGHIỆM THU, ĐÓNG PHIẾU & THEO DÕI CHẤT LƯỢNG</h3><p class="doc-sub">Hoàn tất vòng đời phiếu chuẩn quy trình và kiểm soát chặt chỉ tiêu SLA.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Nghiệm thu & Đóng phiếu</b><div class="step-desc">Khi KTV/Chuyên viên báo hoàn tất, kiểm tra kết quả → bấm <b>Đóng phiếu / Nghiệm thu</b> (có tùy chọn gửi Email kèm nút đánh giá 1-Click tới người gửi).</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Từ chối phiếu không hợp lệ</b><div class="step-desc">Với email spam, gửi nhầm hoặc ngoài phạm vi CNTT, chọn chế độ <b>Từ chối / Không hợp lệ</b> kèm lý do mẫu để không tính sai vào chỉ số SLA.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Theo dõi Trang chủ & Báo cáo</b><div class="step-desc">Kiểm tra <b>Trang chủ điều hành</b> (xu hướng 7 ngày, Donut SLA, Top đơn vị, Hiệu suất IT) và mở <b>Trung tâm Báo cáo</b> để xem chi tiết báo cáo CSAT / KPI / Chấm công.</div></td></tr></table>
 """#
-                )
+                ),
             ]
         ),
         HelpCategory(
-            title: "5. Hỗ Trợ Trực Tuyến — Quản Lý (Manager)",
-            iconName: "chart.bar.doc.horizontal",
-            defaultExpanded: false,
-            targetRoles: ["MANAGER"],
+            title: "Hướng Dẫn Quản Trị Viên Hệ Thống (Admin)",
+            iconName: "gearshape.2.fill",
+            defaultExpanded: true,
+            targetRoles: ["ADMIN"],
             articles: [
                 HelpArticle(
-                    id: "manager_support_all",
-                    title: "5.1. Quản lý: Tạo, Điều phối & Giám sát phiếu (Tất cả nền tảng)",
+                    id: "admin_matrix",
+                    title: "3.1. Ma trận phân quyền 8 vai trò & Quyền ủy quyền",
                     htmlContent: #"""
-
-          <h3>QUẢN LÝ (MANAGER) — TẠO, ĐIỀU PHỐI & GIÁM SÁT PHIẾU</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Quyền hạn của Quản lý với phiếu hỗ trợ</h4>
-          <ul>
-            <li>✓ Tạo phiếu mới thay mặt nhân viên trong phòng ban.</li>
-            <li>✓ Xem toàn bộ phiếu của phòng ban phụ trách.</li>
-            <li>✓ Điều phối phiếu cho KTV/Chuyên viên.</li>
-            <li>✓ Đóng hoặc Reopen phiếu (trong vòng 24h).</li>
-            <li>✓ Xem thống kê KPI, biểu đồ đánh giá sao của phòng ban.</li>
-          </ul>
-
-          <h4>Tạo phiếu thay mặt nhân viên</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Truy cập Hỗ trợ → Tạo phiếu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Quản lý thấy nút <b>"+ Tạo yêu cầu"</b> trên tất cả nền tảng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn nhân viên báo cáo</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn đúng nhân viên trong phòng, thiết bị, mô tả và ảnh.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điều phối ngay (tùy chọn)</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Có thể điều phối ngay khi tạo hoặc để HelpDesk xử lý sau.</div></div>
-  </div>
-
-          <h4>Giám sát dashboard phòng ban</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Android/iOS</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Trang chủ → widget phiếu mới / đang xử lý / hoàn thành trong ngày.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Web/Desktop</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Dashboard đầy đủ với biểu đồ, bảng xếp hạng KPI KTV của phòng ban.</div></div>
-  </div>
-
-          <h4>Quy trình Reopen phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Trong vòng 24h sau khi phiếu hoàn thành</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở phiếu → bấm <b>[Mở lại phiếu]</b> nếu sự cố tái phát.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Sau 24h</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Phiếu bị khóa — cần tạo phiếu mới.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📊 Báo cáo KPI phòng ban:</b> Menu → <b>Báo cáo → KPI IT</b> → chọn khoảng thời gian. Hỗ trợ xuất Excel (.xlsx) và PDF A4 chuẩn NĐ 30.</div>
-        
+<div class="doc-hero"><h3>MA TRẬN PHÂN QUYỀN 8 VAI TRÒ — IT SERVICE & ASSETS</h3><p class="doc-sub">Tổng quan phạm vi truy cập của từng nhóm tài khoản (chỉ hiển thị cho Quản trị viên).</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span><span class="p-tag" style="background:#16a34a;color:#ffffff">Android</span><span class="p-tag" style="background:#334155;color:#ffffff">iOS</span></div></div><table class="data-table" border="0" cellpadding="0" cellspacing="0">
+            <tr><th>Vai trò</th><th>Tạo phiếu</th><th>Điều phối</th><th>Nhận &amp; Xử lý</th><th>Quản lý TB</th><th>Báo cáo / Cấu hình</th></tr>
+            <tr><td><b>Quản trị viên (Admin)</b></td><td>Toàn quyền</td><td>Toàn quyền</td><td>Giám sát</td><td>Toàn hệ thống</td><td>Toàn quyền cấu hình</td></tr>
+            <tr><td><b>HelpDesk</b></td><td>Tiếp nhận</td><td><b>Điều phối chính</b></td><td>Hỗ trợ</td><td>Chỉ xem</td><td>SLA / CSAT / Giám sát</td></tr>
+            <tr><td><b>Kỹ thuật viên (KTV)</b></td><td>Không</td><td>Bàn giao ca</td><td><b>Xử lý địa bàn</b></td><td>Xem &amp; QR</td><td>KPI &amp; Chấm công cá nhân</td></tr>
+            <tr><td><b>Chuyên viên (Specialist)</b></td><td>Không</td><td>Bàn giao cùng tổ</td><td><b>Xử lý ứng dụng</b></td><td>Mặc định ẩn</td><td>KPI &amp; Chấm công cá nhân</td></tr>
+            <tr><td><b>Quản lý Kho</b></td><td>Có</td><td>Không</td><td>Không</td><td><b>Toàn kho</b></td><td>Thống kê kho &amp; In QR</td></tr>
+            <tr><td><b>Quản lý PB/Đơn vị</b></td><td>Có</td><td>Không</td><td>Không</td><td>Phạm vi PB</td><td>Báo cáo phạm vi PB</td></tr>
+            <tr><td><b>NV Phòng ban</b></td><td>Có</td><td>Không</td><td>Không</td><td>Cập nhật PB</td><td>Không</td></tr>
+            <tr><td><b>NV Đơn vị / Siêu thị</b></td><td><b>Có</b></td><td>Không</td><td>Đánh giá</td><td>Xem TB đơn vị</td><td>Không</td></tr>
+          </table><div class="callout"><b>🔑 7 Quyền ủy quyền bổ sung (Delegated Permissions):</b> Admin có thể cấp linh hoạt thêm từng quyền (<i>Cấp phát toàn đơn vị, Thu hồi thiết bị, Quản lý danh mục, Duyệt thanh lý, Truy cập nhân sự, Xem báo cáo, Truy cập thiết bị</i>) ngay trong hồ sơ từng người dùng mà không cần đổi vai trò gốc.</div>
 """#
                 ),
                 HelpArticle(
-                    id: "itil_flow",
-                    title: "5.2. Quy Trình 6 Bước ITIL — Luồng Xử Lý Chuẩn",
+                    id: "admin_users_org",
+                    title: "3.2. Quản trị Người dùng, Email tài khoản M365 & Danh mục",
                     htmlContent: #"""
-
-          <h3>QUY TRÌNH 6 BƯỚC XỬ LÝ PHIẾU CHUẨN ITIL</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <div style="position:relative;padding-left:4px">
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">🟡 NHÂN VIÊN TẠO PHIẾU</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Staff chọn thiết bị, mô tả sự cố, đính kèm ảnh và gửi yêu cầu hỗ trợ.</div></div>
-  </div>
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">🔵 HELPDESK / QUẢN LÝ TIẾP NHẬN</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">HelpDesk nhận thông báo tức thì, xem phiếu, đánh giá mức độ ưu tiên.</div></div>
-  </div>
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">🟠 ĐIỀU PHỐI KTV / CHUYÊN VIÊN</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">HelpDesk chỉ định KTV/Chuyên viên phù hợp. KTV nghe giọng đọc cảnh báo 2 lần.</div></div>
-  </div>
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">🟣 KTV DI CHUYỂN & XỬ LÝ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">KTV bấm Bắt đầu di chuyển — GPS bật nền, vẽ lộ trình OSRM. Nhân viên theo dõi live.</div></div>
-  </div>
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">✅ KTV HOÀN THÀNH</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">KTV bấm Hoàn thành, nhập ghi chú kết quả. Công tác phí tự động tổng hợp theo GPS.</div></div>
-  </div>
-            <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">6</div>
-    <div><b style="color:#0f172a;font-size:12.5px">⭐ NHÂN VIÊN ĐÁNH GIÁ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nhân viên chấm 1–5 sao trong 24h. Sau 24h hệ thống tự ghi nhận 5.0★.</div></div>
-  </div>
-          </div>
-
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-top:14px">
-            <tr style="background:#f1f5f9">
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Mức ưu tiên</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">SLA cam kết</th>
-            </tr>
-            <tr><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px">🔴 Khẩn cấp</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">Tối đa 1 giờ</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px">🟠 Cao</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">Tối đa 4 giờ</td></tr>
-            <tr><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px">🟡 Trung bình</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">Tối đa 8 giờ</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px">🟢 Thấp</td><td style="padding:6px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">Tối đa 24 giờ</td></tr>
-          </table>
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⏱ Vượt SLA:</b> Hệ thống tự động gửi cảnh báo lên Quản lý và HelpDesk khi phiếu chưa được xử lý đúng hạn.</div>
-        
+<div class="doc-hero"><h3>QUẢN TRỊ NGƯỜI DÙNG & DANH MỤC TỔ CHỨC</h3><p class="doc-sub">Khởi tạo tài khoản hàng loạt, cấp/đặt lại mật khẩu tự động qua M365 và quản trị cấu trúc đơn vị.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Tạo người dùng & Gửi email chào mừng M365</b><div class="step-desc">Vào <b>Quản trị người dùng</b> → tạo từng tài khoản hoặc <b>Nhập Excel hàng loạt</b>. Gán đúng <b>Vai trò</b>, <b>Đơn vị</b>, <b>Phòng ban</b>, <b>Cụm khu vực</b> (với KTV) hoặc <b>Tổ nghiệp vụ</b> (với Chuyên viên). Bấm <b>Gửi email tài khoản</b> để hệ thống tự gửi thông tin đăng nhập qua hộp thư M365.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Đặt lại mật khẩu & Mở khóa thiết bị</b><div class="step-desc">Khi nhân viên quên mật khẩu, bấm <b>Đặt lại mật khẩu</b> (có thể xem trước mẫu email trước khi gửi). Khi KTV đổi điện thoại, bấm <b>Gỡ liên kết thiết bị</b> ngay trên dòng tài khoản.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Quản trị Danh mục tổ chức</b><div class="step-desc">Vào <b>Quản lý Danh mục</b> để cập nhật danh sách <b>Đơn vị / Siêu thị</b> (gắn đúng Cụm khu vực), <b>Phòng ban</b>, <b>Cụm / Khu vực</b>, <b>Tổ chuyên môn & Ứng dụng</b> và <b>Loại thiết bị</b>.</div></td></tr></table>
 """#
-                )
+                ),
+                HelpArticle(
+                    id: "admin_config",
+                    title: "3.3. Cấu hình Email M365, SLA, Điều phối tự động & Lịch ca",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>CẤU HÌNH VẬN HÀNH HỆ THỐNG</h3><p class="doc-sub">Thiết lập toàn bộ tham số tự động hóa cho vận hành 24/7.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Tích hợp Email Microsoft 365</b><div class="step-desc">Vào <b>Cài đặt → Email M365</b> để cấu hình Tenant ID, Client ID, Secret và hộp thư hỗ trợ (ví dụ <code>supportcenter@saigonco-op.com.vn</code>), bật chế độ tự động đồng bộ email đến thành ticket và gửi email điều phối/nghiệm thu.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>Cấu hình SLA & Điều phối tự động</b><div class="step-desc">Vào <b>Cài đặt → SLA & Ca trực</b> để thiết lập khung giờ hành chính, ngày lễ, thời gian cam kết SLA theo mức độ ưu tiên, bật/tắt <b>Điều phối tự động ngoài giờ / trong giờ</b> và thời gian tự động chuyển ca nếu KTV chưa tiếp nhận.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Công tắc tính năng (System Toggles)</b><div class="step-desc">Bật/tắt các công tắc quản trị: gửi email thông báo điều phối cho KTV / Chuyên viên, cho phép mở lại phiếu, theo dõi vi phạm offline KTV, cho phép HelpDesk quản lý user.</div></td></tr></table>
+"""#
+                ),
+                HelpArticle(
+                    id: "admin_reports_backup",
+                    title: "3.4. Báo cáo quản trị, In biểu mẫu NĐ 30 & Sao lưu CSDL",
+                    htmlContent: #"""
+<div class="doc-hero"><h3>BÁO CÁO TỔNG HỢP & AN TOÀN DỮ LIỆU</h3><p class="doc-sub">Kiểm soát hiệu quả toàn hệ thống và đảm bảo an toàn sao lưu dữ liệu PostgreSQL nội bộ.</p><div style="margin-top:6px"><span class="p-tag" style="background:#0284c7;color:#ffffff">Web</span><span class="p-tag" style="background:#7c3aed;color:#ffffff">Desktop</span></div></div><table class="step-table" border="0" cellpadding="0" cellspacing="0"><tr><td class="step-num-cell"><div class="step-num">1</div></td><td class="step-body-cell"><b>Khai thác Trung tâm Báo cáo</b><div class="step-desc">Truy cập <b>Trung tâm Báo cáo</b> để xem và xuất Excel: <i>Báo cáo Đánh giá CSAT 4 tiêu chí, Báo cáo KPI nhân sự IT, Báo cáo Chấm công & Công tác phí, Thống kê thiết bị toàn hệ thống</i>.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">2</div></td><td class="step-body-cell"><b>In tem nhãn & Biên bản chuẩn NĐ 30</b><div class="step-desc">Vào <b>In & Xuất</b> để in tem mã QR hàng loạt và xuất biên bản bàn giao / thanh lý chuẩn thể thức Nghị định 30.</div></td></tr><tr><td class="step-num-cell"><div class="step-num">3</div></td><td class="step-body-cell"><b>Sao lưu & Khôi phục dữ liệu</b><div class="step-desc">Vào <b>Cài đặt → Sao lưu & Dữ liệu</b> để xuất bản sao lưu định kỳ cơ sở dữ liệu PostgreSQL nội bộ và kiểm tra sức khỏe dịch vụ máy chủ.</div></td></tr></table><div class="callout"><b>💡 Dùng cho đào tạo nội bộ:</b> Với quyền Quản trị viên, bạn có thể bấm các nút lọc vai trò phía trên mục lục để xem trước chính xác bộ tài liệu HDSD mà từng nhóm nhân sự nhìn thấy.</div>
+"""#
+                ),
             ]
         ),
-        HelpCategory(
-            title: "6. Quản Lý Thiết Bị — Quản Lý (Manager)",
-            iconName: "laptopcomputer",
-            defaultExpanded: false,
-            targetRoles: ["MANAGER"],
-            articles: [
-                HelpArticle(
-                    id: "manager_device_android",
-                    title: "6.1. Manager: Thêm & Quản lý thiết bị trên Android",
-                    htmlContent: #"""
-
-          <h3>QUẢN LÝ — THÊM & QUẢN LÝ THIẾT BỊ TRÊN ANDROID</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span>
-
-          <h4>Thêm thiết bị mới</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mục Thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Menu dưới → <b>Thiết bị</b> → bấm <b>+ Thêm thiết bị</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điền thông tin cơ bản</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tên thiết bị, Loại (hệ thống tự sinh mã: <code>MT_</code> máy tính, <code>LT_</code> laptop, <code>PR_</code> máy in, <code>PH_</code> điện thoại), Serial/Mã định danh.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cấu hình chi tiết</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">CPU, RAM, Ổ cứng, Màu sắc, Hãng, Model.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Gán phòng ban & người dùng</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn Phòng ban, Đơn vị, người đang giữ thiết bị trong phòng ban của bạn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Ngày mua & bảo hành</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nhập ngày mua, hạn bảo hành — hệ thống tự cảnh báo khi sắp hết hạn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">6</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lưu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Lưu thiết bị]</b>. QR Code tự động tạo.</div></div>
-  </div>
-
-          <h4>Quét QR nhanh</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm biểu tượng 📷 QR</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Màn hình danh sách → bấm icon Camera.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Quét tem QR trên thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Camera nhận dạng QR → hiện thông tin thiết bị tức thì.</div></div>
-  </div>
-
-          <h4>Phê duyệt nhân viên mới vào phòng ban</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Nhận thông báo trên Trang chủ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Khi có nhân viên đăng ký, nút <b>👥 Duyệt NV</b> xuất hiện kèm số lượng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Kiểm tra & Phê duyệt</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Vào danh sách chờ duyệt → bấm <b>[Phê duyệt]</b> → kích hoạt tài khoản.</div></div>
-  </div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "manager_device_ios",
-                    title: "6.2. Manager: Thêm & Quản lý thiết bị trên iOS",
-                    htmlContent: #"""
-
-          <h3>QUẢN LÝ — THÊM & QUẢN LÝ THIẾT BỊ TRÊN iOS</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span>
-
-          <h4>Thêm thiết bị trên iOS</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Tab Thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chuyển sang tab <b>Thiết bị</b> trên thanh điều hướng dưới.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "+"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút + góc trên phải → Form thêm thiết bị.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điền thông tin</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tương tự Android. iOS hỗ trợ keyboard gợi ý thông minh.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Quét QR tích hợp</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm icon Camera → Camera iOS nhận dạng QR → tự điền thông tin serial.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lưu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>Lưu</b> góc trên phải. Đồng bộ Cloud ngay lập tức.</div></div>
-  </div>
-
-          <h4>Tìm kiếm & Lọc thiết bị</h4>
-          <ul>
-            <li>Thanh tìm kiếm trên cùng: nhập tên, serial, phòng ban.</li>
-            <li>Filter theo Trạng thái: Đang dùng / Hỏng / Bảo trì / Thanh lý.</li>
-            <li>Vuốt trái để xóa (chỉ Manager trở lên), vuốt phải để chỉnh sửa nhanh.</li>
-          </ul>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "manager_device_web",
-                    title: "6.3. Manager: Thêm & Quản lý thiết bị trên Web",
-                    htmlContent: #"""
-
-          <h3>QUẢN LÝ — THÊM & QUẢN LÝ THIẾT BỊ TRÊN WEB</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span>
-
-          <h4>Import hàng loạt bằng Excel</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Thiết bị → Import Excel</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Menu → Thiết bị → <b>Import Excel</b> → Tải file mẫu.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điền danh sách</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Điền đúng format trong file mẫu (tên, serial, loại, phòng ban).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Upload & Kiểm tra kết quả</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Upload file → xem số dòng thành công/lỗi → sửa và upload lại nếu cần.</div></div>
-  </div>
-
-          <h4>Thêm từng thiết bị</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Thiết bị → + Thêm</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>"+ Thêm thiết bị"</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Form 2 cột đầy đủ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Web có form chi tiết nhất, giao diện 2 cột trực quan.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Upload ảnh thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Kéo thả ảnh thực tế (JPG/PNG, tối đa 5MB).</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lưu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>[Lưu]</b>. QR và Barcode tự sinh.</div></div>
-  </div>
-
-          <h4>Xuất báo cáo kiểm kê</h4>
-          <ul>
-            <li>Chọn nhiều thiết bị → <b>Xuất Excel</b> — file .xlsx đầy đủ thông tin.</li>
-            <li>Filter trước khi xuất: Phòng ban, Trạng thái, Loại thiết bị, Khoảng thời gian.</li>
-          </ul>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "manager_device_desktop",
-                    title: "6.4. Manager: Thêm & Quản lý thiết bị trên Desktop",
-                    htmlContent: #"""
-
-          <h3>QUẢN LÝ — THÊM & QUẢN LÝ THIẾT BỊ TRÊN DESKTOP</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Lợi thế Desktop</h4>
-          <ul>
-            <li>Hỗ trợ <b>đầu đọc Barcode USB/Bluetooth</b> — quét mã tốc độ cao khi kiểm kê.</li>
-            <li>In tem QR/Barcode trực tiếp qua máy in nhiệt USB.</li>
-            <li>Hiển thị nhiều cột hơn trên màn hình rộng.</li>
-          </ul>
-
-          <h4>Thêm thiết bị với đầu đọc Barcode</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Thiết bị → Thêm mới</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>"+ Thêm thiết bị"</b> hoặc tổ hợp <code>Ctrl+N</code>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Đặt con trỏ vào ô Serial</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Click vào trường Serial/Mã định danh.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Quét Barcode bằng đầu đọc USB</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Đầu đọc tự điền mã vào ô — cực nhanh, không cần nhập tay.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Điền thông tin còn lại & Lưu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Loại thiết bị, phòng ban, người dùng → Lưu.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">In tem ngay</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>🖨️ In tem QR</b> để in tem dán lên thiết bị ngay sau khi tạo.</div></div>
-  </div>
-
-          <h4>Kiểm kê bằng đầu đọc Barcode</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Thiết bị → Kiểm kê → Bắt đầu quét</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở chế độ kiểm kê.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Quét lần lượt từng thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Hệ thống đánh dấu đã kiểm kê tự động.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xuất biên bản kiểm kê</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Sau khi quét xong → <b>Xuất báo cáo</b> ra Excel hoặc PDF A4.</div></div>
-  </div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "device_lifecycle",
-                    title: "6.5. Vòng đời thiết bị: Cấp phát, Luân chuyển & Thanh lý",
-                    htmlContent: #"""
-
-          <h3>VÒNG ĐỜI THIẾT BỊ — 6 GIAI ĐOẠN</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#002a8f;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">📦 GIAI ĐOẠN 1 — NHẬP KHO & ĐỊNH DANH</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Nhập thiết bị, hệ thống sinh mã loại chuẩn tự động (<code>MT_</code> máy tính, <code>LT_</code> laptop, <code>PR_</code> máy in). In tem QR/Barcode dán lên thiết bị.</div>
-          </div>
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#0f766e;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">📤 GIAI ĐOẠN 2 — CẤP PHÁT & BÀN GIAO</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Gán thiết bị cho người dùng. Hệ thống tự xuất <b>Biên bản bàn giao A4</b> chuẩn Nghị định 30 để ký tên.</div>
-          </div>
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#0369a1;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">🔄 GIAI ĐOẠN 3 — VẬN HÀNH & LUÂN CHUYỂN</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Cập nhật người dùng mới khi thiết bị chuyển giao. Toàn bộ lịch sử bàn giao được ghi lại.</div>
-          </div>
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#b45309;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">🔧 GIAI ĐOẠN 4 — BẢO DƯỠNG & SỬA CHỮA</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Lịch sử phiếu sự cố tự động gắn vào hồ sơ thiết bị. Xem lại tất cả lần báo hỏng, KTV xử lý, kết quả.</div>
-          </div>
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#6d28d9;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">📋 GIAI ĐOẠN 5 — KIỂM KÊ ĐỊNH KỲ</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Quét QR/Barcode hàng loạt bằng Mobile hoặc Desktop. Tự xác định thiết bị thiếu/dư và xuất biên bản.</div>
-          </div>
-          <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:10px 0">
-            <div style="background:#dc2626;color:#fff;padding:7px 12px;font-size:12px;font-weight:bold">♻️ GIAI ĐOẠN 6 — THANH LÝ & LƯU TRỮ</div>
-            <div style="padding:9px 12px;font-size:12px;color:#334155;line-height:1.6">Đổi trạng thái sang <b>Đã thanh lý</b>. Thiết bị vẫn lưu trong hệ thống để tra cứu lịch sử — không bị xóa vĩnh viễn.</div>
-          </div>
-        
-"""#
-                )
-            ]
-        ),
-        HelpCategory(
-            title: "7. Quản Lý Thiết Bị — Nhân Viên & KTV (Chỉ Xem)",
-            iconName: "laptopcomputer",
-            defaultExpanded: false,
-            targetRoles: ["STAFF", "TECH", "SPECIALIST"],
-            articles: [
-                HelpArticle(
-                    id: "staff_device_view",
-                    title: "7.1. Nhân viên: Xem thiết bị cá nhân được bàn giao",
-                    htmlContent: #"""
-
-          <h3>NHÂN VIÊN — XEM THIẾT BỊ ĐƯỢC BÀN GIAO CÁ NHÂN</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-          <p>Nhân viên chỉ xem thiết bị cá nhân — <b>không thể thêm, sửa hoặc xóa</b>.</p>
-
-          <h4>Cách truy cập danh sách thiết bị</h4>
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse">
-            <tr style="background:#f1f5f9"><th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Nền tảng</th><th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Cách truy cập</th></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px"><b>Android</b></td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Menu dưới → Tab <b>Thiết bị</b></td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px"><b>iOS</b></td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Tab bar → <b>Thiết bị</b></td></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px"><b>Web</b></td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Menu trái → <b>Thiết bị của tôi</b></td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px"><b>Desktop</b></td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Menu → <b>Thiết bị</b></td></tr>
-          </table>
-
-          <h4>Thông tin nhân viên được xem</h4>
-          <ul>
-            <li>Tên thiết bị, Loại, Serial/Mã định danh.</li>
-            <li>Cấu hình: CPU, RAM, Ổ cứng, Màu sắc.</li>
-            <li>Ngày bàn giao, Hạn bảo hành.</li>
-            <li>Trạng thái hiện tại: Đang sử dụng / Đang bảo trì / Hỏng.</li>
-            <li>Lịch sử phiếu sự cố liên quan đến thiết bị.</li>
-          </ul>
-
-          <h4>Báo hỏng nhanh từ hồ sơ thiết bị</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm vào thiết bị trong danh sách</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở hồ sơ chi tiết thiết bị.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "🔔 Báo hỏng"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Phiếu hỗ trợ mới tự động điền tên thiết bị — tiết kiệm thời gian.</div></div>
-  </div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "ktv_device_view",
-                    title: "7.2. KTV/Chuyên viên: Xem thông tin thiết bị khi xử lý phiếu",
-                    htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — XEM THÔNG TIN THIẾT BỊ KHI XỬ LÝ</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-          <p>KTV xem hồ sơ thiết bị từ trong phiếu đang xử lý — để chuẩn bị công cụ, linh kiện trước khi đến hiện trường.</p>
-
-          <h4>Xem hồ sơ thiết bị từ phiếu</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở phiếu được điều phối</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm vào phiếu trong Phiếu của tôi.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm vào tên thiết bị</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Trong chi tiết phiếu, tên thiết bị là liên kết — bấm để xem hồ sơ đầy đủ.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xem tab Lịch sử sự cố</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Xem tất cả lần báo hỏng trước của thiết bị — giúp chẩn đoán nhanh hơn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xem cấu hình chi tiết</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">CPU, RAM, thông số kỹ thuật — chuẩn bị đúng linh kiện cần mang theo.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📋 Mẹo kỹ thuật:</b> Xem lịch sử sự cố giúp biết trước lỗi tái phát, tránh mất thời gian chẩn đoán lại tại hiện trường.</div>
-        
-"""#
-                )
-            ]
-        ),
-        HelpCategory(
-            title: "8. In Tem QR/Barcode & Báo Cáo A4 (Manager)",
-            iconName: "chart.bar.doc.horizontal",
-            defaultExpanded: false,
-            targetRoles: ["MANAGER"],
-            articles: [
-                HelpArticle(
-                    id: "print_qr",
-                    title: "8.1. In tem QR Code & Barcode dán thiết bị",
-                    htmlContent: #"""
-
-          <h3>IN TEM QR CODE & BARCODE — QUẢN LÝ</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-          <p>Tính năng in tem chỉ trên <b>Web</b> và <b>Desktop</b>. Mobile App hỗ trợ quét nhưng không in.</p>
-
-          <h4>Các loại tem hỗ trợ</h4>
-          <ul>
-            <li><b>Tem nhiệt cuộn 50×30mm:</b> Phù hợp máy in nhiệt Xprinter, TSC.</li>
-            <li><b>Tem nhỏ 35×22mm:</b> Dán thiết bị nhỏ (chuột, tai nghe, điện thoại).</li>
-            <li><b>Tem lớn 70×40mm:</b> Server, UPS, màn hình lớn.</li>
-            <li><b>Decal A4 Tomy:</b> In nhiều tem trên một tờ A4 (24 tem/tờ).</li>
-          </ul>
-
-          <h4>Cách in tem trên Web / Desktop</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn thiết bị cần in</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Tích chọn một hoặc nhiều thiết bị trong danh sách.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Bấm "🖨️ In tem QR/Barcode"</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Nút trên thanh công cụ.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn khổ tem</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn kích thước phù hợp máy in của bạn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Preview & In</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Xem trước bố cục → bấm <b>In</b> hoặc <b>Xuất PDF</b>.</div></div>
-  </div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "print_a4",
-                    title: "8.2. Xuất báo cáo & Biên bản A4 chuẩn Nghị định 30",
-                    htmlContent: #"""
-
-          <h3>XUẤT BÁO CÁO & BIÊN BẢN A4 CHUẨN NGHỊ ĐỊNH 30</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Các loại biên bản & báo cáo</h4>
-          <ul>
-            <li><b>Biên bản bàn giao thiết bị</b> — Tạo khi gán thiết bị cho người dùng.</li>
-            <li><b>Phiếu hỗ trợ kỹ thuật</b> — Chi tiết sự cố, người xử lý, kết quả.</li>
-            <li><b>Báo cáo kiểm kê thiết bị</b> — Danh sách theo phòng ban / kỳ kiểm kê.</li>
-            <li><b>Bảng tổng hợp KPI KTV</b> — Xếp hạng KTV theo điểm đánh giá.</li>
-            <li><b>Báo cáo công tác phí</b> — Km di chuyển, chi phí tổng hợp theo tháng.</li>
-          </ul>
-
-          <h4>Cách xuất báo cáo</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Báo cáo & In ấn</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn mục báo cáo cần xuất.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Lọc dữ liệu</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn khoảng thời gian, phòng ban, người dùng.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xuất PDF hoặc Excel</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>Xuất PDF</b> để in A4, hoặc <b>Xuất Excel</b> để có file .xlsx.</div></div>
-  </div>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📋 Chuẩn NĐ 30:</b> Tất cả biên bản đều có đủ Quốc hiệu — Tiêu ngữ, tên cơ quan và 3 cấp chữ ký (Lãnh đạo / Trưởng bộ phận / Người lập) theo cấu hình của Manager.</div>
-        
-"""#
-                )
-            ]
-        ),
-        HelpCategory(
-            title: "9. Chấm Công GPS & Công Tác Phí — KTV / Chuyên Viên",
-            iconName: "location.fill",
-            defaultExpanded: false,
-            targetRoles: ["TECH", "SPECIALIST"],
-            articles: [
-                HelpArticle(
-                    id: "attendance_guide",
-                    title: "9.1. Chấm công GPS: Vào ca & Ra ca (Android / iOS)",
-                    htmlContent: #"""
-
-          <h3>CHẤM CÔNG GPS — VÀO CA & RA CA</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span>
-          <p>Chỉ trên <b>Mobile (Android & iOS)</b> — xác nhận vị trí thực tế tại cơ quan bằng GPS.</p>
-
-          <h4>4 ca làm việc chuẩn</h4>
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse">
-            <tr style="background:#f1f5f9"><th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Ca làm việc</th><th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Giờ làm</th></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Hành chính</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">08:00 — 17:00</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Ca 1</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">07:00 — 15:00</td></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Ca 2</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">14:00 — 22:00</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Ca 3 / Ca đêm</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">22:00 — 06:00</td></tr>
-          </table>
-
-          <h4>Cách chấm công</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Mở Chấm công</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Menu → <b>Chấm công</b>.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn ca làm việc</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Chọn đúng ca của ngày hôm nay.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Kiểm tra GPS</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Hệ thống tự kiểm tra khoảng cách đến cơ quan — phải trong bán kính GPS hợp lệ.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">4</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chấm công Vào ca</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm nút <b>✅ Chấm công Vào ca</b>. Hệ thống ghi nhận giờ và vị trí GPS.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">5</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Cuối ca: Chấm công Ra ca</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>✅ Chấm công Ra ca</b>. Hệ thống tự tính tổng giờ công.</div></div>
-  </div>
-
-          <h4>Nhắc nhở tan ca tự động</h4>
-          <ul>
-            <li><b>Trước 15 phút:</b> Điện thoại rung + thông báo nhắc nhở Check-out sắp tới.</li>
-            <li><b>Đúng giờ tan ca:</b> Âm thanh + giọng đọc TTS nhắc nhở bấm Ra ca.</li>
-          </ul>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>📍 GPS nền bắt buộc:</b> Cấp quyền <b>"Luôn cho phép vị trí"</b> để hệ thống ghi lộ trình công tác phí chính xác ngay cả khi tắt màn hình.</div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "travel_expense",
-                    title: "9.2. Công tác phí: Cách tính & Xem báo cáo",
-                    htmlContent: #"""
-
-          <h3>CÔNG TÁC PHÍ — CÁCH TÍNH & XEM BÁO CÁO</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Công thức tính tự động</h4>
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:11px 14px;margin:10px 0;border-radius:4px;font-size:12.5px;color:#0f172a">
-            <b>Tổng chi phí = (Km GPS × 5.000đ) + (Phụ cấp ca × Hệ số ngoài giờ)</b><br>
-            <ul style="margin:7px 0 0;padding-left:18px;font-size:12px;color:#334155">
-              <li>Tiền xăng xe: <b>5.000đ/km</b> (tính theo GPS OSRM thực tế)</li>
-              <li>Phụ cấp ca cơ bản: <b>50.000đ/chuyến</b></li>
-              <li>Hệ số ngoài giờ: ×1.5 (tối / cuối tuần) | ×2.0 (ngày lễ)</li>
-            </ul>
-          </div>
-
-          <h4>Quy tắc xử lý khi hủy chuyến</h4>
-          <ul>
-            <li>Đã di chuyển <b>≥ 50% quãng đường:</b> Hưởng <b>100%</b> công tác phí.</li>
-            <li>Di chuyển <b>&lt; 50% quãng đường:</b> Áp dụng chính sách <b>HALF_TRIP (50% phí)</b>.</li>
-            <li>Chưa xuất phát: <b>Không tính</b> công tác phí.</li>
-          </ul>
-
-          <h4>Xem & Xuất báo cáo công tác phí</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Chấm công → Công tác phí</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở màn hình tổng hợp công tác phí.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Chọn tháng cần xem</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Danh sách từng chuyến: ngày, địa điểm, km thực tế, chi phí.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xuất báo cáo</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Bấm <b>Xuất Excel</b> hoặc <b>Xuất PDF</b> để nộp phòng kế toán.</div></div>
-  </div>
-
-          <div style="background:#fffbeb;border-left:4px solid #f59e0b;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⚠️ Lưu ý:</b> GPS phải bật <b>Luôn luôn</b> trong cả chuyến đi. Nếu GPS bị tắt giữa chừng, km không được ghi đầy đủ và ảnh hưởng đến công tác phí.</div>
-        
-"""#
-                )
-            ]
-        ),
-        HelpCategory(
-            title: "10. KPI IT & Đánh Giá Chất Lượng Dịch Vụ",
-            iconName: "chart.bar.doc.horizontal",
-            defaultExpanded: false,
-            targetRoles: ["HELPDESK", "MANAGER"],
-            articles: [
-                HelpArticle(
-                    id: "kpi_formula",
-                    title: "10.1. Công thức KPI 5 chỉ tiêu — Quản lý & HelpDesk",
-                    htmlContent: #"""
-
-          <h3>CÔNG THỨC KPI IT — 5 CHỈ TIÊU CHUẨN (TB-LH 161)</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-          <p>Áp dụng cho: <b>Quản lý (Manager)</b> và <b>HelpDesk</b> khi xem báo cáo đánh giá KTV.</p>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:11px 14px;margin:10px 0;border-radius:4px">
-            <b>Điểm KPI (%) = (C1 × 20%) + (P1 × 20%) + (P2 × 40%) + (P3 × 10%) + (P4 × 10%)</b>
-          </div>
-
-          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:12px 0">
-            <tr style="background:#f1f5f9">
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Ký hiệu</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Mô tả</th>
-              <th style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;color:#002a8f">Trọng số</th>
-            </tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">C1</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Tỷ lệ xử lý đúng hạn SLA</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold;color:#002a8f">20%</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">P1</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Số phiếu hoàn thành trong kỳ</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold;color:#002a8f">20%</td></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">P2</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Điểm CSAT trung bình (1–5 sao)</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold;color:#002a8f">40%</td></tr>
-            <tr style="background:#f8fafc"><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">P3</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Tỷ lệ phiếu không bị Reopen</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold;color:#002a8f">10%</td></tr>
-            <tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold">P4</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px">Tỷ lệ chấm công đầy đủ trong kỳ</td><td style="padding:7px 10px;border:1px solid #e2e8f0;font-size:12px;font-weight:bold;color:#002a8f">10%</td></tr>
-          </table>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>⏰ Quy tắc tự động 5 sao (24h):</b> Nếu nhân viên không đánh giá trong 24h sau khi phiếu hoàn thành, hệ thống tự ghi nhận <b>5.0★ (100%)</b> — bảo vệ KPI KTV khỏi sự trì hoãn đánh giá.</div>
-        
-"""#
-                ),
-                HelpArticle(
-                    id: "ktv_kpi_view",
-                    title: "10.2. KTV/Chuyên viên: Xem điểm KPI cá nhân",
-                    htmlContent: #"""
-
-          <h3>KTV / CHUYÊN VIÊN — XEM ĐIỂM KPI CÁ NHÂN</h3>
-          <span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#3ddc84;color:#000">Android</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#555;color:#fff">iOS</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#0ea5e9;color:#fff">Web</span><span style="display:inline-block;padding:1px 7px;font-size:10px;font-weight:bold;border-radius:3px;margin-right:3px;background:#7c3aed;color:#fff">Desktop</span>
-
-          <h4>Xem điểm KPI của mình</h4>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Menu → Báo cáo cá nhân hoặc Hồ sơ</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Mở mục Báo cáo hoặc bấm vào Avatar hồ sơ cá nhân.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xem điểm đánh giá</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Biểu đồ điểm sao CSAT theo tháng, số phiếu xử lý, tỷ lệ đúng hạn.</div></div>
-  </div>
-          <div style="display:flex;gap:10px;margin-bottom:9px;align-items:flex-start">
-    <div style="min-width:24px;height:24px;border-radius:50%;background:#002a8f;color:#fff;font-size:11.5px;font-weight:bold;display:flex;align-items:center;justify-content:center;flex-shrink:0">3</div>
-    <div><b style="color:#0f172a;font-size:12.5px">Xem nhận xét của nhân viên</b><div style="font-size:12px;color:#475569;margin-top:3px;line-height:1.5">Danh sách nhận xét kèm tên người gửi (nếu không ẩn danh).</div></div>
-  </div>
-
-          <h4>Yếu tố ảnh hưởng KPI của KTV</h4>
-          <ul>
-            <li>✓ Xử lý phiếu đúng hạn SLA → tăng điểm C1.</li>
-            <li>✓ Nhân viên đánh giá cao (4–5 sao) → tăng điểm P2 (trọng số cao nhất 40%).</li>
-            <li>✓ Phiếu không bị Reopen (xử lý đúng từ đầu) → tăng điểm P3.</li>
-            <li>✓ Chấm công đầy đủ mỗi ngày → tăng điểm P4.</li>
-            <li>✗ Nhân viên đánh giá thấp (1–2 sao) → giảm điểm P2 đáng kể.</li>
-          </ul>
-
-          <div style="background:#f0f9ff;border-left:4px solid #0284c7;padding:9px 13px;margin:10px 0;border-radius:4px;font-size:12px;color:#334155;line-height:1.5"><b>💡 Mẹo nâng cao KPI:</b> Chat với nhân viên ngay sau khi nhận phiếu, cập nhật trạng thái thường xuyên, và xử lý triệt để để tránh phiếu bị Reopen.</div>
-        
-"""#
-                )
-            ]
-        )
     ]
 }

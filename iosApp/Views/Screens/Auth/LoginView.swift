@@ -375,7 +375,7 @@ public struct HelpInstructionSheet: View {
                             Text("1. Đăng nhập hệ thống:")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(Color.appTextPrimary)
-                            Text("Sử dụng email hoặc số điện thoại đã được Ban Quản Trị Saigon Co.op cấp tài khoản để đăng nhập.")
+                            Text("Sử dụng email hoặc số điện thoại đã được Quản trị viên hệ thống cấp tài khoản để đăng nhập.")
                                 .font(.system(size: 13))
                                 .foregroundColor(Color.appTextSecondary)
 
