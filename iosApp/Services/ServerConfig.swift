@@ -35,3 +35,86 @@ public struct ServerConfig {
         return "\(documentsBaseUrl)/\(clean)"
     }
 }
+
+// MARK: - CENTRALIZED iOS ERROR & CRASH REPORTER (GỬI VỀ /api/logs/client-error)
+private func qltbUncaughtNSExceptionHandler(_ exception: NSException) {
+    let stack = exception.callStackSymbols.joined(separator: "\n")
+    let msg = "\(exception.name.rawValue): \(exception.reason ?? "Uncaught NSException")"
+    ClientErrorReporter.savePendingCrash(screen: "NSException", message: msg, stack: stack)
+}
+
+public enum ClientErrorReporter {
+    private static var pendingCrashUrl: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("pending_ios_crash.json")
+    }
+
+    public static func install() {
+        flushPendingCrash()
+        NSSetUncaughtExceptionHandler(qltbUncaughtNSExceptionHandler)
+    }
+
+    public static func savePendingCrash(screen: String, message: String, stack: String) {
+        guard let fileUrl = pendingCrashUrl,
+              let data = buildPayloadData(level: "FATAL", screen: screen, message: message, stack: stack) else {
+            return
+        }
+        try? data.write(to: fileUrl, options: .atomic)
+    }
+
+    public static func reportError(screen: String, message: String, stack: String = "", level: String = "ERROR") {
+        let cleanMsg = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanMsg.isEmpty,
+              let data = buildPayloadData(level: level, screen: screen, message: cleanMsg, stack: stack) else {
+            return
+        }
+        postData(data)
+    }
+
+    private static func flushPendingCrash() {
+        guard let fileUrl = pendingCrashUrl,
+              FileManager.default.fileExists(atPath: fileUrl.path),
+              let data = try? Data(contentsOf: fileUrl),
+              data.count > 10 else {
+            return
+        }
+        postData(data) { ok in
+            if ok { try? FileManager.default.removeItem(at: fileUrl) }
+        }
+    }
+
+    private static func buildPayloadData(level: String, screen: String, message: String, stack: String) -> Data? {
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.5.7"
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "157"
+        let email = UserDefaults.standard.string(forKey: "saved_user_email")
+            ?? UserDefaults.standard.string(forKey: "qltb_user_email") ?? ""
+        let osVer = ProcessInfo.processInfo.operatingSystemVersionString
+        let payload: [String: Any] = [
+            "platform": "IOS",
+            "level": level,
+            "appVersion": "\(ver)-\(build)",
+            "userEmail": email,
+            "screen": String(screen.prefix(160)),
+            "deviceInfo": String("iOS \(osVer)".prefix(200)),
+            "message": String(message.prefix(800)),
+            "stack": String(stack.prefix(2200))
+        ]
+        return try? JSONSerialization.data(withJSONObject: payload)
+    }
+
+    private static func postData(_ data: Data, completion: ((Bool) -> Void)? = nil) {
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/logs/client-error") else {
+            completion?(false)
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 6
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            let ok = (resp as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+            completion?(ok)
+        }.resume()
+    }
+}

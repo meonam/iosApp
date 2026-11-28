@@ -18,6 +18,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
     ) -> Bool {
+        // 0. Kích hoạt bộ gom lỗi & crash iOS gửi về máy chủ tập trung (/api/logs/client-error)
+        ClientErrorReporter.install()
+
         // 1. Cấu hình AudioSession với tuỳ chọn mixWithOthers để không làm nhỏ tiếng YouTube/Nhạc của người dùng khi mở app
         do {
             let session = AVAudioSession.sharedInstance()
