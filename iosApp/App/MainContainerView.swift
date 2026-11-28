@@ -68,6 +68,24 @@ public struct MainContainerView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(.systemBackground))
+                    } else if user.mustChangePassword {
+                        IosForceChangePasswordView(
+                            user: user,
+                            idToken: token,
+                            onSuccess: { newToken in
+                                if !newToken.isEmpty {
+                                    authViewModel.currentIdToken = newToken
+                                }
+                                if var u = authViewModel.currentUser {
+                                    u.mustChangePassword = false
+                                    authViewModel.currentUser = u
+                                }
+                            },
+                            onLogout: {
+                                incomingCallManager.stopListening()
+                                authViewModel.logout()
+                            }
+                        )
                     } else if homeViewModel.isMaintenanceMode && !user.isAdmin {
                         VStack(spacing: 16) {
                             Image(systemName: "wrench.and.screwdriver.fill")
@@ -863,6 +881,145 @@ private struct AccessRestrictedView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appBackground)
+    }
+}
+
+// MARK: - FORCE FIRST-LOGIN PASSWORD CHANGE VIEW (BẮT BUỘC ĐỔI MẬT KHẨU LẦN ĐẦU)
+private struct IosForceChangePasswordView: View {
+    let user: User
+    let idToken: String
+    let onSuccess: (String) -> Void
+    let onLogout: () -> Void
+
+    @State private var newPassword: String = ""
+    @State private var confirmPassword: String = ""
+    @State private var isSubmitting: Bool = false
+    @State private var errorMsg: String? = nil
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 52))
+                    .foregroundColor(Color(hex: "#002A8F"))
+                    .padding(.top, 28)
+
+                Text("Yêu Cầu Đổi Mật Khẩu Lần Đầu")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(Color.appTextPrimary)
+                    .multilineTextAlignment(.center)
+
+                Text("Tài khoản \(user.email) đang dùng mật khẩu mặc định ban đầu. Vui lòng đặt mật khẩu mới (tối thiểu 6 ký tự, khác Coop@MaNV / Mã nhân viên) để tiếp tục sử dụng và chấm công GPS.")
+                    .font(.system(size: 13))
+                    .foregroundColor(Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+
+                if let err = errorMsg, !err.isEmpty {
+                    Text("⛔ \(err)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.red)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.08))
+                        .cornerRadius(10)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Mật khẩu mới *").font(.system(size: 12, weight: .semibold))
+                    SecureField("Tối thiểu 6 ký tự", text: $newPassword)
+                        .textFieldStyle(.roundedBorder)
+                        .autocapitalization(.none)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Xác nhận mật khẩu mới *").font(.system(size: 12, weight: .semibold))
+                    SecureField("Nhập lại mật khẩu mới", text: $confirmPassword)
+                        .textFieldStyle(.roundedBorder)
+                        .autocapitalization(.none)
+                }
+
+                Button(action: submit) {
+                    HStack {
+                        if isSubmitting { ProgressView().tint(.white) }
+                        Text(isSubmitting ? "Đang cập nhật..." : "Đổi mật khẩu & Vào hệ thống")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(Color(hex: "#002A8F"))
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+                }
+                .disabled(isSubmitting || newPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("Đăng xuất", role: .destructive, action: onLogout)
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.top, 4)
+            }
+            .padding(24)
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private func submit() {
+        let cleanNew = newPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanConfirm = confirmPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanNew.count >= 6 else {
+            errorMsg = "Mật khẩu mới phải có ít nhất 6 ký tự!"
+            return
+        }
+        guard cleanNew == cleanConfirm else {
+            errorMsg = "Xác nhận mật khẩu mới không khớp!"
+            return
+        }
+        let mnv = user.maNhanVien.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let upperNew = cleanNew.uppercased()
+        if upperNew == "123456" || upperNew == "PASS@123" || (!mnv.isEmpty && (upperNew == mnv || upperNew == "COOP@\(mnv)")) {
+            errorMsg = "Mật khẩu mới không được trùng mật khẩu mặc định ban đầu (Coop@MaNV / MNV / 123456)!"
+            return
+        }
+
+        isSubmitting = true
+        errorMsg = nil
+        Task {
+            guard let url = URL(string: ServerConfig.authUpdateUrl) else {
+                await MainActor.run { isSubmitting = false; errorMsg = "Cấu hình máy chủ không hợp lệ." }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !idToken.isEmpty {
+                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            }
+            let body: [String: Any] = ["idToken": idToken, "password": cleanNew, "returnSecureToken": true]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(req) {
+                if (200...299).contains(http.statusCode) {
+                    var nextToken = idToken
+                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let t = json["idToken"] as? String, !t.isEmpty {
+                        nextToken = t
+                    }
+                    await MainActor.run {
+                        isSubmitting = false
+                        onSuccess(nextToken)
+                    }
+                } else {
+                    var msg = "Đổi mật khẩu thất bại (HTTP \(http.statusCode))."
+                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let err = json["error"] as? [String: Any],
+                       let m = err["message"] as? String, !m.isEmpty {
+                        msg = m
+                    }
+                    await MainActor.run { isSubmitting = false; errorMsg = msg }
+                }
+            } else {
+                await MainActor.run { isSubmitting = false; errorMsg = "Không thể kết nối máy chủ." }
+            }
+        }
     }
 }
 
