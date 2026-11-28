@@ -99,8 +99,8 @@ public class AuthViewModel: ObservableObject {
         isLoading = true
         Task {
             do {
-                try await AuthService.shared.sendPasswordReset(email: clean)
-                self.forgotPasswordSuccessMessage = "Đã gửi email khôi phục mật khẩu tới \(clean). Vui lòng kiểm tra hộp thư!"
+                let serverMsg = try await AuthService.shared.sendPasswordReset(email: clean)
+                self.forgotPasswordSuccessMessage = serverMsg
                 self.isLoading = false
             } catch {
                 self.isLoading = false

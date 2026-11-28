@@ -557,10 +557,11 @@ public class AuthService {
         )
     }
 
-    // 3. Quên mật khẩu (Gửi email reset)
-    public func sendPasswordReset(email: String) async throws {
+    // 3. Quên mật khẩu (Gửi email reset link 15 phút + thông báo dự phòng Admin/HelpDesk)
+    @discardableResult
+    public func sendPasswordReset(email: String) async throws -> String {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: ServerConfig.authSendOobUrl) else { return }
+        guard let url = URL(string: ServerConfig.authSendOobUrl) else { return "" }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -573,12 +574,13 @@ public class AuthService {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
-            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let errorObj = json["error"] as? [String: Any]
             let message = errorObj?["message"] as? String ?? "Không thể gửi email đặt lại mật khẩu"
             throw NSError(domain: "AuthService", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
         }
+        return (json["message"] as? String) ?? "Hệ thống đã gửi liên kết đặt lại mật khẩu (hiệu lực 15 phút) tới \(cleanEmail). Vui lòng kiểm tra hộp thư (hoặc thư mục Spam)."
     }
 
     // 4. Buộc đổi mật khẩu tạm sang mật khẩu mới
