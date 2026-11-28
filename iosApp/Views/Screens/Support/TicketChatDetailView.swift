@@ -297,6 +297,9 @@ public struct TicketChatDetailView: View {
             VoiceNotificationHelper.shared.stopAlert(ticketId: ticket.id)
             viewModel.fetchMessages(for: ticket.id)
             viewModel.fetchTicketsSilent()
+            if viewModel.allStaffList.isEmpty {
+                viewModel.fetchKtvTechnicians()
+            }
             startSlaTimer()
 
             chatPollTimer?.invalidate()
@@ -1215,6 +1218,10 @@ public struct TicketChatDetailView: View {
             }
             return true
         }
+        .sorted { a, b in
+            if a.timestamp != b.timestamp { return a.timestamp < b.timestamp }
+            return a.id < b.id
+        }
 
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1549,21 +1556,106 @@ public struct TicketChatDetailView: View {
             )
         } else {
             let isMine = msg.senderEmail.lowercased() == myEmail
+            let senderEmailLow = msg.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let senderUser = viewModel.allStaffList.first { u in
+                let ue = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return ue == senderEmailLow || (!senderEmailLow.isEmpty && ue.components(separatedBy: "@").first == senderEmailLow.components(separatedBy: "@").first)
+            }
+            let senderRoleUpper = (senderUser?.role ?? (isMine ? viewModel.user.role : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let senderDeptUpper = (senderUser?.departmentId ?? (isMine ? viewModel.user.departmentId : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+
+            let rawCleanName = msg.senderName
+                .replacingOccurrences(of: "(Ban Quản trị)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "(Admin)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "(HelpDesk)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "(KTV)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "(Chuyên viên)", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let genericAdminSet: Set<String> = ["admin", "admin sgcoop", "ban quản trị", "quản trị viên", "quản trị hệ thống", "administrator"]
+            let isGenericName: (String?) -> Bool = { val in
+                let low = (val ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return low.isEmpty || genericAdminSet.contains(low) || low == "user" || low == "system" || low == "hệ thống"
+            }
+
+            // 5 vai trò & bảng màu thống nhất 100% Web / Desktop / Android / iOS
+            let isMsgAdmin =
+                ["ADMIN", "SUPER_ADMIN", "QUANTRI", "QUAN_TRI"].contains(senderRoleUpper) ||
+                senderEmailLow.contains("admin") ||
+                genericAdminSet.contains(rawCleanName.lowercased())
+
+            let isExplicitHelpDesk = !isMsgAdmin && (
+                senderRoleUpper.contains("HELPDESK") ||
+                senderDeptUpper.contains("HELPDESK") ||
+                senderEmailLow.contains("helpdesk") ||
+                rawCleanName.lowercased().contains("helpdesk") ||
+                msg.text.contains("[Điều phối]")
+            )
+
+            let isMsgSpecialist = !isMsgAdmin && !isExplicitHelpDesk && (
+                ["CHUYENVIEN", "SPECIALIST", "CHUYÊN VIÊN", "CHUYEN_VIEN"].contains(senderRoleUpper) ||
+                senderRoleUpper.contains("CHUYENVIEN") || senderRoleUpper.contains("SPECIALIST") ||
+                senderDeptUpper.contains("NGHIỆP VỤ") || senderDeptUpper.contains("NGHIEP VU") ||
+                senderDeptUpper.contains("ỨNG DỤNG") || senderDeptUpper.contains("UNG DUNG") ||
+                (currentTicket.isSpecialistAssigned && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            )
+
+            let isMsgTech = !isMsgAdmin && !isExplicitHelpDesk && !isMsgSpecialist && (
+                ["KYTHUAT", "TECHNICIAN", "KTV", "KY_THUAT", "TECH"].contains(senderRoleUpper) ||
+                senderRoleUpper.contains("KYTHUAT") || senderRoleUpper.contains("TECHNICIAN") ||
+                senderEmailLow.hasPrefix("ktv.") || senderEmailLow.contains("ktv@") ||
+                (!currentTicket.assignedToEmail.isEmpty && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ||
+                (!currentTicket.assignedTo.isEmpty && senderEmailLow == currentTicket.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            )
+
+            let isMsgHelpDesk = isExplicitHelpDesk || (!isMsgAdmin && !isMsgSpecialist && !isMsgTech && msg.isAdminReply)
+
+            let senderTextColor: Color = {
+                if isMsgAdmin { return Color(hex: "#DC2626") }
+                if isMsgHelpDesk { return Color(hex: "#9333EA") }
+                if isMsgSpecialist { return Color(hex: "#D97706") }
+                if isMsgTech { return Color(hex: "#16A34A") }
+                return Color(hex: "#1D4ED8")
+            }()
+            let avatarBgColor: Color = {
+                if isMsgAdmin { return Color(hex: "#FEE2E2") }
+                if isMsgHelpDesk { return Color(hex: "#F3E8FF") }
+                if isMsgSpecialist { return Color(hex: "#FEF3C7") }
+                if isMsgTech { return Color(hex: "#DCFCE7") }
+                return Color(hex: "#DBEAFE")
+            }()
+
+            let resolvedBaseName: String? = {
+                if let uName = senderUser?.fullName, !isGenericName(uName) { return uName.trimmingCharacters(in: .whitespacesAndNewlines) }
+                if !isGenericName(rawCleanName) && rawCleanName.lowercased() != senderEmailLow.components(separatedBy: "@").first { return rawCleanName }
+                if isMine && !isGenericName(viewModel.user.fullName) { return viewModel.user.fullName.trimmingCharacters(in: .whitespacesAndNewlines) }
+                return nil
+            }()
+
+            let displayName: String = resolvedBaseName
+                ?? (isMsgAdmin ? "Admin"
+                    : isMsgHelpDesk ? "HelpDesk"
+                    : isMsgSpecialist ? (!isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Chuyên viên")
+                    : isMsgTech ? (!isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Kỹ thuật viên")
+                    : (senderEmailLow.components(separatedBy: "@").first?.capitalized ?? "Người dùng"))
+
+            let initialChar = String((displayName.split(separator: " ").last ?? Substring(displayName)).prefix(1)).uppercased()
 
             HStack {
                 if isMine { Spacer() }
 
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
-                    let rawName = msg.senderName.isEmpty ? msg.senderEmail.components(separatedBy: "@").first ?? msg.senderEmail : msg.senderName
-                    let cleanName = rawName
-                        .replacingOccurrences(of: "(Ban Quản trị)", with: "", options: .caseInsensitive)
-                        .replacingOccurrences(of: "(Admin)", with: "", options: .caseInsensitive)
-                        .replacingOccurrences(of: "(HelpDesk)", with: "", options: .caseInsensitive)
-                        .replacingOccurrences(of: "(KTV)", with: "", options: .caseInsensitive)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    Text(cleanName)
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
+                    HStack(spacing: 5) {
+                        Text(initialChar)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(senderTextColor)
+                            .frame(width: 19, height: 19)
+                            .background(avatarBgColor)
+                            .clipShape(Circle())
+                        Text(displayName)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(senderTextColor)
+                    }
 
                     TicketMessageBubbleContentView(text: msg.text, isMine: isMine)
 
