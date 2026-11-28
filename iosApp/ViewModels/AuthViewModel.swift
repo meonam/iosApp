@@ -23,6 +23,8 @@ public class AuthViewModel: ObservableObject {
     // State quên mật khẩu
     @Published public var showForgotPasswordDialog: Bool = false
     @Published public var forgotPasswordSuccessMessage: String? = nil
+    @Published public var forgotPasswordCooldownSec: Int = 0
+    private var forgotCooldownTimer: Timer? = nil
 
     // State ghi nhớ mật khẩu
     @Published public var rememberPassword: Bool = true
@@ -94,17 +96,34 @@ public class AuthViewModel: ObservableObject {
 
     public func submitForgotPassword(for targetEmail: String) {
         let clean = targetEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        guard !clean.isEmpty, forgotPasswordCooldownSec == 0, !isLoading else { return }
 
         isLoading = true
         Task {
             do {
                 let serverMsg = try await AuthService.shared.sendPasswordReset(email: clean)
                 self.forgotPasswordSuccessMessage = serverMsg
+                self.startForgotCooldown(seconds: 60)
                 self.isLoading = false
             } catch {
                 self.isLoading = false
                 self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func startForgotCooldown(seconds: Int) {
+        forgotCooldownTimer?.invalidate()
+        forgotPasswordCooldownSec = seconds
+        forgotCooldownTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
+            DispatchQueue.main.async {
+                guard let self = self else { timer.invalidate(); return }
+                if self.forgotPasswordCooldownSec <= 1 {
+                    self.forgotPasswordCooldownSec = 0
+                    timer.invalidate()
+                } else {
+                    self.forgotPasswordCooldownSec -= 1
+                }
             }
         }
     }

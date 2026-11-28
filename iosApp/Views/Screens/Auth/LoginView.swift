@@ -321,7 +321,9 @@ public struct LoginView: View {
                 onSubmit: { email in
                     viewModel.submitForgotPassword(for: email)
                 },
-                successMessage: viewModel.forgotPasswordSuccessMessage
+                successMessage: viewModel.forgotPasswordSuccessMessage,
+                cooldownSeconds: viewModel.forgotPasswordCooldownSec,
+                isSubmitting: viewModel.isLoading
             )
         }
         .sheet(isPresented: $viewModel.showForceChangePasswordModal) {
@@ -419,11 +421,21 @@ public struct ForgotPasswordSheet: View {
     @State var email: String
     var onSubmit: (String) -> Void
     var successMessage: String?
+    var cooldownSeconds: Int
+    var isSubmitting: Bool
 
-    public init(initialEmail: String, onSubmit: @escaping (String) -> Void, successMessage: String? = nil) {
+    public init(
+        initialEmail: String,
+        onSubmit: @escaping (String) -> Void,
+        successMessage: String? = nil,
+        cooldownSeconds: Int = 0,
+        isSubmitting: Bool = false
+    ) {
         _email = State(initialValue: initialEmail)
         self.onSubmit = onSubmit
         self.successMessage = successMessage
+        self.cooldownSeconds = cooldownSeconds
+        self.isSubmitting = isSubmitting
     }
 
     public var body: some View {
@@ -463,15 +475,17 @@ public struct ForgotPasswordSheet: View {
                             .foregroundColor(Color.appSuccess)
                     }
 
+                    let isDisabled = isSubmitting || cooldownSeconds > 0 || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     Button(action: { onSubmit(email) }) {
-                        Text("Gửi yêu cầu")
+                        Text(isSubmitting ? "Đang gửi..." : (cooldownSeconds > 0 ? "Gửi lại sau \(cooldownSeconds)s" : "Gửi yêu cầu"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
-                            .background(Color.appPrimaryPink)
+                            .background(isDisabled ? Color.gray.opacity(0.5) : Color.appPrimaryPink)
                             .cornerRadius(10)
                     }
+                    .disabled(isDisabled)
 
                     Spacer()
                 }
