@@ -1554,12 +1554,16 @@ public struct TicketChatDetailView: View {
                 if isMine { Spacer() }
 
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
-                    if !isMine {
-                        let senderName = msg.senderName.isEmpty ? msg.senderEmail : msg.senderName
-                        Text(senderName)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(Color.gray)
-                    }
+                    let rawName = msg.senderName.isEmpty ? msg.senderEmail.components(separatedBy: "@").first ?? msg.senderEmail : msg.senderName
+                    let cleanName = rawName
+                        .replacingOccurrences(of: "(Ban Quản trị)", with: "", options: .caseInsensitive)
+                        .replacingOccurrences(of: "(Admin)", with: "", options: .caseInsensitive)
+                        .replacingOccurrences(of: "(HelpDesk)", with: "", options: .caseInsensitive)
+                        .replacingOccurrences(of: "(KTV)", with: "", options: .caseInsensitive)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text(cleanName)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(Color.appSecondaryDarkBlue)
 
                     TicketMessageBubbleContentView(text: msg.text, isMine: isMine)
 
@@ -1813,27 +1817,7 @@ public struct TicketChatDetailView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
-            .padding(.bottom, (isAdminOrHelpDesk || isAssignedOrAckTech) ? 4 : 8)
-
-            // Checkbox Ghi chú nội bộ (ĐỒNG BỘ 1:1 VỚI ANDROID Image 2)
-            if isAdminOrHelpDesk || isAssignedOrAckTech {
-                HStack(spacing: 6) {
-                    Button(action: { isInternalNote.toggle() }) {
-                        Image(systemName: isInternalNote ? "checkmark.square.fill" : "square")
-                            .foregroundColor(isInternalNote ? Color(hex: "#EAB308") : Color.appTextMuted)
-                            .font(.system(size: 16))
-                    }
-                    .buttonStyle(PlainButtonStyle())
-
-                    Text("Ghi chú nội bộ (Chat mật KTV / Chuyên viên & Helpdesk/Admin)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color(hex: "#B45309"))
-
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 6)
-            }
+            .padding(.bottom, 8)
         }
         .background(Color.appSurface)
         .overlay(Rectangle().frame(height: 1).foregroundColor(Color.appCardBorder), alignment: .top)
@@ -1875,7 +1859,6 @@ public struct TicketChatDetailView: View {
         }
 
         isUploadingAttachments = false
-        let sendInternal = isInternalNote
         inputText = ""
         isInternalNote = false
         pendingAttachments = []
@@ -1884,7 +1867,7 @@ public struct TicketChatDetailView: View {
         viewModel.sendMessage(
             ticketId: ticket.id,
             text: text,
-            isInternal: sendInternal,
+            isInternal: false,
             attachmentUrls: uploadedUrls
         )
     }
