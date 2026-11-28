@@ -1592,23 +1592,44 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             ]
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-            if let (_, http) = await DatabaseHelper.executeSafeRequest(req), http.statusCode == 200 {
-                await self.syncUserOnDuty(isOnDuty: true, shift: self.selectedShiftType, source: "CHECK_IN")
-                await MainActor.run {
-                    self.isSubmitting = false
-                    self.totalMonthDays += 1
-                    let shiftName = ShiftCode.label(self.selectedShiftType)
-                    if isLate && self.alertLateCheckIn {
-                        self.successMessage = "⚠️ CẢNH BÁO: Bạn đã vào ca (\(shiftName)) trễ so với quy định!"
-                    } else {
-                        self.successMessage = "✅ Điểm danh vào ca (\(shiftName)) thành công!"
+            if let (respData, http) = await DatabaseHelper.executeSafeRequest(req) {
+                if http.statusCode == 200 {
+                    await self.syncUserOnDuty(isOnDuty: true, shift: self.selectedShiftType, source: "CHECK_IN")
+                    await MainActor.run {
+                        self.isSubmitting = false
+                        self.totalMonthDays += 1
+                        let shiftName = ShiftCode.label(self.selectedShiftType)
+                        if isLate && self.alertLateCheckIn {
+                            self.successMessage = "⚠️ CẢNH BÁO: Bạn đã vào ca (\(shiftName)) trễ so với quy định!"
+                        } else {
+                            self.successMessage = "✅ Điểm danh vào ca (\(shiftName)) thành công!"
+                        }
+                        self.fetchTodayAttendance()
                     }
-                    self.fetchTodayAttendance()
+                } else {
+                    var parsedMsg: String? = nil
+                    var parsedStatus: String? = nil
+                    if let json = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
+                       let errObj = json["error"] as? [String: Any] {
+                        parsedMsg = errObj["message"] as? String
+                        parsedStatus = errObj["status"] as? String
+                    }
+                    let msg = (parsedMsg?.isEmpty == false) ? parsedMsg! : "Điểm danh thất bại (HTTP \(http.statusCode)), vui lòng thử lại!"
+                    let isDeviceErr = http.statusCode == 403 || http.statusCode == 409 ||
+                        parsedStatus == "DEVICE_MISMATCH" || parsedStatus == "DEVICE_ALREADY_BOUND" || parsedStatus == "DEVICE_COOLDOWN_ACTIVE"
+                    await MainActor.run {
+                        self.isSubmitting = false
+                        if isDeviceErr {
+                            self.deviceMismatchError = msg
+                        } else {
+                            self.errorMessage = msg
+                        }
+                    }
                 }
             } else {
                 await MainActor.run {
                     self.isSubmitting = false
-                    self.errorMessage = "Điểm danh thất bại, vui lòng thử lại!"
+                    self.errorMessage = "Không thể kết nối máy chủ điểm danh, vui lòng thử lại!"
                 }
             }
         }
@@ -1796,22 +1817,42 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             ]
             patchReq.httpBody = try? JSONSerialization.data(withJSONObject: patchBody)
 
-            if let (_, http) = await DatabaseHelper.executeSafeRequest(patchReq),
-               http.statusCode == 200 {
-                await self.syncUserOnDuty(isOnDuty: false, shift: "", source: "")
-                await MainActor.run {
-                    self.isSubmitting = false
-                    if checkOutStatus == "OVERTIME" {
-                        self.successMessage = "🔥 Check-out tăng ca (OT) thành công! Đã ghi nhận giờ làm việc thực tế & phụ cấp ngoài giờ."
-                    } else {
-                        self.successMessage = "✅ Check-out tan ca thành công!"
+            if let (respData, http) = await DatabaseHelper.executeSafeRequest(patchReq) {
+                if http.statusCode == 200 {
+                    await self.syncUserOnDuty(isOnDuty: false, shift: "", source: "")
+                    await MainActor.run {
+                        self.isSubmitting = false
+                        if checkOutStatus == "OVERTIME" {
+                            self.successMessage = "🔥 Check-out tăng ca (OT) thành công! Đã ghi nhận giờ làm việc thực tế & phụ cấp ngoài giờ."
+                        } else {
+                            self.successMessage = "✅ Check-out tan ca thành công!"
+                        }
+                        self.fetchTodayAttendance()
                     }
-                    self.fetchTodayAttendance()
+                } else {
+                    var parsedMsg: String? = nil
+                    var parsedStatus: String? = nil
+                    if let json = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
+                       let errObj = json["error"] as? [String: Any] {
+                        parsedMsg = errObj["message"] as? String
+                        parsedStatus = errObj["status"] as? String
+                    }
+                    let msg = (parsedMsg?.isEmpty == false) ? parsedMsg! : "Check-out thất bại (HTTP \(http.statusCode)), vui lòng thử lại!"
+                    let isDeviceErr = http.statusCode == 403 || http.statusCode == 409 ||
+                        parsedStatus == "DEVICE_MISMATCH" || parsedStatus == "DEVICE_ALREADY_BOUND" || parsedStatus == "DEVICE_COOLDOWN_ACTIVE"
+                    await MainActor.run {
+                        self.isSubmitting = false
+                        if isDeviceErr {
+                            self.deviceMismatchError = msg
+                        } else {
+                            self.errorMessage = msg
+                        }
+                    }
                 }
             } else {
                 await MainActor.run {
                     self.isSubmitting = false
-                    self.errorMessage = "Check-out thất bại, vui lòng thử lại!"
+                    self.errorMessage = "Không thể kết nối máy chủ khi Check-out, vui lòng thử lại!"
                 }
             }
         }

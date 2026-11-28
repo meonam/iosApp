@@ -3,9 +3,9 @@ import CryptoKit
 
 // MARK: - RATING TOKEN HELPER (ĐỒNG BỘ 1:1 VỚI ANDROID RatingTokenHelper.kt)
 public struct RatingTokenHelper {
-    public static let DEFAULT_RATING_BASE_URL = "https://qltb-81f4c.web.app/rate"
+    public static var DEFAULT_RATING_BASE_URL: String { "\(ServerConfig.serverBaseUrl)/rate" }
     public static let RATING_SALT = "qltb_secure_rating_salt_2026"
-    public static let DEFAULT_RESOLVE_BASE_URL = "https://qltb-81f4c.web.app/resolve"
+    public static var DEFAULT_RESOLVE_BASE_URL: String { "\(ServerConfig.serverBaseUrl)/resolve" }
     public static let RESOLVE_SALT = "qltb_secure_resolve_salt_2026"
 
     public static func generateResolveToken(companyId: String, ticketId: String, email: String) -> String {
@@ -253,7 +253,7 @@ public struct RatingTokenHelper {
                     </div>
 
                     <div style="text-align: center; margin: 12px 0 10px 0;">
-                        <a href="https://qltb-81f4c.web.app/support" style="display: inline-block; padding: 10px 22px; background: #f1f5f9; color: #475569; text-decoration: none; font-weight: 600; font-size: 13px; border-radius: 8px; border: 1px solid #cbd5e1;">
+                        <a href="\(ServerConfig.serverBaseUrl)/support" style="display: inline-block; padding: 10px 22px; background: #f1f5f9; color: #475569; text-decoration: none; font-weight: 600; font-size: 13px; border-radius: 8px; border: 1px solid #cbd5e1;">
                             🚀 Mở Hệ Thống để xem chi tiết / trao đổi nội bộ
                         </a>
                     </div>

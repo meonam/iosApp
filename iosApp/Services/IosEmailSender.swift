@@ -11,7 +11,7 @@ public struct CompanyEmailConfig {
     public var smtpPassword: String = ""
     public var smtpHost: String = "smtp.gmail.com"
     public var smtpPort: Int = 465
-    public var ratingBaseUrl: String = "https://qltb-81f4c.web.app/rate"
+    public var ratingBaseUrl: String = "\(ServerConfig.serverBaseUrl)/rate"
     public var autoSendRatingEmailOnClose: Bool = true
     public var webhookServerUrl: String = ""
 
@@ -25,7 +25,7 @@ public struct CompanyEmailConfig {
         smtpPassword: String = "",
         smtpHost: String = "smtp.gmail.com",
         smtpPort: Int = 465,
-        ratingBaseUrl: String = "https://qltb-81f4c.web.app/rate",
+        ratingBaseUrl: String = "\(ServerConfig.serverBaseUrl)/rate",
         autoSendRatingEmailOnClose: Bool = true,
         webhookServerUrl: String = ""
     ) {
@@ -40,6 +40,7 @@ public struct CompanyEmailConfig {
         self.smtpPort = smtpPort
         self.ratingBaseUrl = ratingBaseUrl
         self.autoSendRatingEmailOnClose = autoSendRatingEmailOnClose
+        self.webhookServerUrl = webhookServerUrl
     }
 
     public var isConfigured: Bool {
@@ -78,7 +79,7 @@ public struct CompanyEmailConfig {
             smtpPassword: sPass,
             smtpHost: sHost.isEmpty ? "smtp.gmail.com" : sHost,
             smtpPort: sPort > 0 ? sPort : 465,
-            ratingBaseUrl: rUrl.isEmpty ? "https://qltb-81f4c.web.app/rate" : rUrl,
+            ratingBaseUrl: rUrl.isEmpty ? "\(ServerConfig.serverBaseUrl)/rate" : rUrl,
             autoSendRatingEmailOnClose: autoSend,
             webhookServerUrl: srvUrl
         )

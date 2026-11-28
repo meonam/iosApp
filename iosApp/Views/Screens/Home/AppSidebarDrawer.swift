@@ -311,10 +311,10 @@ public struct AppSidebarDrawer: View {
                         let canViewDeviceSection = enableDeviceManagement && (!isSpecialist || hasCustomDevicePerm)
                         let canAddDeviceMenu = isAdmin || user.isWarehouse || user.isManager || isDeptStaff || isUnitStaff
                         let canManageDeviceTypes = isAdmin || user.isWarehouse || user.isManager || isDeptStaff
-                        let canViewPersonnelSection = isManagerOrAdmin || (isEndUser && hasCustomPersonnelPerm)
+                        let canViewPersonnelSection = isManagerOrAdmin
                         let canViewAttendanceSection = enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomPersonnelPerm)
                         let canViewDeviceStats = enableDeviceManagement && (isManagerOrAdmin || isDeptStaff)
-                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || isManagerOrAdmin || isIncidentHandler || isSpecialist)
+                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomReportsPerm)
 
                         // --- NHÓM 1: QUẢN LÝ THIẾT BỊ ---
                         if canViewDeviceSection {
@@ -447,7 +447,7 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.shiftSchedule)
                                     }
-                                    if isManagerOrAdmin || hasCustomPersonnelPerm {
+                                    if isManagerOrAdmin {
                                         drawerItemRow(
                                             title: "Theo dõi KTV Online (Bản đồ)",
                                             icon: "map.fill",
@@ -471,7 +471,7 @@ public struct AppSidebarDrawer: View {
                             )
                             if isReportExpanded {
                             VStack(spacing: 2) {
-                                if isAdmin || isHelpDesk {
+                                if isAdmin || isHelpDesk || hasCustomReportsPerm {
                                     drawerItemRow(
                                         title: "Báo cáo đánh giá SLA KTV",
                                         icon: "star.fill",
@@ -481,8 +481,8 @@ public struct AppSidebarDrawer: View {
                                         onSelect(.supportRating)
                                     }
                                 }
-                                if (isManagerOrAdmin || isIncidentHandler || isSpecialist) && !isEndUser {
-                                    let kpiTitle = ((isIncidentHandler || isSpecialist) && !isManagerOrAdmin) ? "KPI cá nhân (21 chỉ số)" : "Báo cáo KPI tổng hợp"
+                                if ((isManagerOrAdmin || isIncidentHandler || isSpecialist) && !isEndUser) || hasCustomReportsPerm {
+                                    let kpiTitle = ((isIncidentHandler || isSpecialist) && !isManagerOrAdmin && !hasCustomReportsPerm) ? "KPI cá nhân (21 chỉ số)" : "Báo cáo KPI tổng hợp"
                                     drawerItemRow(
                                         title: kpiTitle,
                                         icon: "trophy.fill",

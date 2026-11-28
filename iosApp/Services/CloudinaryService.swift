@@ -4,7 +4,7 @@ import UIKit
 // MARK: - CLOUDINARY SERVICE (ĐÃ CHUYỂN HƯỚNG 100% SANG Ổ CỨNG MÁY CHỦ NỘI BỘ QLTB SERVER)
 public enum CloudinaryService {
     public static var uploadUrl: String { "\(ServerConfig.serverBaseUrl)/api/storage/upload" }
-    public static var fallbackUploadUrl: String { "http://\(ServerConfig.serverHost)/api/storage/upload" }
+    public static var fallbackUploadUrl: String { "\(ServerConfig.serverBaseUrl)/api/storage/upload" }
 
     public static func uploadImage(
         _ image: UIImage,
@@ -39,7 +39,7 @@ public enum CloudinaryService {
         // 2. file
         let filename = "img_\(Int(Date().timeIntervalSince1970)).jpg"
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".data(using: .utf8)!)
         body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
         body.append(data)
         body.append("\r\n".data(using: .utf8)!)
@@ -89,7 +89,7 @@ public enum CloudinaryService {
 
         // 2. file
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeFileName)\"\r\n\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeFileName)\"\r\n".data(using: .utf8)!)
         body.append("Content-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
         body.append(data)
         body.append("\r\n".data(using: .utf8)!)

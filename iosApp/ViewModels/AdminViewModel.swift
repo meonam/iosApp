@@ -200,25 +200,52 @@ public class AdminViewModel: ObservableObject {
         return users
     }
 
-    private func patchUserDocument(email: String, fields: [String: Any], updateMasks: [String]) async {
+    @discardableResult
+    private func patchUserDocument(email: String, fields: [String: Any], updateMasks: [String]) async -> (Bool, String?) {
         let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
-        let encodedEmail = email.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
         let maskQuery = updateMasks.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
-        
-        let urls = [
-            "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users/\(encodedEmail)?\(maskQuery)",
-            "\(ServerConfig.documentsBaseUrl)/users/\(encodedEmail)?\(maskQuery)"
-        ]
-        
-        for urlStr in urls {
-            guard let url = URL(string: urlStr) else { continue }
+
+        let primaryUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users/\(encodedEmail)?\(maskQuery)"
+        var primaryOk = false
+        var serverErr: String? = nil
+
+        if let url = URL(string: primaryUrlStr) {
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
             request.addValue("application/json", forHTTPHeaderField: "Content-Type")
             if !idToken.isEmpty { request.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": fields])
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(request) {
+                if (200...299).contains(http.statusCode) {
+                    primaryOk = true
+                } else {
+                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let errObj = json["error"] as? [String: Any],
+                       let msg = errObj["message"] as? String, !msg.isEmpty {
+                        serverErr = msg
+                    } else {
+                        serverErr = "Máy chủ từ chối cập nhật (HTTP \(http.statusCode))."
+                    }
+                }
+            } else {
+                serverErr = "Không thể kết nối máy chủ để cập nhật."
+            }
         }
+
+        if primaryOk {
+            let mirrorUrlStr = "\(ServerConfig.documentsBaseUrl)/users/\(encodedEmail)?\(maskQuery)"
+            if let mirrorUrl = URL(string: mirrorUrlStr) {
+                var mReq = URLRequest(url: mirrorUrl)
+                mReq.httpMethod = "PATCH"
+                mReq.addValue("application/json", forHTTPHeaderField: "Content-Type")
+                if !idToken.isEmpty { mReq.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                mReq.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": fields])
+                _ = await DatabaseHelper.executeSafeRequest(mReq)
+            }
+        }
+        return (primaryOk, serverErr)
     }
 
     // MARK: - TRANSFER USER (ĐIỀU CHUYỂN PHÒNG BAN / ĐƠN VỊ)
@@ -333,7 +360,12 @@ public class AdminViewModel: ObservableObject {
             patchFields["deviceResetReason"] = DatabaseHelper.valueToFirestore(cleanReason)
             updateMasks.append("deviceResetReason")
         }
-        await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        if !ok {
+            self.isLoading = false
+            self.errorMessage = errMsg ?? "Hủy liên kết thiết bị thất bại."
+            return false
+        }
 
         if let idx = allUsers.firstIndex(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
             let prevId = allUsers[idx].boundDeviceId
@@ -366,7 +398,12 @@ public class AdminViewModel: ObservableObject {
             "updatedAt": DatabaseHelper.valueToFirestore(nowMs)
         ]
         let updateMasks = ["lastReleasedDeviceId", "lastReleasedAt", "cooldownOverrideReason", "updatedAt"]
-        await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        if !ok {
+            self.isLoading = false
+            self.errorMessage = errMsg ?? "Gỡ khóa nguội 24h thất bại (chỉ Admin mới có quyền)."
+            return false
+        }
 
         if let idx = allUsers.firstIndex(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {
             allUsers[idx].lastReleasedDeviceId = ""
@@ -428,7 +465,12 @@ public class AdminViewModel: ObservableObject {
             "phone", "phoneNumber", "sdt", "soDienThoai", "maNhanVien", "employeeId",
             "maKhuVuc", "khuVuc", "toNghiepVu", "fullName", "name", "updatedAt"
         ]
-        await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        if !ok {
+            self.isLoading = false
+            self.errorMessage = errMsg ?? "Lưu phân quyền thất bại."
+            return false
+        }
 
         // Cập nhật local state
         if let idx = allUsers.firstIndex(where: { $0.email.caseInsensitiveCompare(email) == .orderedSame }) {

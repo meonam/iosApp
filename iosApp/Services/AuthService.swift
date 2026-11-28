@@ -10,12 +10,15 @@ public enum KeychainHelper {
         guard let dataBytes = data.data(using: .utf8) else { return false }
         delete(key: key)
 
+        let accessibility: CFString = (key == "qltb_attendance_device_id")
+            ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            : kSecAttrAccessibleAfterFirstUnlock
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
             kSecAttrAccount as String: key,
             kSecValueData as String: dataBytes,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+            kSecAttrAccessible as String: accessibility
         ]
 
         let status = SecItemAdd(query as CFDictionary, nil)

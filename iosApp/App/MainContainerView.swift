@@ -743,10 +743,18 @@ public struct MainContainerView: View {
             }
 
         case .userManagement:
-            UserManagementView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
+            if user.isEndUser || (!user.isAdmin && !user.isManager && !user.isHelpDesk) {
+                AccessRestrictedView(
+                    title: "Truy Cập Bị Giới Hạn",
+                    message: "Quản lý người dùng chỉ dành cho Quản trị viên, Trưởng phòng và Helpdesk.",
+                    onBack: { currentDestination = .home }
+                )
+            } else {
+                UserManagementView(
+                    viewModel: adminViewModel,
+                    onBack: { currentDestination = .home }
+                )
+            }
 
         case .departmentManagement:
             DepartmentManagerView(

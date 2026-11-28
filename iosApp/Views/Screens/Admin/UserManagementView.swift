@@ -400,10 +400,12 @@ public struct UserManagementView: View {
                     Menu {
                         Button("Quản trị viên (ADMIN)") { addRole = "ADMIN" }
                         Button("Helpdesk (HELPDESK)") { addRole = "HELPDESK" }
-                        Button("Trưởng / Phó phòng (PHONGBAN)") { addRole = "PHONGBAN" }
+                        Button("Quản trị kho (WAREHOUSE)") { addRole = "WAREHOUSE" }
+                        Button("Trưởng / Phó phòng (MANAGER)") { addRole = "MANAGER" }
                         Button("Kỹ thuật viên (TECHNICIAN)") { addRole = "TECHNICIAN" }
-                        Button("Chuyên viên nghiệp vụ (CHUYENVIEN)") { addRole = "CHUYENVIEN" }
-                        Button("Nhân viên (STAFF)") { addRole = "STAFF" }
+                        Button("Chuyên viên nghiệp vụ (SPECIALIST)") { addRole = "SPECIALIST" }
+                        Button("Nhân viên phòng ban (DEPT_STAFF)") { addRole = "DEPT_STAFF" }
+                        Button("Nhân viên đơn vị (STAFF)") { addRole = "STAFF" }
                     } label: {
                         HStack {
                             Text(roleDisplayName(addRole))
@@ -1208,10 +1210,12 @@ public struct UserManagementView: View {
                             Menu {
                                 Button("Quản trị viên (ADMIN)") { permRole = "ADMIN" }
                                 Button("Helpdesk (HELPDESK)") { permRole = "HELPDESK" }
-                                Button("Trưởng / Phó phòng (PHONGBAN)") { permRole = "PHONGBAN" }
+                                Button("Quản trị kho (WAREHOUSE)") { permRole = "WAREHOUSE" }
+                                Button("Trưởng / Phó phòng (MANAGER)") { permRole = "MANAGER" }
                                 Button("Kỹ thuật viên (TECHNICIAN)") { permRole = "TECHNICIAN" }
-                                Button("Chuyên viên nghiệp vụ (CHUYENVIEN)") { permRole = "CHUYENVIEN" }
-                                Button("Nhân viên (STAFF)") { permRole = "STAFF" }
+                                Button("Chuyên viên nghiệp vụ (SPECIALIST)") { permRole = "SPECIALIST" }
+                                Button("Nhân viên phòng ban (DEPT_STAFF)") { permRole = "DEPT_STAFF" }
+                                Button("Nhân viên đơn vị (STAFF)") { permRole = "STAFF" }
                             } label: {
                                 HStack {
                                     Text(roleDisplayName(permRole))
@@ -1971,12 +1975,14 @@ public struct UserManagementView: View {
 
     private func roleDisplayName(_ role: String) -> String {
         switch role.uppercased() {
-        case "ADMIN": return "Quản trị viên (ADMIN)"
+        case "ADMIN", "SUPER_ADMIN", "QUANTRI": return "Quản trị viên (ADMIN)"
         case "HELPDESK": return "Helpdesk (HELPDESK)"
-        case "PHONGBAN", "QUANLY": return "Trưởng / Phó phòng (PHONGBAN)"
+        case "WAREHOUSE", "KHO", "THUKHO": return "Quản trị kho (WAREHOUSE)"
+        case "MANAGER", "PHONGBAN", "QUANLY": return "Trưởng / Phó phòng (MANAGER)"
         case "TECHNICIAN", "KYTHUAT": return "Kỹ thuật viên (TECHNICIAN)"
-        case "CHUYENVIEN": return "Chuyên viên nghiệp vụ (CHUYENVIEN)"
-        default: return "Nhân viên (STAFF)"
+        case "SPECIALIST", "CHUYENVIEN": return "Chuyên viên nghiệp vụ (SPECIALIST)"
+        case "DEPT_STAFF": return "Nhân viên phòng ban (DEPT_STAFF)"
+        default: return "Nhân viên đơn vị (STAFF)"
         }
     }
 
