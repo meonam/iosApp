@@ -1201,9 +1201,11 @@ public struct TicketChatDetailView: View {
             if !currentTicket.id.isEmpty && (msg.id == "msg_init_\(currentTicket.id)" || msg.id.hasPrefix("msg_init_")) {
                 return false
             }
-            // Ẩn nội dung yêu cầu ban đầu khỏi khung chat (vì đã đưa lên mục "Nội dung yêu cầu:" tại thẻ thông tin sự cố)
+            // Chỉ ẩn tin nhắn khởi tạo trùng mô tả ban đầu nếu được tạo cùng lúc tạo phiếu (<= 15 giây)
+            let ticketCreatedAt = currentTicket.createdAt
+            let isNearCreation = ticketCreatedAt > 0 && msg.timestamp > 0 && abs(msg.timestamp - ticketCreatedAt) <= 15_000
             let isCreator = !creatorEmail.isEmpty && msg.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == creatorEmail
-            if isCreator {
+            if isCreator && isNearCreation {
                 if !initMsg.isEmpty && text.caseInsensitiveCompare(initMsg) == .orderedSame {
                     return false
                 }

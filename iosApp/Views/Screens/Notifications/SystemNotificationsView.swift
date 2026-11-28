@@ -161,15 +161,26 @@ public struct SystemNotificationsView: View {
             lowerTitle.contains("xin vào") || lowerTitle.contains("chờ duyệt") ||
             lowerMsg.contains("yêu cầu gia nhập") || lowerMsg.contains("xin gia nhập")
 
+        let isPasswordResetRequest = tp == "PASSWORD_RESET_REQUEST" || tg == "ADMIN_HELPDESK" ||
+            lowerTitle.contains("yêu cầu đặt lại mật khẩu") || lowerTitle.contains("yêu cầu cấp lại mật khẩu") ||
+            lowerTitle.contains("yêu cầu khôi phục mật khẩu") || lowerMsg.contains("đã yêu cầu đặt lại mật khẩu") ||
+            lowerTitle.contains("password reset request") || lowerMsg.contains("password reset request")
+
         // 1. Yêu cầu xin gia nhập chỉ duy nhất Admin mới được thấy
         if isJoinRequest {
             return adminUser
+        }
+
+        // 1b. Yêu cầu đặt lại mật khẩu CHỈ Admin & HelpDesk mới được thấy (không hiển thị cho chính người yêu cầu)
+        if isPasswordResetRequest {
+            return adminUser || helpDeskUser
         }
 
         // 2. Admin và Helpdesk xem được toàn bộ thông báo
         if adminUser || helpDeskUser { return true }
 
         // 3. Phân quyền theo targetGroup & phòng ban
+        if tg == "ADMIN_HELPDESK" { return false }
         let cleanDept = userDept.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if tg.isEmpty || tg == "ALL" { return true }
         if tg == "MANAGEMENT" && managerUser { return true }

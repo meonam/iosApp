@@ -119,3 +119,45 @@ public struct ChatDocumentPicker: UIViewControllerRepresentable {
         public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
     }
 }
+
+// MARK: - CHAT CAMERA PICKER (UIImagePickerController wrapped for SwiftUI)
+/// Mở Camera chụp ảnh sự cố trực tiếp (tự động fallback thư viện ảnh trên máy không có camera)
+public struct ChatCameraPicker: UIViewControllerRepresentable {
+    public var onCapture: (UIImage) -> Void
+
+    public init(onCapture: @escaping (UIImage) -> Void) {
+        self.onCapture = onCapture
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture)
+    }
+
+    public func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    public func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    public class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onCapture: (UIImage) -> Void
+
+        init(onCapture: @escaping (UIImage) -> Void) {
+            self.onCapture = onCapture
+        }
+
+        public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            picker.dismiss(animated: true)
+            if let img = info[.originalImage] as? UIImage {
+                onCapture(img)
+            }
+        }
+
+        public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            picker.dismiss(animated: true)
+        }
+    }
+}

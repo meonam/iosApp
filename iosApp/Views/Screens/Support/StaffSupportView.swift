@@ -561,8 +561,11 @@ public struct CreateTicketSheetView: View {
     // Đính kèm hình ảnh & tệp tài liệu (đồng bộ 100% Android)
     @State private var pendingImages: [UIImage] = []
     @State private var pendingDocs: [ChatPendingAttachment] = []
+    @State private var showCameraPicker: Bool = false
     @State private var showImagePicker: Bool = false
     @State private var showDocPicker: Bool = false
+    @State private var previewImage: UIImage? = nil
+    @State private var previewDocAttachment: ChatPendingAttachment? = nil
 
     let categories = [
         ("HARDWARE", "🖥️ Phần cứng / Thiết bị"),
@@ -610,10 +613,17 @@ public struct CreateTicketSheetView: View {
                     }
                 }
             )
+            .sheet(isPresented: $showCameraPicker) {
+                ChatCameraPicker { img in
+                    if pendingImages.count + pendingDocs.count < 5 {
+                        pendingImages.append(img)
+                    }
+                }
+            }
             .sheet(isPresented: $showImagePicker) {
-                ChatImagePicker(maxSelection: max(1, 5 - pendingImages.count)) { images in
+                ChatImagePicker(maxSelection: max(1, 5 - (pendingImages.count + pendingDocs.count))) { images in
                     for img in images {
-                        if pendingImages.count < 5 {
+                        if pendingImages.count + pendingDocs.count < 5 {
                             pendingImages.append(img)
                         }
                     }
@@ -627,19 +637,79 @@ public struct CreateTicketSheetView: View {
                                 defer { url.stopAccessingSecurityScopedResource() }
                                 if let data = try? Data(contentsOf: url) {
                                     let fileName = url.lastPathComponent
-                                    let attachment = ChatPendingAttachment(
-                                        data: data,
-                                        fileName: fileName,
-                                        fileSize: Int64(data.count),
-                                        type: "file"
-                                    )
-                                    if pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
-                                        pendingDocs.append(attachment)
+                                    let ext = url.pathExtension.lowercased()
+                                    if ["png", "jpg", "jpeg", "webp", "bmp", "heic"].contains(ext), let uiImg = UIImage(data: data) {
+                                        if pendingImages.count + pendingDocs.count < 5 {
+                                            pendingImages.append(uiImg)
+                                        }
+                                    } else {
+                                        let attachment = ChatPendingAttachment(
+                                            data: data,
+                                            fileName: fileName,
+                                            fileSize: Int64(data.count),
+                                            type: ext.isEmpty ? "file" : ext
+                                        )
+                                        if pendingImages.count + pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
+                                            pendingDocs.append(attachment)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+            .fullScreenCover(isPresented: Binding(
+                get: { previewImage != nil },
+                set: { if !$0 { previewImage = nil } }
+            )) {
+                if let img = previewImage {
+                    ZStack(alignment: .topTrailing) {
+                        Color.black.ignoresSafeArea()
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Button(action: { previewImage = nil }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 30))
+                                .foregroundColor(.white)
+                                .padding(20)
+                        }
+                    }
+                }
+            }
+            .sheet(item: $previewDocAttachment) { doc in
+                NavigationView {
+                    VStack(spacing: 16) {
+                        Image(systemName: "doc.text.fill")
+                            .font(.system(size: 48))
+                            .foregroundColor(Color.appSecondaryDarkBlue)
+                        Text(doc.fileName)
+                            .font(.system(size: 16, weight: .bold))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                        Text("Dung lượng: \(max(1, doc.fileSize / 1024)) KB")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                        if let textPreview = String(data: doc.data.prefix(8192), encoding: .utf8),
+                           ["txt", "log", "json", "csv", "xml", "html", "htm"].contains(doc.type.lowercased()) {
+                            ScrollView {
+                                Text(textPreview)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding()
+                            }
+                            .background(Color(.secondarySystemBackground))
+                            .cornerRadius(10)
+                            .padding(.horizontal)
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 24)
+                    .navigationTitle("Xem tệp đính kèm")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationBarItems(trailing: Button("Đóng") { previewDocAttachment = nil })
                 }
             }
             .overlay {
@@ -874,80 +944,136 @@ public struct CreateTicketSheetView: View {
                     .font(.system(size: 13.5))
             }
 
-            // ẢNH CHỤP HIỆN TRƯỜNG (ĐỒNG BỘ ANDROID)
-            Section(header: Text("Ảnh chụp hiện trường / màn hình lỗi (tối đa 5 ảnh)")) {
-                if !pendingImages.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(pendingImages.enumerated()), id: \.offset) { index, img in
-                                ZStack(alignment: .topTrailing) {
-                                    Image(uiImage: img)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 72, height: 72)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+            // 5. TÀI LIỆU & HÌNH ẢNH ĐÍNH KÈM (CHỤP ẢNH + ĐÍNH KÈM TỆP + THUMBNAIL XEM LẠI)
+            Section(header: Text("5. Tài liệu & Hình ảnh đính kèm (Tối đa 5 tệp • Không gửi Video)")) {
+                let totalCount = pendingImages.count + pendingDocs.count
+                HStack(spacing: 10) {
+                    Button(action: { showCameraPicker = true }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Chụp ảnh")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .foregroundColor(Color.appSecondaryDarkBlue)
+                        .background(Color.appSecondaryDarkBlue.opacity(0.08))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appSecondaryDarkBlue, lineWidth: 1.2))
+                        .cornerRadius(10)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .disabled(totalCount >= 5)
 
-                                    Button(action: {
-                                        pendingImages.remove(at: index)
-                                    }) {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundColor(.red)
-                                            .background(Color.white.clipShape(Circle()))
+                    Menu {
+                        Button(action: { showImagePicker = true }) {
+                            Label("Chọn ảnh từ thư viện", systemImage: "photo.on.rectangle")
+                        }
+                        Button(action: { showDocPicker = true }) {
+                            Label("Chọn tệp tài liệu (PDF, Word, Excel...)", systemImage: "doc.fill")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "paperclip")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Đính kèm tệp")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .foregroundColor(.white)
+                        .background(totalCount >= 5 ? Color.gray : Color.appPrimaryPink)
+                        .cornerRadius(10)
+                    }
+                    .disabled(totalCount >= 5)
+                }
+                .padding(.vertical, 4)
+
+                if totalCount > 0 {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Tệp đã chọn (\(totalCount)/5):")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Color.appSecondaryDarkBlue)
+                            Spacer()
+                            Text("Nhấn thumbnail để xem lại")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                        }
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(Array(pendingImages.enumerated()), id: \.offset) { index, img in
+                                    ZStack(alignment: .topTrailing) {
+                                        VStack(spacing: 0) {
+                                            Image(uiImage: img)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 82, height: 64)
+                                                .clipped()
+                                            Text("Ảnh #\(index + 1)")
+                                                .font(.system(size: 10, weight: .medium))
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 4)
+                                                .padding(.vertical, 3)
+                                        }
+                                        .frame(width: 82)
+                                        .background(Color(.secondarySystemGroupedBackground))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 0.8))
+                                        .cornerRadius(8)
+                                        .onTapGesture { previewImage = img }
+
+                                        Button(action: { pendingImages.remove(at: index) }) {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 18))
+                                                .foregroundColor(.red)
+                                                .background(Color.white.clipShape(Circle()))
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                        .padding(3)
                                     }
-                                    .padding(2)
+                                }
+
+                                ForEach(Array(pendingDocs.enumerated()), id: \.offset) { index, doc in
+                                    ZStack(alignment: .topTrailing) {
+                                        VStack(spacing: 2) {
+                                            ZStack {
+                                                Color.appSecondaryDarkBlue.opacity(0.1)
+                                                VStack(spacing: 2) {
+                                                    Image(systemName: "doc.text.fill")
+                                                        .font(.system(size: 22))
+                                                        .foregroundColor(Color.appSecondaryDarkBlue)
+                                                    Text(doc.type.uppercased())
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundColor(Color.appSecondaryDarkBlue)
+                                                }
+                                            }
+                                            .frame(width: 82, height: 64)
+                                            Text(doc.fileName)
+                                                .font(.system(size: 9.5, weight: .medium))
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 4)
+                                                .padding(.vertical, 3)
+                                        }
+                                        .frame(width: 82)
+                                        .background(Color(.secondarySystemGroupedBackground))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 0.8))
+                                        .cornerRadius(8)
+                                        .onTapGesture { previewDocAttachment = doc }
+
+                                        Button(action: { pendingDocs.remove(at: index) }) {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 18))
+                                                .foregroundColor(.red)
+                                                .background(Color.white.clipShape(Circle()))
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                        .padding(3)
+                                    }
                                 }
                             }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 4)
-                    }
-                }
-
-                if pendingImages.count < 5 {
-                    Button(action: { showImagePicker = true }) {
-                        HStack {
-                            Image(systemName: "camera.fill")
-                            Text("Thêm ảnh chụp sự cố (\(pendingImages.count)/5)")
-                                .font(.system(size: 13, weight: .medium))
-                        }
-                        .foregroundColor(Color.appPrimaryPink)
-                    }
-                }
-            }
-
-            // TỆP TÀI LIỆU ĐÍNH KÈM (ĐỒNG BỘ ANDROID)
-            Section(header: Text("Tệp tài liệu đính kèm (Log, Word, Excel, PDF...)")) {
-                if !pendingDocs.isEmpty {
-                    ForEach(Array(pendingDocs.enumerated()), id: \.offset) { index, doc in
-                        HStack {
-                            Image(systemName: "doc.fill")
-                                .foregroundColor(Color.appSecondaryDarkBlue)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(doc.fileName)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .lineLimit(1)
-                                Text("\(max(1, doc.fileSize / 1024)) KB")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.gray)
-                            }
-                            Spacer()
-                            Button(action: {
-                                pendingDocs.remove(at: index)
-                            }) {
-                                Image(systemName: "trash")
-                                    .foregroundColor(.red)
-                            }
-                        }
-                    }
-                }
-
-                if pendingDocs.count < 5 {
-                    Button(action: { showDocPicker = true }) {
-                        HStack {
-                            Image(systemName: "paperclip")
-                            Text("Đính kèm tệp tài liệu (\(pendingDocs.count)/5)")
-                                .font(.system(size: 13, weight: .medium))
-                        }
-                        .foregroundColor(Color.appSecondaryDarkBlue)
                     }
                 }
             }
