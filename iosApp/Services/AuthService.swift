@@ -584,12 +584,16 @@ public class AuthService {
     }
 
     // 4. Buộc đổi mật khẩu tạm sang mật khẩu mới
-    public func updatePassword(idToken: String, newPassword: String) async throws {
-        guard let url = URL(string: ServerConfig.authUpdateUrl) else { return }
+    @discardableResult
+    public func updatePassword(idToken: String, newPassword: String) async throws -> (idToken: String, refreshToken: String) {
+        guard let url = URL(string: ServerConfig.authUpdateUrl) else { return (idToken, "") }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !idToken.isEmpty {
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        }
 
         let body: [String: Any] = [
             "idToken": idToken,
@@ -599,12 +603,15 @@ public class AuthService {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
-            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
             let errorObj = json["error"] as? [String: Any]
             let message = errorObj?["message"] as? String ?? "Không thể đổi mật khẩu"
             throw NSError(domain: "AuthService", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
         }
+        let nextIdToken = (json["idToken"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? idToken
+        let nextRefreshToken = (json["refreshToken"] as? String) ?? ""
+        return (nextIdToken, nextRefreshToken)
     }
 
     // 5. Làm mới Firebase ID Token khi hết hạn (Đồng bộ máy chủ VM supportcenter-dev.saigonco-op.vn & Google securetoken)

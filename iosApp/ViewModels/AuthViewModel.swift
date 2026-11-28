@@ -132,7 +132,17 @@ public class AuthViewModel: ObservableObject {
         isLoading = true
         Task {
             do {
-                try await AuthService.shared.updatePassword(idToken: currentIdToken, newPassword: newPass)
+                let updatedTokens = try await AuthService.shared.updatePassword(idToken: currentIdToken, newPassword: newPass)
+                if !updatedTokens.idToken.isEmpty {
+                    self.currentIdToken = updatedTokens.idToken
+                }
+                if !updatedTokens.refreshToken.isEmpty {
+                    self.currentRefreshToken = updatedTokens.refreshToken
+                }
+                if var u = self.currentUser {
+                    u.mustChangePassword = false
+                    self.currentUser = u
+                }
                 self.showForceChangePasswordModal = false
                 self.isAuthenticated = true
                 self.saveSession()
