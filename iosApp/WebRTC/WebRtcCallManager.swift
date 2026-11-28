@@ -28,28 +28,23 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     private var localAudioTrack: RTCAudioTrack?
     private var remoteAudioTrack: RTCAudioTrack?
     
-    // Mặc định nạp sẵn STUN/TURN của máy chủ Cloud & Google STUN
+    // Mặc định nạp sẵn STUN/TURN Multi-WAN Saigon Co.op + Google STUN (và tự đồng bộ từ /api/webrtc/config)
     private var iceServers: [RTCIceServer] = [
         RTCIceServer(urlStrings: [
             ServerConfig.stunServer,
+            "stun:113.161.86.109:3478",
             "stun:stun.l.google.com:19302",
             "stun:stun1.l.google.com:19302"
         ]),
         RTCIceServer(
             urlStrings: [
-                "turn:\(ServerConfig.serverHost):3478?transport=udp",
-                "turn:\(ServerConfig.serverHost):3478?transport=tcp"
+                "turn:\(ServerConfig.turnHost):3478?transport=udp",
+                "turn:\(ServerConfig.turnHost):3478?transport=tcp",
+                "turn:113.161.86.109:3478?transport=udp",
+                "turn:113.161.86.109:3478?transport=tcp"
             ],
             username: ServerConfig.turnUsername,
             credential: ServerConfig.turnPassword
-        ),
-        RTCIceServer(
-            urlStrings: [
-                "turn:global.relay.metered.ca:80",
-                "turn:global.relay.metered.ca:80?transport=tcp"
-            ],
-            username: "278a0280a1e018ea207a1f7d",
-            credential: "qGneN028RkU9by65"
         )
     ]
     

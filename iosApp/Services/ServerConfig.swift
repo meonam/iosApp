@@ -22,9 +22,10 @@ public struct ServerConfig {
     public static let authUpdateUrl = "\(serverBaseUrl)/v1/accounts:update?key=\(apiKey)"
     public static let storageBucket = "\(projectId).firebasestorage.app"
     
-    // WebRTC Signaling & CoTurn STUN/TURN
-    public static let stunServer = "stun:\(serverHost):3478"
-    public static let turnServer = "turn:\(serverHost):3478"
+    // WebRTC Signaling & CoTurn STUN/TURN (ưu tiên trực tiếp IP public multi-WAN Saigon Co.op)
+    public static let turnHost = "113.161.80.131"
+    public static let stunServer = "stun:\(turnHost):3478"
+    public static let turnServer = "turn:\(turnHost):3478"
     public static let turnUsername = "qltbuser"
     public static let turnPassword = "QltbTurn2026!"
     public static let wsSignalingUrl = "wss://\(serverHost)/ws"
