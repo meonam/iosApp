@@ -30,8 +30,8 @@ public struct HandoverTicketSheetView: View {
             let role = tech.role.lowercased()
             let isExcluded = role == "user" || role == "admin" || role == "superadmin" || role == "super_admin" || role == "helpdesk" || role == "hd" ||
                 role.contains("admin") || role.contains("helpdesk") || role.contains("nhan vien") || role.contains("nhanvien") || role.contains("nhân viên")
-            let isKtv = role == "ktv" || role == "technician" || role == "kythuat" || role == "ky_thuat" ||
-                role.contains("ktv") || role.contains("technician") || role.contains("kythuat") || role.contains("kỹ thuật")
+            let isKtv = role == "ktv" || role == "tech" || role == "technician" || role == "kythuat" || role == "ky_thuat" || role == "incident_handler" ||
+                role.contains("ktv") || role.contains("tech") || role.contains("kythuat") || role.contains("kỹ thuật")
             let isSpec = tech.isSpecialist || role == "specialist" || role == "chuyenvien" || role.contains("specialist") || role.contains("chuyenvien") || role.contains("chuyên viên")
             if isExcluded || (!isKtv && !isSpec) {
                 return false
@@ -41,16 +41,28 @@ public struct HandoverTicketSheetView: View {
     }
 
     private var filteredTechList: [KtvOnlineLocation] {
-        let list = availableTechs
+        let base = availableTechs
+        let matched: [KtvOnlineLocation]
         if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return list.sorted { ($0.isOnline ? 1 : 0) > ($1.isOnline ? 1 : 0) }
+            matched = base
+        } else {
+            let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            matched = base.filter {
+                $0.name.lowercased().contains(q) ||
+                $0.email.lowercased().contains(q) ||
+                $0.maKhuVuc.lowercased().contains(q) ||
+                $0.departmentName.lowercased().contains(q)
+            }
         }
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return list.filter {
-            $0.name.lowercased().contains(q) ||
-            $0.email.lowercased().contains(q) ||
-            $0.maKhuVuc.lowercased().contains(q)
-        }.sorted { ($0.isOnline ? 1 : 0) > ($1.isOnline ? 1 : 0) }
+        return matched.sorted { a, b in
+            let aOnline = a.isOnline || a.isOnDuty
+            let bOnline = b.isOnline || b.isOnDuty
+            if aOnline != bOnline { return aOnline && !bOnline }
+            let aWork = viewModel.getActiveTicketCount(email: a.email)
+            let bWork = viewModel.getActiveTicketCount(email: b.email)
+            if aWork != bWork { return aWork < bWork }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
     }
 
     private var selectedTech: KtvOnlineLocation? {
@@ -234,15 +246,38 @@ public struct HandoverTicketSheetView: View {
                                                 }
 
                                                 VStack(alignment: .leading, spacing: 2) {
-                                                    HStack(spacing: 6) {
+                                                    let isOnline = tech.isOnline || tech.isOnDuty
+                                                    let activeLoad = viewModel.getActiveTicketCount(email: tech.email)
+                                                    HStack(spacing: 5) {
                                                         Text(tech.name)
                                                             .font(.system(size: 12.5, weight: .bold))
                                                             .foregroundColor(isSelected ? (colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#312E81")) : Color.appTextPrimary)
+                                                            .lineLimit(1)
 
-                                                        if tech.isOnline {
-                                                            Circle()
-                                                                .fill(Color(hex: "#10B981"))
-                                                                .frame(width: 7, height: 7)
+                                                        Text(tech.isOnDuty ? "Đang trực" : (isOnline ? "Online" : "Offline"))
+                                                            .font(.system(size: 9, weight: .bold))
+                                                            .foregroundColor(tech.isOnDuty ? Color(hex: "#1D4ED8") : (isOnline ? Color(hex: "#15803D") : Color(hex: "#64748B")))
+                                                            .padding(.horizontal, 5)
+                                                            .padding(.vertical, 1.5)
+                                                            .background(tech.isOnDuty ? Color(hex: "#EFF6FF") : (isOnline ? Color(hex: "#DCFCE7") : Color(hex: "#F1F5F9")))
+                                                            .cornerRadius(8)
+
+                                                        if isOnline {
+                                                            Text(activeLoad == 0 ? "Rảnh (0)" : "\(activeLoad) việc")
+                                                                .font(.system(size: 9, weight: .bold))
+                                                                .foregroundColor(activeLoad == 0 ? Color(hex: "#15803D") : Color(hex: "#B91C1C"))
+                                                                .padding(.horizontal, 5)
+                                                                .padding(.vertical, 1.5)
+                                                                .background(activeLoad == 0 ? Color(hex: "#DCFCE7") : Color(hex: "#FEE2E2"))
+                                                                .cornerRadius(8)
+                                                        } else if activeLoad > 0 {
+                                                            Text("Dở dang \(activeLoad)")
+                                                                .font(.system(size: 9, weight: .semibold))
+                                                                .foregroundColor(Color(hex: "#B45309"))
+                                                                .padding(.horizontal, 5)
+                                                                .padding(.vertical, 1.5)
+                                                                .background(Color(hex: "#FEF3C7"))
+                                                                .cornerRadius(8)
                                                         }
                                                     }
 
@@ -317,11 +352,40 @@ public struct HandoverTicketSheetView: View {
                             )
                         }
 
-                        // Mandatory Reason Field
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Lý do bàn giao (* Bắt buộc - KTV tự nhập):")
+                        // Mandatory Reason Field + Quick Reason Chips
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Lý do bàn giao (* Bắt buộc):")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(Color.appTextPrimary)
+
+                            let quickReasons: [String] = selectedTab == 0
+                                ? ["Hết ca trực, bàn giao ca tiếp theo", "Đang quá tải nhiều ca khẩn", "Cần hỗ trợ tại chỗ (Onsite)", "Chuyển đồng nghiệp cùng cụm/tổ"]
+                                : ["Thuộc phần mềm chuyên sâu, chuyển Tổ ứng dụng", "Đơn vị hẹn lịch ngoài ca trực", "Vượt thẩm quyền, nhờ HelpDesk điều phối lại"]
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(quickReasons, id: \.self) { chip in
+                                        let isChosen = reasonText == chip
+                                        Button(action: {
+                                            reasonText = chip
+                                            errorMessage = ""
+                                        }) {
+                                            Text("+ \(chip)")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundColor(isChosen ? Color(hex: "#4338CA") : Color.appTextSecondary)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(isChosen ? Color(hex: "#EEF2FF") : Color.appSurfaceVariant)
+                                                .cornerRadius(12)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 12)
+                                                        .stroke(isChosen ? Color(hex: "#6366F1") : Color.appCardBorder, lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                    }
+                                }
+                            }
 
                             TextField(
                                 selectedTab == 0
@@ -427,9 +491,7 @@ public struct HandoverTicketSheetView: View {
             .navigationBarHidden(true)
         }
         .onAppear {
-            if viewModel.ktvTechnicians.isEmpty {
-                viewModel.fetchKtvTechnicians()
-            }
+            viewModel.fetchKtvTechnicians()
         }
     }
 }

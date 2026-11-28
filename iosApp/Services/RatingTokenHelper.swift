@@ -195,7 +195,9 @@ public struct RatingTokenHelper {
         let isDispatch = ticket.lastMessage.contains("Điều phối") || ticket.lastMessage.hasPrefix("🔄") || ticket.lastMessage.contains("[Hệ thống")
         let cleanLast = !isDispatch ? ticket.lastMessage : ""
         let description = !ticket.initialMessage.isEmpty ? ticket.initialMessage : (!cleanLast.isEmpty ? cleanLast : (!ticket.subject.isEmpty ? ticket.subject : "Không có mô tả chi tiết"))
-        let appOrDevice = isSpecialist ? (!ticket.assignedDepartmentName.isEmpty ? ticket.assignedDepartmentName : "Nghiệp vụ / Ứng dụng chuyên môn") : (!ticket.assetName.isEmpty ? ticket.assetName : "Thiết bị tại chỗ")
+        let appOrDevice = isSpecialist
+            ? (!ticket.assignedApplication.isEmpty ? ticket.assignedApplication : (!ticket.assignedDepartmentName.isEmpty ? ticket.assignedDepartmentName : "Nghiệp vụ / Ứng dụng chuyên môn"))
+            : (!ticket.assetName.isEmpty ? ticket.assetName : "Thiết bị tại chỗ")
         let resolveUrl = generateResolveUrl(
             companyId: !ticket.companyId.isEmpty ? ticket.companyId : "SGCOOP",
             ticketId: ticket.id,

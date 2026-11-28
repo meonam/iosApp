@@ -148,11 +148,19 @@ public struct DispatchTicketSheet: View {
     }
 
     private var filteredTechs: [KtvOnlineLocation] {
-        let all = viewModel.ktvTechnicians
-        if selectedCluster.isEmpty || selectedCluster == "Tất cả" {
-            return all
+        let fieldOnly = viewModel.ktvTechnicians.filter { !$0.isSpecialist }
+        let matched = (selectedCluster.isEmpty || selectedCluster == "Tất cả")
+            ? fieldOnly
+            : fieldOnly.filter { $0.maKhuVuc.localizedCaseInsensitiveContains(selectedCluster) }
+        return matched.sorted { a, b in
+            let aOnline = a.isOnline || a.isOnDuty
+            let bOnline = b.isOnline || b.isOnDuty
+            if aOnline != bOnline { return aOnline && !bOnline }
+            let aWork = viewModel.getActiveTicketCount(email: a.email)
+            let bWork = viewModel.getActiveTicketCount(email: b.email)
+            if aWork != bWork { return aWork < bWork }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
-        return all.filter { $0.maKhuVuc.localizedCaseInsensitiveContains(selectedCluster) }
     }
 
     public var body: some View {
@@ -174,11 +182,43 @@ public struct DispatchTicketSheet: View {
                             specialistSectionView
                         }
 
-                        // Ghi chú điều phối
+                        // Ghi chú điều phối + Quick Chips chọn nhanh
                         VStack(alignment: .leading, spacing: 6) {
                             Text(targetRole == "SPECIALIST" ? "Ghi chú cho Chuyên viên (tùy chọn):" : "Ghi chú điều phối (tùy chọn):")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(Color.appTextPrimary)
+
+                            let quickNotes: [String] = targetRole == "SPECIALIST"
+                                ? ["Ưu tiên xử lý gấp", "Kiểm tra log / dữ liệu", "Kiểm tra phân quyền / tài khoản", "Phối hợp đơn vị xác minh"]
+                                : ["Ưu tiên xử lý gấp", "Hỗ trợ từ xa (Remote) trước", "Liên hệ siêu thị trước khi qua", "Kiểm tra phần cứng tại chỗ"]
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(quickNotes, id: \.self) { chip in
+                                        Button(action: {
+                                            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            if trimmed.isEmpty {
+                                                note = chip
+                                            } else if !trimmed.contains(chip) {
+                                                note = "\(trimmed). \(chip)"
+                                            }
+                                        }) {
+                                            Text("+ \(chip)")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundColor(targetRole == "SPECIALIST" ? Color(hex: "#0F766E") : Color(hex: "#1D4ED8"))
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 4)
+                                                .background(targetRole == "SPECIALIST" ? Color(hex: "#F0FDFA") : Color(hex: "#EFF6FF"))
+                                                .cornerRadius(12)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 12)
+                                                        .stroke(targetRole == "SPECIALIST" ? Color(hex: "#99F6E4") : Color(hex: "#BFDBFE"), lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                    }
+                                }
+                            }
 
                             TextEditor(text: $note)
                                 .font(.system(size: 13.5))
@@ -676,31 +716,6 @@ public struct DispatchTicketSheet: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
 
-                // Phân công chung cho cả Tổ
-                Button(action: {
-                    selectedSpecialistEmail = ""
-                    selectedSpecialistName = ""
-                }) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .stroke(selectedSpecialistEmail.isEmpty ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
-                                .frame(width: 20, height: 20)
-                            if selectedSpecialistEmail.isEmpty {
-                                Circle()
-                                    .fill(tealColor)
-                                    .frame(width: 10, height: 10)
-                            }
-                        }
-                        Text("👥 Phân công chung cho cả Tổ")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(tealColor)
-                        Spacer()
-                    }
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(PlainButtonStyle())
-
                 if viewModel.isLoadingStaff {
                     HStack {
                         Spacer()
@@ -709,14 +724,8 @@ public struct DispatchTicketSheet: View {
                         Spacer()
                     }
                     .padding(.vertical, 12)
-                } else if specialistsInTeam.isEmpty {
-                    Text("Không có chuyên viên phù hợp với tổ này")
-                        .font(.system(size: 12.5))
-                        .foregroundColor(Color.appTextSecondary)
-                        .italic()
-                        .padding(.vertical, 6)
                 } else {
-                    // Tùy chọn Phương án 1: Phân công chung cho cả Tổ (thành viên tự nhận)
+                    // Tùy chọn Phương án 1: Phân công chung cho cả Tổ (thành viên tự nhận) — chỉ render 1 lần duy nhất
                     let isTeamSelected = selectedSpecialistEmail.isEmpty
                     Button(action: {
                         selectedSpecialistEmail = ""
@@ -764,6 +773,14 @@ public struct DispatchTicketSheet: View {
                     .buttonStyle(PlainButtonStyle())
 
                     Divider().padding(.vertical, 2)
+
+                    if specialistsInTeam.isEmpty {
+                        Text("Chưa có chuyên viên cụ thể trong tổ này — hệ thống sẽ gửi thông báo chung cho cả Tổ.")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color.appTextSecondary)
+                            .italic()
+                            .padding(.vertical, 4)
+                    }
 
                     ForEach(specialistsInTeam, id: \.email) { spec in
                         let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
@@ -910,7 +927,10 @@ public struct DispatchTicketSheet: View {
                 }
             }
         } else {
-            let techName = selectedTechName.isEmpty ? selectedTechEmail : selectedTechName
+            let matchedKtv = viewModel.ktvTechnicians.first(where: { $0.email.caseInsensitiveCompare(selectedTechEmail) == .orderedSame })
+            let techName = !selectedTechName.isEmpty ? selectedTechName : (matchedKtv?.name ?? selectedTechEmail)
+            let clusterFromFilter = (selectedCluster == "Tất cả") ? "" : selectedCluster
+            let effectiveCluster = !(matchedKtv?.maKhuVuc.isEmpty ?? true) ? (matchedKtv?.maKhuVuc ?? clusterFromFilter) : clusterFromFilter
             viewModel.assignTicket(
                 ticketId: ticket.id,
                 deptId: selectedDeptId,
@@ -918,8 +938,8 @@ public struct DispatchTicketSheet: View {
                 techEmail: selectedTechEmail,
                 techName: techName,
                 note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                assignedCluster: selectedCluster,
-                assignedRegion: selectedCluster,
+                assignedCluster: effectiveCluster,
+                assignedRegion: effectiveCluster,
                 assignedApplication: "",
                 assignedRole: "TECH",
                 newPriority: selectedPriority

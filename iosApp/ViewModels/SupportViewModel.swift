@@ -51,6 +51,8 @@ public class SupportViewModel: ObservableObject {
     @Published public var allStaffList: [User] = []
     @Published public var specialistTeams: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
     @Published public var isLoadingStaff: Bool = false
+    @Published public var notifyDispatchEmailTech: Bool = false
+    @Published public var notifyDispatchEmailSpecialist: Bool = false
 
     // MARK: - Rating Report KPIs
     @Published public var ktvStats: [KtvStat] = []
@@ -180,6 +182,8 @@ public class SupportViewModel: ObservableObject {
                 let kpiWarnThresh = Int((fields["ktvKpiWarningThreshold"] as? [String: Any])?["integerValue"] as? String ?? "") ?? 3
                 let blThresh = Int((fields["ktvBlacklistThreshold"] as? [String: Any])?["integerValue"] as? String ?? "") ?? 5
                 let kpiDeduct = Int((fields["ktvKpiDeductionPercent"] as? [String: Any])?["integerValue"] as? String ?? "") ?? 10
+                let notifyTech = (fields["notifyDispatchEmailTech"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                let notifySpec = (fields["notifyDispatchEmailSpecialist"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 await MainActor.run {
                     self.isTicketReopenEnabled = allowReopen
                     self.enableKtvViolationTracking = enableViolations
@@ -187,6 +191,8 @@ public class SupportViewModel: ObservableObject {
                     self.ktvKpiWarningThreshold = kpiWarnThresh
                     self.ktvBlacklistThreshold = blThresh
                     self.ktvKpiDeductionPercent = kpiDeduct
+                    self.notifyDispatchEmailTech = notifyTech
+                    self.notifyDispatchEmailSpecialist = notifySpec
                 }
             } else {
                 await MainActor.run {
@@ -2379,19 +2385,30 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, resp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(resp.statusCode) else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let rawAssignerName = user.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
             let assignerName = (!rawAssignerName.isEmpty && rawAssignerName.lowercased() != "admin" && rawAssignerName.lowercased() != "user") ? rawAssignerName : "Bộ phận HelpDesk"
 
             sendMessage(ticketId: ticketId, text: dispatchMsg, customSenderName: assignerName, isSystemMessage: true)
+            let snapshotTicket = self.rawTickets.first(where: { $0.id == ticketId })
             self.fetchTickets()
 
-            // Tự động gửi email điều phối kèm nút 1-Click Resolve nếu có cấu hình
+            // Tự động gửi email điều phối kèm nút 1-Click Resolve nếu Admin đang BẬT công tắc tương ứng
             if !techEmail.isEmpty && techEmail.contains("@") {
-                Task {
-                    if let emailCfg = await self.fetchCompanyEmailConfig(), emailCfg.isConfigured {
-                        if let currentT = self.rawTickets.first(where: { $0.id == ticketId }) {
+                let shouldSend = isSpecialist ? self.notifyDispatchEmailSpecialist : self.notifyDispatchEmailTech
+                if shouldSend {
+                    Task {
+                        if let emailCfg = await self.fetchCompanyEmailConfig(), emailCfg.isConfigured, var currentT = snapshotTicket {
+                            currentT.assignedToEmail = techEmail
+                            currentT.assignedToName = techName
+                            currentT.assignedRole = isSpecialist ? "SPECIALIST" : "TECH"
+                            currentT.assignedDepartmentName = finalDeptName
+                            currentT.assignedApplication = assignedApplication
                             _ = await IosEmailSender.sendDispatchNotificationEmail(
                                 ticket: currentT,
                                 config: emailCfg,
@@ -2471,14 +2488,16 @@ public class SupportViewModel: ObservableObject {
 
             let systemMsg: String
             let myEmailClean = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isTechHandover = toType.uppercased() == "TECHNICIAN" || toType.uppercased() == "TECH"
+            let normalizedToType = isTechHandover ? "TECHNICIAN" : "HELPDESK"
 
-            if toType == "TECHNICIAN" {
+            if isTechHandover {
                 let cleanTargetEmail = targetTechEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let targetName = !targetTechName.isEmpty ? targetTechName : (cleanTargetEmail.components(separatedBy: "@").first ?? cleanTargetEmail)
                 systemMsg = "🔄 [Bàn giao ca] \(fromTitle) \(fromName) đã bàn giao yêu cầu cho \(targetTitle) \(targetName). Lý do: \(cleanReason)"
 
                 f["assignedAt"] = ["integerValue": String(now)]
-                maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster"])
+                maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster", "assignedRegion"])
                 f["assignedTo"] = ["stringValue": cleanTargetEmail]
                 f["assignedToEmail"] = ["stringValue": cleanTargetEmail]
                 f["assignedToName"] = ["stringValue": targetName]
@@ -2486,14 +2505,11 @@ public class SupportViewModel: ObservableObject {
                 f["scope"] = ["stringValue": targetIsSpecialist ? "DEPARTMENT" : "UNIT"]
                 f["isSpecialistAssigned"] = ["booleanValue": targetIsSpecialist]
 
-                if !targetRegion.isEmpty {
-                    maskFields.append("assignedRegion")
-                    f["assignedRegion"] = ["stringValue": targetRegion]
-                }
-
                 if targetIsSpecialist {
                     f["assignedCluster"] = ["stringValue": ""]
-                    f["toNghiepVu"] = ["stringValue": !targetDeptName.isEmpty ? targetDeptName : targetDeptId]
+                    f["assignedRegion"] = ["stringValue": ""]
+                    let cleanTeam = !targetDeptId.isEmpty ? targetDeptId : targetDeptName
+                    f["toNghiepVu"] = ["stringValue": cleanTeam]
                     f["assignedApplication"] = ["stringValue": ""]
                     if !targetDeptId.isEmpty {
                         maskFields.append("assignedDepartmentId")
@@ -2505,6 +2521,7 @@ public class SupportViewModel: ObservableObject {
                     }
                 } else {
                     f["assignedCluster"] = ["stringValue": targetCluster]
+                    f["assignedRegion"] = ["stringValue": targetRegion]
                     f["toNghiepVu"] = ["stringValue": ""]
                     f["assignedApplication"] = ["stringValue": ""]
                     if !targetDeptId.isEmpty {
@@ -2558,7 +2575,7 @@ public class SupportViewModel: ObservableObject {
                     fromEmail: myEmailClean,
                     fromName: fromName,
                     fromTitle: fromTitle,
-                    toType: toType,
+                    toType: normalizedToType,
                     toEmail: cleanTargetEmail,
                     toName: targetName,
                     toTitle: targetTitle,
@@ -2597,7 +2614,7 @@ public class SupportViewModel: ObservableObject {
                 f["coTechnicians"] = ["arrayValue": ["values": []]]
                 maskFields.append(contentsOf: [
                     "status", "assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster",
-                    "assignedDepartmentId", "assignedDepartmentName", "assignedRegion", "helpdeskAcknowledgedAt"
+                    "assignedDepartmentId", "assignedDepartmentName", "assignedRegion", "helpdeskAcknowledgedAt", "helpdeskAcknowledgedBy"
                 ])
                 f["status"] = ["stringValue": "OPEN"]
                 f["assignedTo"] = ["stringValue": ""]
@@ -2613,6 +2630,7 @@ public class SupportViewModel: ObservableObject {
                 f["assignedDepartmentId"] = ["stringValue": ""]
                 f["assignedDepartmentName"] = ["stringValue": ""]
                 f["helpdeskAcknowledgedAt"] = ["integerValue": "0"]
+                f["helpdeskAcknowledgedBy"] = ["stringValue": ""]
 
                 // Tạo handover record
                 let handoverRecord = HandoverRecord(
@@ -2620,7 +2638,7 @@ public class SupportViewModel: ObservableObject {
                     fromEmail: myEmailClean,
                     fromName: fromName,
                     fromTitle: fromTitle,
-                    toType: toType,
+                    toType: normalizedToType,
                     toEmail: "",
                     toName: "Bộ phận HelpDesk",
                     toTitle: "HelpDesk",
@@ -2672,7 +2690,11 @@ public class SupportViewModel: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
 
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, resp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(resp.statusCode) else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             sendMessage(
                 ticketId: ticketId,
