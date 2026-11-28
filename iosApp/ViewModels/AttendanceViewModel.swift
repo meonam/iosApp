@@ -1620,7 +1620,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     await MainActor.run {
                         self.isSubmitting = false
                         if isDeviceErr {
-                            self.deviceMismatchError = msg
+                            self.deviceMismatchError = (boundDevice: msg, currentDevice: self.currentDeviceName)
                         } else {
                             self.errorMessage = msg
                         }
@@ -1843,7 +1843,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     await MainActor.run {
                         self.isSubmitting = false
                         if isDeviceErr {
-                            self.deviceMismatchError = msg
+                            self.deviceMismatchError = (boundDevice: msg, currentDevice: self.currentDeviceName)
                         } else {
                             self.errorMessage = msg
                         }
