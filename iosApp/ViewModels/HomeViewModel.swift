@@ -323,16 +323,22 @@ public class HomeViewModel: ObservableObject {
 
             let newDonVi = DatabaseHelper.getString(fields["donVi"] as? [String: Any])
             let altDonVi = DatabaseHelper.getString(fields["tenDonVi"] as? [String: Any])
-            let unitId = DatabaseHelper.getString(fields["unitId"] as? [String: Any])
-            var donViVal = !newDonVi.isEmpty ? newDonVi : altDonVi
-            if !unitId.isEmpty && !donViVal.isEmpty && donViVal != unitId {
-                if !donViVal.contains(" - ") && !donViVal.hasPrefix(unitId) {
-                    donViVal = "\(unitId) - \(donViVal)"
+            let unitId = DatabaseHelper.getString(fields["unitId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+            var donViVal = (!newDonVi.isEmpty ? newDonVi : altDonVi).trimmingCharacters(in: .whitespacesAndNewlines)
+            // Loại bỏ tiền tố thừa "Tất cả đơn vị (SGCOOP) - " nếu bị lưu dính vào chuỗi đơn vị
+            for prefix in ["Tất cả đơn vị (SGCOOP) - ", "Tất cả đơn vị(SGCOOP) - ", "Tất cả đơn vị - ", "ALL - ", "SGCOOP - "] {
+                if donViVal.lowercased().hasPrefix(prefix.lowercased()) {
+                    donViVal = String(donViVal.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
                 }
-            } else if !unitId.isEmpty && donViVal.isEmpty {
+            }
+            let unitIdLower = unitId.lowercased()
+            let isGenericUnitId = unitId.isEmpty || unitIdLower == "all" || unitIdLower == "sgcoop" || unitIdLower.contains("tất cả đơn vị")
+            if !isGenericUnitId && donViVal.isEmpty {
                 donViVal = unitId
             }
             if !donViVal.isEmpty { self.user.donVi = donViVal }
+            let newMaKhuVuc = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any])
+            if !newMaKhuVuc.isEmpty { self.user.maKhuVuc = newMaKhuVuc }
 
             let newAvatar = DatabaseHelper.getFirstNonEmptyString(fields, keys: ["profileImageUrl", "avatarUrl", "photoUrl"])
             if !newAvatar.isEmpty { self.user.avatarUrl = newAvatar }

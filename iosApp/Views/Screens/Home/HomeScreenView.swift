@@ -609,26 +609,47 @@ public struct HomeScreenView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
-                // Tầng 5: Đơn vị sở hữu (Bỏ phòng ban, chuẩn dạng: 🏢 Đơn vị: [Mã đơn vị] - [Tên siêu thị/chi nhánh])
+                // Tầng 5: Đơn vị sở hữu thống nhất theo vai trò trên cả 4 nền tảng
                 let donViText: String = {
-                    if viewModel.user.isAdmin || viewModel.user.isSuperAdmin {
-                        return "🏢 Đơn vị: \(viewModel.user.donVi.isEmpty ? "Toàn hệ thống Doanh nghiệp" : viewModel.user.donVi)"
+                    let u = viewModel.user
+                    func stripGeneric(_ raw: String) -> String {
+                        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        for p in ["🏢", "🏬", "Đơn vị:", "Tất cả đơn vị (SGCOOP) - ", "Tất cả đơn vị(SGCOOP) - ", "Tất cả đơn vị - ", "ALL - ", "SGCOOP - "] {
+                            if s.lowercased().hasPrefix(p.lowercased()) {
+                                s = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                        }
+                        if s.lowercased() == "all" || s.lowercased() == "chưa gán" || s.lowercased().hasPrefix("tất cả đơn vị") {
+                            return ""
+                        }
+                        return s
                     }
-                    let dv = viewModel.user.donVi.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if dv.isEmpty || dv.lowercased() == "chưa gán" {
-                        return "🏢 Đơn vị: Chưa gán"
+                    let cleanDv = stripGeneric(u.donVi)
+                    let cleanCluster = TicketChatDetailView.formatClusterOrTeamName(u.maKhuVuc)
+                    let cleanTeam = TicketChatDetailView.formatClusterOrTeamName(u.toNghiepVu)
+                    let cleanDept = stripGeneric(u.departmentId)
+
+                    if u.isAdmin || u.isSuperAdmin {
+                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? "Toàn hệ thống (SGCOOP)" : cleanDv)"
                     }
-                    var clean = dv
-                    if clean.hasPrefix("🏢") {
-                        clean = clean.replacingOccurrences(of: "🏢", with: "").trimmingCharacters(in: .whitespaces)
+                    if u.isHelpDesk {
+                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? "Phòng Helpdesk" : cleanDv)"
                     }
-                    if clean.hasPrefix("🏬") {
-                        clean = clean.replacingOccurrences(of: "🏬", with: "").trimmingCharacters(in: .whitespaces)
+                    if u.isSpecialist {
+                        let baseDept = (!cleanDept.isEmpty && cleanDept.uppercased() != "ITTT" && cleanDept.uppercased() != "HELPDESK") ? cleanDept : "Phòng nghiệp vụ"
+                        if !cleanTeam.isEmpty {
+                            return "🏢 Đơn vị: \(baseDept) - \(cleanTeam)"
+                        }
+                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? baseDept : cleanDv)"
                     }
-                    if clean.hasPrefix("Đơn vị:") {
-                        clean = clean.replacingOccurrences(of: "Đơn vị:", with: "").trimmingCharacters(in: .whitespaces)
+                    if u.isTechnician {
+                        if !cleanCluster.isEmpty {
+                            return "🏢 Đơn vị: IT TẬP TRUNG - \(cleanCluster)"
+                        }
+                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? "IT TẬP TRUNG" : cleanDv)"
                     }
-                    return "🏢 Đơn vị: \(clean)"
+                    // Người dùng tại đơn vị: chỉ giữ đúng tên đơn vị (VD: CO.OPMART BẾN TRE)
+                    return "🏢 Đơn vị: \(cleanDv.isEmpty ? "Chưa gán" : cleanDv)"
                 }()
                 Text(donViText)
                     .font(.system(size: 11.5, weight: .medium))
