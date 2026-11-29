@@ -6,7 +6,7 @@ public struct RatingTokenHelper {
     public static var DEFAULT_RATING_BASE_URL: String { "\(ServerConfig.serverBaseUrl)/rate" }
     public static let RATING_SALT = "qltb_secure_rating_salt_2026"
     public static var DEFAULT_RESOLVE_BASE_URL: String { "\(ServerConfig.serverBaseUrl)/resolve" }
-    public static let RESOLVE_SALT = "qltb_secure_resolve_salt_2026"
+    public static let RESOLVE_SALT = "itsa_secure_resolve_salt_2026"
 
     public static func generateResolveToken(companyId: String, ticketId: String, email: String) -> String {
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -167,7 +167,7 @@ public struct RatingTokenHelper {
                     </p>
                 </div>
                 <div class="email-footer">
-                    <p style="margin: 0 0 4px 0;">© 2026 Huyền Hân .All rights reserved</p>
+                    <p style="margin: 0 0 4px 0;">© 2026 IT Service &amp; Assets • Saigon Co.op</p>
                     <p style="margin: 0; font-size: 11px;">IT Service & Assets - Dịch vụ IT & Quản lý thiết bị</p>
                 </div>
             </div>

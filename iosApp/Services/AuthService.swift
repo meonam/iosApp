@@ -418,11 +418,20 @@ public class AuthService {
 
         if httpResponse.statusCode != 200 {
             let errorObj = json["error"] as? [String: Any]
-            let message = errorObj?["message"] as? String ?? "Đăng nhập thất bại"
-            if message.contains("INVALID_LOGIN_CREDENTIALS") || message.contains("INVALID_PASSWORD") || message.contains("EMAIL_NOT_FOUND") {
+            let codeMsg = errorObj?["message"] as? String ?? "Đăng nhập thất bại"
+            let detailsMsg = (errorObj?["details"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if codeMsg.contains("USER_DISABLED") || httpResponse.statusCode == 403 {
+                let display = detailsMsg.isEmpty ? "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên." : detailsMsg
+                throw NSError(domain: "AuthService", code: 403, userInfo: [NSLocalizedDescriptionKey: display])
+            }
+            if codeMsg.contains("TOO_MANY_ATTEMPTS") || httpResponse.statusCode == 429 {
+                let display = detailsMsg.isEmpty ? "Bạn đã thử đăng nhập sai quá nhiều lần. Vui lòng đợi 10 phút rồi thử lại." : detailsMsg
+                throw NSError(domain: "AuthService", code: 429, userInfo: [NSLocalizedDescriptionKey: display])
+            }
+            if codeMsg.contains("INVALID_LOGIN_CREDENTIALS") || codeMsg.contains("INVALID_PASSWORD") || codeMsg.contains("EMAIL_NOT_FOUND") {
                 throw NSError(domain: "AuthService", code: 401, userInfo: [NSLocalizedDescriptionKey: "Email hoặc mật khẩu không chính xác!"])
             }
-            throw NSError(domain: "AuthService", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
+            throw NSError(domain: "AuthService", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: detailsMsg.isEmpty ? codeMsg : detailsMsg])
         }
 
         guard let idToken = json["idToken"] as? String,

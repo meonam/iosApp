@@ -901,9 +901,9 @@ struct ConfigTab: View {
 
     private func loadConfig() {
         guard !isLoading else { return }
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/system_config/global_controls") else { return }
         isLoading = true
-        let url = "\(ServerConfig.documentsBaseUrl)/system_config/global_controls"
-        var request = URLRequest(url: URL(string: url)!)
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "GET"
         if !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -971,9 +971,10 @@ struct ConfigTab: View {
         let group = DispatchGroup()
 
         for ep in endpoints {
-            group.enter()
             let urlStr = "\(ServerConfig.documentsBaseUrl)/system_config/\(ep)"
-            var request = URLRequest(url: URL(string: urlStr)!)
+            guard let reqUrl = URL(string: urlStr) else { continue }
+            group.enter()
+            var request = URLRequest(url: reqUrl)
             request.httpMethod = "PATCH"
             if !token.isEmpty {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1149,10 +1150,10 @@ class SuperAdminViewModel: ObservableObject {
     @Published var isLoadingBilling: Bool = false
     
     func checkSuperAdmin(email: String, token: String) {
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/system_config/super_admin") else { return }
         isLoading = true
         // Check super admin list
-        let url = "\(ServerConfig.documentsBaseUrl)/system_config/super_admin"
-        var request = URLRequest(url: URL(string: url)!)
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         
@@ -1185,8 +1186,8 @@ class SuperAdminViewModel: ObservableObject {
     }
     
     func loadData(token: String) {
-        let url = "\(ServerConfig.documentsBaseUrl)/companies"
-        var request = URLRequest(url: URL(string: url)!)
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies") else { return }
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         
@@ -1351,8 +1352,8 @@ class SuperAdminViewModel: ObservableObject {
     }
     
     func createCompany(name: String, taxCode: String, email: String, token: String) {
-        let url = "\(ServerConfig.documentsBaseUrl)/companies"
-        var request = URLRequest(url: URL(string: url)!)
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies") else { return }
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1382,8 +1383,9 @@ class SuperAdminViewModel: ObservableObject {
     }
     
     func toggleMaintenance(companyId: String, isMaintenance: Bool, token: String) {
-        let url = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)?updateMask.fieldPaths=isMaintenance"
-        var request = URLRequest(url: URL(string: url)!)
+        let encComp = companyId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? companyId
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(encComp)?updateMask.fieldPaths=isMaintenance") else { return }
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "PATCH"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1408,8 +1410,9 @@ class SuperAdminViewModel: ObservableObject {
     }
     
     func updateCompanyLicense(companyId: String, tier: String, maxDevices: Int, token: String) {
-        let url = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)?updateMask.fieldPaths=licenseTier&updateMask.fieldPaths=maxDevices"
-        var request = URLRequest(url: URL(string: url)!)
+        let encComp = companyId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? companyId
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(encComp)?updateMask.fieldPaths=licenseTier&updateMask.fieldPaths=maxDevices") else { return }
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "PATCH"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1436,8 +1439,9 @@ class SuperAdminViewModel: ObservableObject {
     }
 
     func toggleDeviceManagement(companyId: String, enableDeviceManagement: Bool, token: String) {
-        let url = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)?updateMask.fieldPaths=enableDeviceManagement"
-        var request = URLRequest(url: URL(string: url)!)
+        let encComp = companyId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? companyId
+        guard let reqUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(encComp)?updateMask.fieldPaths=enableDeviceManagement") else { return }
+        var request = URLRequest(url: reqUrl)
         request.httpMethod = "PATCH"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

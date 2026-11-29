@@ -107,7 +107,10 @@ public class AdminViewModel: ObservableObject {
             }
 
             // Fallback load root users
-            let rootUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/users?pageSize=200")!
+            guard let rootUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/users?pageSize=200") else {
+                self.isLoading = false
+                return
+            }
             var rootRequest = URLRequest(url: rootUrl)
             if !idToken.isEmpty {
                 rootRequest.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
