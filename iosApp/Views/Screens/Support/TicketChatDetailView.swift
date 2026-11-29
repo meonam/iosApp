@@ -1652,12 +1652,25 @@ public struct TicketChatDetailView: View {
             return "\(s) giây"
         }()
 
-        let cbEmail = isMeCaller ? tEmail : (isMeCallee ? cEmail : "")
-        let cbName = isMeCaller ? tName : (isMeCallee ? cName : "")
-        let cbRole = isMeCaller ? msg.calleeRole : (isMeCallee ? msg.callerRole : "")
-        let isTargetAdmin = cbEmail.contains("admin@") || cbRole.uppercased().contains("ADMIN") || cbName.lowercased() == "admin"
-        let isCallerHd = viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
-        let canCallBack = !isClosed && !isThirdParty && (!cbEmail.isEmpty || msg.isSmartQueue) && (!isTargetAdmin || isCallerHd)
+        let isAdminId: (String, String, String) -> Bool = { em, rl, nm in
+            em.contains("admin@") || rl.uppercased().contains("ADMIN") || nm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"
+        }
+        let isCallerHd = isHelpDeskOrAdmin || viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
+        let (rawCbEmail, rawCbName, rawCbRole): (String, String, String) = {
+            if isMeCaller { return (tEmail, tName, msg.calleeRole) }
+            if isMeCallee { return (cEmail, cName, msg.callerRole) }
+            let calleeAdm = isAdminId(tEmail, msg.calleeRole, tName)
+            let callerAdm = isAdminId(cEmail, msg.callerRole, cName)
+            if !tEmail.isEmpty && !calleeAdm { return (tEmail, tName, msg.calleeRole) }
+            if !cEmail.isEmpty && !callerAdm { return (cEmail, cName, msg.callerRole) }
+            if isCallerHd { return !tEmail.isEmpty ? (tEmail, tName, msg.calleeRole) : (cEmail, cName, msg.callerRole) }
+            return ("", "", "")
+        }()
+        let isTargetAdmin = isAdminId(rawCbEmail, rawCbRole, rawCbName)
+        let rerouteHd = isTargetAdmin && !isCallerHd
+        let cbEmail = rerouteHd ? "helpdesk" : rawCbEmail
+        let cbName = rerouteHd ? "Trực ban HelpDesk" : rawCbName
+        let canCallBack = !isClosed && (!cbEmail.isEmpty || msg.isSmartQueue)
         let timeStr = msg.timestamp > 0 ? formatMessageTime(msg.timestamp) : ""
 
         HStack {
@@ -1702,7 +1715,7 @@ public struct TicketChatDetailView: View {
                         Button(action: {
                             WebRtcCallManager.shared.companyId = viewModel.companyId
                             WebRtcCallManager.shared.idToken = viewModel.idToken
-                            if msg.isSmartQueue && isMeCaller {
+                            if rerouteHd || (msg.isSmartQueue && isMeCaller) {
                                 WebRtcCallManager.shared.startSmartQueueCall(
                                     companyId: viewModel.companyId,
                                     callerEmail: viewModel.user.email,
@@ -1722,7 +1735,7 @@ public struct TicketChatDetailView: View {
                             }
                             showCallView = true
                         }) {
-                            Text("Gọi lại")
+                            Text(rerouteHd ? "Gọi lại HelpDesk" : "Gọi lại")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundColor(Color(hex: "#1D6CE0"))
                                 .frame(maxWidth: .infinity)
