@@ -101,7 +101,13 @@ struct ResetPasswordView: View {
         
         Task {
             do {
-                let url = URL(string: ServerConfig.authSendOobUrl)!
+                guard let url = URL(string: ServerConfig.authSendOobUrl) else {
+                    DispatchQueue.main.async {
+                        self.isLoading = false
+                        self.errorMessage = "Địa chỉ máy chủ khôi phục mật khẩu không hợp lệ"
+                    }
+                    return
+                }
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
