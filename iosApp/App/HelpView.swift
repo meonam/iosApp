@@ -19,6 +19,7 @@ public struct HelpView: View {
     @State private var showSafari: Bool = false
     @State private var safariURL: URL? = nil
     @State private var selectedRoleFilter: String = "ADMIN"
+    @State private var helpDeskRoleFilter: String = "HELPDESK"
     @State private var openingGuide: String? = nil
     @State private var guideError: String? = nil
 
@@ -59,7 +60,7 @@ public struct HelpView: View {
     }
 
     private var visualManualSpec: (code: String, base: String) {
-        let activeRole = isAdminOnly ? selectedRoleFilter : normRole
+        let activeRole = isAdminOnly ? selectedRoleFilter : (isHelpDeskOrMgr ? helpDeskRoleFilter : normRole)
         switch activeRole {
         case "ADMIN": return ("HDSD-05", "HDSD_05_Quan_Tri_Admin")
         case "HELPDESK", "MANAGER": return ("HDSD-04", "HDSD_04_Dieu_Phoi_HelpDesk")
@@ -121,6 +122,11 @@ public struct HelpView: View {
             }
             return allCategories.filter { cat in
                 cat.targetRoles.contains("PUBLIC") || cat.targetRoles.contains(selectedRoleFilter)
+            }
+        }
+        if isHelpDeskOrMgr {
+            return allCategories.filter { cat in
+                cat.targetRoles.contains("PUBLIC") || cat.targetRoles.contains(helpDeskRoleFilter)
             }
         }
         return allCategories.filter { cat in
@@ -255,18 +261,25 @@ public struct HelpView: View {
                                                 .disabled(openingGuide != nil)
 
                                                 if isHelpDeskOrMgr {
-                                                    Button(action: {
-                                                        openSecureGuide(fileName: "HDSD_01_Nguoi_Dung_Don_Vi.html")
-                                                    }) {
-                                                        Text("HDSD-01 Đơn vị")
-                                                            .font(.system(size: 11.5, weight: .bold))
-                                                            .foregroundColor(Color.appSecondaryDarkBlue)
-                                                            .padding(.horizontal, 10)
-                                                            .padding(.vertical, 7)
-                                                            .background(Color.appSurfaceVariant)
-                                                            .cornerRadius(8)
+                                                    let hdBooks: [(label: String, file: String)] = [
+                                                        ("HDSD-01 Đơn vị", "HDSD_01_Nguoi_Dung_Don_Vi.html"),
+                                                        ("HDSD-02 KTV", "HDSD_02_Ky_Thuat_Vien_KTV.html"),
+                                                        ("HDSD-03 Chuyên viên", "HDSD_03_Chuyen_Vien_Email.html")
+                                                    ]
+                                                    ForEach(hdBooks, id: \.file) { item in
+                                                        Button(action: {
+                                                            openSecureGuide(fileName: item.file)
+                                                        }) {
+                                                            Text(item.label)
+                                                                .font(.system(size: 11.5, weight: .bold))
+                                                                .foregroundColor(Color.appSecondaryDarkBlue)
+                                                                .padding(.horizontal, 10)
+                                                                .padding(.vertical, 7)
+                                                                .background(Color.appSurfaceVariant)
+                                                                .cornerRadius(8)
+                                                        }
+                                                        .disabled(openingGuide != nil)
                                                     }
-                                                    .disabled(openingGuide != nil)
                                                 }
 
                                                 if isAdminOnly {
@@ -292,11 +305,11 @@ public struct HelpView: View {
                                         }
                                     }
 
-                                    // Lọc vai trò CHỈ hiển thị cho Quản trị viên (Admin / Super Admin)
-                                    if isAdminOnly {
+                                    // Lọc vai trò cho Admin (Tất cả) hoặc HelpDesk/Quản lý (4 vai trò vận hành — khóa Admin)
+                                    if isAdminOnly || isHelpDeskOrMgr {
                                         ScrollView(.horizontal, showsIndicators: false) {
                                             HStack(spacing: 8) {
-                                                let filterOptions: [(key: String, label: String)] = [
+                                                let filterOptions: [(key: String, label: String)] = isAdminOnly ? [
                                                     ("ADMIN", "Admin"),
                                                     ("HELPDESK", "HelpDesk"),
                                                     ("TECH", "KTV"),
@@ -306,11 +319,21 @@ public struct HelpView: View {
                                                     ("DEPT_STAFF", "NV Phòng ban"),
                                                     ("STAFF", "NV Đơn vị"),
                                                     ("ALL", "Tất cả")
+                                                ] : [
+                                                    ("HELPDESK", "HelpDesk"),
+                                                    ("TECH", "KTV"),
+                                                    ("SPECIALIST", "Chuyên viên"),
+                                                    ("STAFF", "NV Đơn vị")
                                                 ]
+                                                let curFilter = isAdminOnly ? selectedRoleFilter : helpDeskRoleFilter
                                                 ForEach(filterOptions, id: \.key) { opt in
-                                                    let isSelected = selectedRoleFilter == opt.key
+                                                    let isSelected = curFilter == opt.key
                                                     Button(action: {
-                                                        selectedRoleFilter = opt.key
+                                                        if isAdminOnly {
+                                                            selectedRoleFilter = opt.key
+                                                        } else {
+                                                            helpDeskRoleFilter = opt.key
+                                                        }
                                                     }) {
                                                         Text(opt.label)
                                                             .font(.system(size: 11.5, weight: isSelected ? .bold : .medium))
