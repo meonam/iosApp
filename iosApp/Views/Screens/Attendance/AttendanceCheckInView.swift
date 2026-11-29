@@ -659,8 +659,9 @@ public struct AttendanceCheckInView: View {
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Xong") { showNoteSheet = false }
-                        .fontWeight(.bold)
+                    Button(action: { showNoteSheet = false }) {
+                        Text("Xong").fontWeight(.bold)
+                    }
                 }
             }
         }
