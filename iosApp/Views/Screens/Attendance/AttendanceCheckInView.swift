@@ -12,6 +12,7 @@ public struct AttendanceCheckInView: View {
     @State private var showGpsDetailSheet = false
     @State private var showNoteSheet = false
     @State private var isPulsing = false
+    @State private var shiftGuardNotice: String? = nil
 
     public init(
         user: User,
@@ -189,9 +190,84 @@ public struct AttendanceCheckInView: View {
         }
     }
 
+    private var scheduledPrimaryShift: String? {
+        switch viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "HC", "CT": return "HC"
+        case "S": return "SHIFT_1"
+        case "C": return "SHIFT_2"
+        case "TR": return "NIGHT"
+        default: return nil
+        }
+    }
+
+    private var isOffDayBlocked: Bool {
+        let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
+        return viewModel.isScheduledOffDay && !viewModel.isOnDuty && !isCheckedIn
+    }
+
+    private var isReinforcementSelection: Bool {
+        if viewModel.isScheduledOffDay && viewModel.isOnDuty { return true }
+        if let primary = scheduledPrimaryShift, viewModel.isOnDuty {
+            let cur = viewModel.selectedShiftType
+            if cur != primary && !(primary == "HC" && cur == "DAY") { return true }
+        }
+        return false
+    }
+
+    private func isShiftAllowed(_ targetCode: String) -> Bool {
+        let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
+        let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
+        let isOnDutyNow = isCheckedIn && !isCheckedOut
+        if isOnDutyNow {
+            return targetCode == viewModel.selectedShiftType || (targetCode == "HC" && viewModel.selectedShiftType == "DAY")
+        }
+        if viewModel.isScheduledOffDay { return viewModel.isOnDuty }
+        guard let primary = scheduledPrimaryShift else { return true }
+        if targetCode == primary { return true }
+        if !viewModel.isOnDuty { return false }
+        let isPrimaryDone = isCheckedOut && (viewModel.selectedShiftType == primary || (primary == "HC" && viewModel.selectedShiftType == "DAY"))
+        switch primary {
+        case "SHIFT_1": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
+        case "SHIFT_2": return targetCode == "SHIFT_1" || targetCode == "NIGHT"
+        case "NIGHT": return targetCode == "SHIFT_1" || targetCode == "SHIFT_2"
+        case "HC": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
+        default: return true
+        }
+    }
+
+    private func shiftBlockedReason(_ targetCode: String) -> String {
+        let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
+        if isOnDutyNow { return "Bạn đang trong ca \(viewModel.selectedShiftType), vui lòng Tan ca trước." }
+        if viewModel.isScheduledOffDay && !viewModel.isOnDuty {
+            return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)). Hãy gạt bật 'Trực tăng cường' nếu có lệnh điều động!"
+        }
+        let primaryName: String = {
+            switch scheduledPrimaryShift {
+            case "SHIFT_1": return "Ca 1 (Sáng)"
+            case "SHIFT_2": return "Ca 2 (Chiều)"
+            case "NIGHT": return "Ca 3 (Đêm)"
+            case "HC": return "Hành chính"
+            default: return ""
+            }
+        }()
+        if !viewModel.isOnDuty {
+            return "Lịch hôm nay của bạn là \(primaryName). Không thể điểm danh ca khác (chỉ gạt 'Trực tăng cường' khi có lệnh)."
+        }
+        if scheduledPrimaryShift == "SHIFT_1" && targetCode == "SHIFT_2" {
+            return "Lịch Ca 1 (Sáng) không thể chuyển ngang sang Ca 2 khi chưa hoàn tất Ca 1 (chỉ tăng cường Ca 3 Đêm hoặc sau khi tan Ca 1)."
+        }
+        if scheduledPrimaryShift == "HC" && targetCode == "SHIFT_2" {
+            return "Lịch Hành chính chỉ được tăng cường Ca 3 (Đêm) hoặc Ca 2 sau khi đã tan ca Hành chính."
+        }
+        return "Ca này không khả dụng cho chế độ tăng cường của \(primaryName)."
+    }
+
     private var zeroScrollAttendanceBody: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             compactHeaderCard
+            if viewModel.isScheduledOffDay && viewModel.todayRecord?.isCheckedIn != true {
+                offDayWarningBanner
+            }
             compactShiftBar
             Spacer(minLength: 4)
             heroPunchButtonSection
@@ -200,6 +276,44 @@ public struct AttendanceCheckInView: View {
             compactFooterRow
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: viewModel.isOnDuty) { newVal in
+            if !newVal, viewModel.todayRecord?.isCheckedIn != true, let primary = scheduledPrimaryShift {
+                viewModel.selectedShiftType = primary
+            }
+        }
+        .alert("Thông báo phân ca", isPresented: Binding(
+            get: { shiftGuardNotice != nil },
+            set: { if !$0 { shiftGuardNotice = nil } }
+        )) {
+            Button("Đã hiểu", role: .cancel) { shiftGuardNotice = nil }
+        } message: {
+            Text(shiftGuardNotice ?? "")
+        }
+    }
+
+    private var offDayWarningBanner: some View {
+        HStack(spacing: 6) {
+            Image(systemName: viewModel.isOnDuty ? "bolt.fill" : "calendar.badge.exclamationmark")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(viewModel.isOnDuty ? Color(hex: "#EA580C") : Color(hex: "#D97706"))
+            Text(
+                viewModel.isOnDuty
+                    ? "⚡ Tăng cường ngày nghỉ (\(viewModel.scheduledShiftCode)) — Chọn ca & bấm Vào ca"
+                    : "⚠️ Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) — Bật 'Trực tăng cường' nếu có lệnh!"
+            )
+            .font(.system(size: 11, weight: .bold))
+            .foregroundColor(Color(hex: "#92400E"))
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(viewModel.isOnDuty ? Color(hex: "#FFEDD5") : Color(hex: "#FEF3C7"))
+        .cornerRadius(10)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(viewModel.isOnDuty ? Color(hex: "#EA580C") : Color(hex: "#F59E0B"), lineWidth: 1)
+        )
     }
 
     private var compactHeaderCard: some View {
@@ -342,24 +456,37 @@ public struct AttendanceCheckInView: View {
         ]
         return HStack(spacing: 6) {
             ForEach(pills, id: \.code) { p in
-                let isSelected = viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY")
+                let isSelected = !isOffDayBlocked && (viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY"))
+                let allowed = isShiftAllowed(p.code)
+                let isExtraShift = allowed && scheduledPrimaryShift != nil && p.code != scheduledPrimaryShift
                 Button(action: {
-                    if !viewModel.isSubmitting {
+                    if viewModel.isSubmitting { return }
+                    if allowed {
                         viewModel.selectedShiftType = p.code
+                    } else {
+                        shiftGuardNotice = shiftBlockedReason(p.code)
                     }
                 }) {
-                    Text(p.label)
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(isSelected ? .white : Color.appTextPrimary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 36)
-                        .background(isSelected ? p.color : Color.appSurface)
-                        .cornerRadius(10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(isSelected ? p.color : Color.appCardBorder, lineWidth: 1)
-                        )
+                    HStack(spacing: 3) {
+                        if !allowed {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(Color.appTextSecondary)
+                        }
+                        Text(p.label)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(isSelected ? .white : (allowed ? Color.appTextPrimary : Color.appTextSecondary))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appSurface)
+                    .cornerRadius(10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appCardBorder, lineWidth: 1)
+                    )
+                    .opacity(allowed ? 1.0 : 0.45)
                 }
             }
         }
@@ -370,17 +497,21 @@ public struct AttendanceCheckInView: View {
         let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
         let isOnDutyNow = isCheckedIn && !isCheckedOut
 
-        let primaryColor: Color = isCheckedOut ? Color(hex: "#16A34A") :
-            (isOnDutyNow ? Color(hex: "#2563EB") :
-                (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981")))
-        let secondaryColor: Color = isCheckedOut ? Color(hex: "#15803D") :
-            (isOnDutyNow ? Color(hex: "#1D4ED8") :
-                (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669")))
+        let primaryColor: Color = isOffDayBlocked ? Color(hex: "#94A3B8") :
+            (isCheckedOut ? Color(hex: "#16A34A") :
+                (isOnDutyNow ? Color(hex: "#2563EB") :
+                    (isReinforcementSelection ? Color(hex: "#EA580C") :
+                        (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981")))))
+        let secondaryColor: Color = isOffDayBlocked ? Color(hex: "#64748B") :
+            (isCheckedOut ? Color(hex: "#15803D") :
+                (isOnDutyNow ? Color(hex: "#1D4ED8") :
+                    (isReinforcementSelection ? Color(hex: "#C2410C") :
+                        (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669")))))
         let (inTime, outTime) = activeShiftTimes
 
         return VStack(spacing: 8) {
             ZStack {
-                if !isCheckedOut {
+                if !isCheckedOut && !isOffDayBlocked {
                     Circle()
                         .fill(primaryColor.opacity(isPulsing ? 0.06 : 0.26))
                         .frame(width: 170, height: 170)
@@ -392,10 +523,14 @@ public struct AttendanceCheckInView: View {
                     .frame(width: 158, height: 158)
 
                 Button(action: {
-                    if isCheckedOut {
+                    if isOffDayBlocked {
+                        shiftGuardNotice = shiftBlockedReason(viewModel.selectedShiftType)
+                    } else if isCheckedOut {
                         onNavigateToHistory?()
                     } else if isOnDutyNow {
                         viewModel.performCheckOut()
+                    } else if !isShiftAllowed(viewModel.selectedShiftType) {
+                        shiftGuardNotice = shiftBlockedReason(viewModel.selectedShiftType)
                     } else {
                         viewModel.performCheckIn()
                     }
@@ -404,23 +539,23 @@ public struct AttendanceCheckInView: View {
                         Circle()
                             .fill(LinearGradient(colors: [primaryColor, secondaryColor], startPoint: .top, endPoint: .bottom))
                             .frame(width: 140, height: 140)
-                            .shadow(color: primaryColor.opacity(0.35), radius: 10, y: 5)
+                            .shadow(color: primaryColor.opacity(isOffDayBlocked ? 0.15 : 0.35), radius: 10, y: 5)
 
                         if viewModel.isSubmitting {
                             ProgressView().tint(.white).scaleEffect(1.2)
                         } else {
                             VStack(spacing: 4) {
-                                Image(systemName: isCheckedOut ? "checkmark.circle.fill" : (isOnDutyNow ? "arrow.right.from.line" : (viewModel.selectedShiftType == "NIGHT" ? "moon.stars.fill" : "arrow.right.to.line")))
+                                Image(systemName: isOffDayBlocked ? "calendar.badge.exclamationmark" : (isCheckedOut ? "checkmark.circle.fill" : (isOnDutyNow ? "arrow.right.from.line" : (isReinforcementSelection ? "bolt.fill" : (viewModel.selectedShiftType == "NIGHT" ? "moon.stars.fill" : "arrow.right.to.line")))))
                                     .font(.system(size: 26, weight: .bold))
                                     .foregroundColor(.white)
 
-                                Text(isCheckedOut ? "HOÀN TẤT" : (isOnDutyNow ? "TAN CA" : "VÀO CA"))
-                                    .font(.system(size: 18, weight: .black))
+                                Text(isOffDayBlocked ? "NGÀY NGHỈ" : (isCheckedOut ? "HOÀN TẤT" : (isOnDutyNow ? "TAN CA" : (isReinforcementSelection ? "TĂNG CƯỜNG" : "VÀO CA"))))
+                                    .font(.system(size: (isOffDayBlocked || isReinforcementSelection) ? 15.5 : 18, weight: .black))
                                     .foregroundColor(.white)
-                                    .tracking(0.8)
+                                    .tracking(0.6)
 
-                                Text(isCheckedOut ? (viewModel.todayRecord?.workHoursFormatted ?? "") : "\(inTime) – \(outTime)")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text(isOffDayBlocked ? "Bật tăng cường" : (isCheckedOut ? (viewModel.todayRecord?.workHoursFormatted ?? "") : "\(inTime) – \(outTime)"))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(Color.white.opacity(0.9))
                             }
                         }
@@ -432,11 +567,13 @@ public struct AttendanceCheckInView: View {
 
             HStack(spacing: 8) {
                 Text(
-                    isCheckedOut ? "Ca \(activeShiftShortLabel) đã hoàn thành" :
-                    (isOnDutyNow ? "Đang làm \(activeShiftShortLabel) • Chạm để tan ca" : "Chạm để vào ca \(activeShiftShortLabel)")
+                    isOffDayBlocked ? "Đang nghỉ theo lịch • Gạt nút bên dưới nếu tăng cường" :
+                    (isCheckedOut ? "Ca \(activeShiftShortLabel) đã hoàn thành" :
+                    (isOnDutyNow ? "Đang làm \(activeShiftShortLabel) • Chạm để tan ca" :
+                    (isReinforcementSelection ? "Tăng cường \(activeShiftShortLabel) • Chạm để vào ca" : "Chạm để vào ca \(activeShiftShortLabel)")))
                 )
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(Color.appTextSecondary)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(isOffDayBlocked ? Color(hex: "#B45309") : Color.appTextSecondary)
                 .lineLimit(1)
 
                 Button(action: { showNoteSheet = true }) {
