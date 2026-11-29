@@ -50,6 +50,7 @@ public struct TicketChatDetailView: View {
     @State private var reopenReason: String = ""
     @State private var selectedRating: Int = 0
     @State private var ratingComment: String = ""
+    @State private var isSubmittingRating: Bool = false
     @State private var rejectReasonText: String = ""
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
@@ -79,7 +80,18 @@ public struct TicketChatDetailView: View {
         viewModel.tickets.first(where: { $0.id == ticket.id }) ?? ticket
     }
 
-    // Gom tất cả ảnh & tệp đính kèm về 1 nơi duy nhất ở phía trên (Stage 1 & Stage 2 & Hội thoại)
+    private var canViewInternalMessages: Bool {
+        if isCreator && !isAdminOrHelpDesk { return false }
+        let viewerRoleUp = viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return viewModel.user.isAdmin || isAdminOrHelpDesk || isAssignedOrAckTech ||
+            viewerRoleUp.contains("ADMIN") || viewerRoleUp.contains("HELPDESK") ||
+            viewerRoleUp.contains("KYTHUAT") || viewerRoleUp.contains("KTV") ||
+            viewerRoleUp.contains("TECHNICIAN") || viewerRoleUp.contains("TECH") ||
+            viewerRoleUp.contains("SPECIALIST") || viewerRoleUp.contains("CHUYENVIEN") ||
+            viewerRoleUp.contains("MANAGER")
+    }
+
+    // Gom tất cả ảnh & tệp đính kèm về 1 nơi duy nhất ở phía trên (Stage 1 & Stage 2 & Hội thoại đã lọc nội bộ IT)
     private var allUnifiedAttachments: [AttachmentItem] {
         var list: [AttachmentItem] = []
         var seenUrls = Set<String>()
@@ -97,6 +109,7 @@ public struct TicketChatDetailView: View {
         }
 
         for msg in viewModel.messages {
+            if msg.isInternal && !canViewInternalMessages { continue }
             for att in msg.attachments {
                 if !att.url.isEmpty && seenUrls.insert(att.url).inserted {
                     list.append(att)
@@ -441,8 +454,10 @@ public struct TicketChatDetailView: View {
 
                 Spacer(minLength: 4)
 
-                // 0. Nút Đánh giá (nếu là người tạo & đã đóng/giải quyết & không phải tự giải quyết & có KTV)
-                if isCreator && isTicketDone && !currentTicket.isSelfResolved && currentTicket.hasAssignee {
+                // 0. Nút Đánh giá (chỉ khi người tạo & đã giải quyết/đóng & chưa đánh giá & phiếu hợp lệ & không phải tự giải quyết & có KTV)
+                let curStatusUp = currentTicket.status.uppercased()
+                let isInvalidOrCanceled = currentTicket.isInvalid || ["CANCELED", "CANCELLED", "REJECTED", "TU_CHOI"].contains(curStatusUp)
+                if isCreator && isTicketDone && currentTicket.effectiveRating == 0 && !currentTicket.isSelfResolved && !isInvalidOrCanceled && currentTicket.hasAssignee {
                     Button(action: { activeSheet = .rating }) {
                         Image(systemName: "star.fill")
                             .font(.system(size: 14))
@@ -1024,8 +1039,8 @@ public struct TicketChatDetailView: View {
                 }
             }
 
-            // ── Banner 4: Nghiệm thu & Đánh giá 5 sao (cho Người tạo khi RESOLVED) ──
-            if isResolved && currentTicket.hasAssignee && !currentTicket.isSelfResolved {
+            // ── Banner 4: Nghiệm thu & Đánh giá 5 sao (cho Người tạo khi RESOLVED & chưa đánh giá) ──
+            if isResolved && currentTicket.effectiveRating == 0 && currentTicket.hasAssignee && !currentTicket.isSelfResolved && !currentTicket.isInvalid {
                 VStack(spacing: 6) {
                     HStack {
                         Image(systemName: "checkmark.seal.fill")
@@ -1110,12 +1125,7 @@ public struct TicketChatDetailView: View {
         let subjMsg = currentTicket.subject.trimmingCharacters(in: .whitespacesAndNewlines)
         let creatorEmail = currentTicket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        let viewerRoleUp = viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let canViewInternalMsgs = viewModel.user.isAdmin || isHelpDeskOrAdmin || isAssignedToMe ||
-            viewerRoleUp.contains("ADMIN") || viewerRoleUp.contains("HELPDESK") ||
-            viewerRoleUp.contains("KYTHUAT") || viewerRoleUp.contains("KTV") ||
-            viewerRoleUp.contains("TECHNICIAN") || viewerRoleUp.contains("SPECIALIST") ||
-            viewerRoleUp.contains("CHUYENVIEN") || viewerRoleUp.contains("MANAGER")
+        let canViewInternalMsgs = canViewInternalMessages
 
         let displayMessages = viewModel.messages.filter { msg in
             if msg.isInternal && !canViewInternalMsgs { return false }
@@ -1655,15 +1665,17 @@ public struct TicketChatDetailView: View {
         let isAdminId: (String, String, String) -> Bool = { em, rl, nm in
             em.contains("admin@") || rl.uppercased().contains("ADMIN") || nm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"
         }
-        let isCallerHd = isHelpDeskOrAdmin || viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
+        let isCallerHd = isAdminOrHelpDesk || viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
         let (rawCbEmail, rawCbName, rawCbRole): (String, String, String) = {
             if isMeCaller { return (tEmail, tName, msg.calleeRole) }
             if isMeCallee { return (cEmail, cName, msg.callerRole) }
             let calleeAdm = isAdminId(tEmail, msg.calleeRole, tName)
             let callerAdm = isAdminId(cEmail, msg.callerRole, cName)
-            if !tEmail.isEmpty && !calleeAdm { return (tEmail, tName, msg.calleeRole) }
+            let calleeQueue = tEmail == "helpdesk" || msg.isSmartQueue
+            if calleeQueue && !cEmail.isEmpty && !callerAdm { return (cEmail, cName, msg.callerRole) }
+            if !tEmail.isEmpty && !calleeAdm && !calleeQueue { return (tEmail, tName, msg.calleeRole) }
             if !cEmail.isEmpty && !callerAdm { return (cEmail, cName, msg.callerRole) }
-            if isCallerHd { return !tEmail.isEmpty ? (tEmail, tName, msg.calleeRole) : (cEmail, cName, msg.callerRole) }
+            if isCallerHd { return (!calleeQueue && !tEmail.isEmpty) ? (tEmail, tName, msg.calleeRole) : (cEmail, cName, msg.callerRole) }
             return ("", "", "")
         }()
         let isTargetAdmin = isAdminId(rawCbEmail, rawCbRole, rawCbName)
@@ -2397,54 +2409,97 @@ public struct TicketChatDetailView: View {
 
     // MARK: - SHEET: ĐÁNH GIÁ 5 SAO & NGHIỆM THU
     private var ratingSheetView: some View {
-        NavigationView {
-            VStack(spacing: 20) {
+        let alreadyRated = currentTicket.effectiveRating > 0
+        let trimmedComment = ratingComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsLowReason = !alreadyRated && selectedRating >= 1 && selectedRating <= 2 && trimmedComment.count < 5
+        return NavigationView {
+            VStack(spacing: 18) {
                 Text("Đánh giá chất lượng hỗ trợ")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                     .padding(.top, 16)
 
-                // 5 Interactive Stars
-                HStack(spacing: 12) {
-                    ForEach(1...5, id: \.self) { star in
-                        Button(action: { selectedRating = star }) {
-                            Image(systemName: star <= selectedRating ? "star.fill" : "star")
-                                .font(.system(size: 32))
-                                .foregroundColor(star <= selectedRating ? Color(hex: "#F59E0B") : Color(hex: "#CBD5E1"))
-                        }
+                if alreadyRated {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.fill")
+                            .foregroundColor(Color(hex: "#15803D"))
+                        Text("Phiếu này đã được đánh giá \(currentTicket.effectiveRating)/5⭐ và đã khóa nghiệm thu, không thể chỉnh sửa.")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(Color(hex: "#15803D"))
                     }
-                }
-
-                if selectedRating <= 0 {
-                    Text("Vui lòng chạm để chọn số sao đánh giá (1-5 sao)")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(Color(hex: "#EF4444"))
-                }
-
-                TextField("Nhận xét (không bắt buộc)...", text: $ratingComment)
-                    .font(.system(size: 13.5))
                     .padding(12)
-                    .background(Color(hex: "#F8FAFC"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(hex: "#F0FDF4"))
                     .cornerRadius(10)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
                     .padding(.horizontal, 20)
 
-                Button(action: {
-                    guard selectedRating > 0 else { return }
-                    viewModel.rateTicket(ticketId: ticket.id, rating: selectedRating, feedback: ratingComment) { success in
-                        if success { activeSheet = nil }
+                    HStack(spacing: 10) {
+                        ForEach(1...5, id: \.self) { star in
+                            Image(systemName: star <= currentTicket.effectiveRating ? "star.fill" : "star")
+                                .font(.system(size: 30))
+                                .foregroundColor(star <= currentTicket.effectiveRating ? Color(hex: "#F59E0B") : Color(hex: "#CBD5E1"))
+                        }
                     }
-                }) {
-                    Text(selectedRating > 0 ? "Nghiệm thu & Đóng phiếu (\(selectedRating) ⭐)" : "Vui lòng chọn số sao để gửi")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(selectedRating > 0 ? Color.appPrimaryPink : Color.gray.opacity(0.5))
+
+                    if !currentTicket.feedback.isEmpty {
+                        Text("\"\(currentTicket.feedback)\"")
+                            .font(.system(size: 13))
+                            .italic()
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 20)
+                    }
+                } else {
+                    // 5 Interactive Stars
+                    HStack(spacing: 12) {
+                        ForEach(1...5, id: \.self) { star in
+                            Button(action: { selectedRating = star }) {
+                                Image(systemName: star <= selectedRating ? "star.fill" : "star")
+                                    .font(.system(size: 32))
+                                    .foregroundColor(star <= selectedRating ? Color(hex: "#F59E0B") : Color(hex: "#CBD5E1"))
+                            }
+                        }
+                    }
+
+                    if selectedRating <= 0 {
+                        Text("Vui lòng chạm để chọn số sao đánh giá (1-5 sao)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(Color(hex: "#EF4444"))
+                    }
+
+                    TextField(selectedRating > 0 && selectedRating <= 2 ? "Lý do chưa hài lòng (bắt buộc, >= 5 ký tự)..." : "Nhận xét (không bắt buộc)...", text: $ratingComment)
+                        .font(.system(size: 13.5))
+                        .padding(12)
+                        .background(Color(hex: "#F8FAFC"))
                         .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(needsLowReason ? Color(hex: "#EF4444") : Color(hex: "#E2E8F0"), lineWidth: 1))
+                        .padding(.horizontal, 20)
+
+                    if needsLowReason {
+                        Text("Với đánh giá 1-2 sao, vui lòng nhập lý do chưa hài lòng tối thiểu 5 ký tự.")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                            .padding(.horizontal, 20)
+                    }
+
+                    Button(action: {
+                        guard selectedRating > 0, !needsLowReason, !isSubmittingRating else { return }
+                        isSubmittingRating = true
+                        viewModel.rateTicket(ticketId: ticket.id, rating: selectedRating, feedback: ratingComment) { success in
+                            isSubmittingRating = false
+                            if success { activeSheet = nil }
+                        }
+                    }) {
+                        Text(isSubmittingRating ? "Đang gửi đánh giá..." : (selectedRating > 0 ? "Nghiệm thu & Đóng phiếu (\(selectedRating) ⭐)" : "Vui lòng chọn số sao để gửi"))
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background((selectedRating > 0 && !needsLowReason && !isSubmittingRating) ? Color.appPrimaryPink : Color.gray.opacity(0.5))
+                            .cornerRadius(10)
+                    }
+                    .disabled(selectedRating <= 0 || needsLowReason || isSubmittingRating)
+                    .padding(.horizontal, 20)
                 }
-                .disabled(selectedRating <= 0)
-                .padding(.horizontal, 20)
 
                 Spacer()
             }
@@ -2596,26 +2651,37 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(Color(hex: "#EF4444"))
                     }
 
-                    TextField("Nhận xét thêm (không bắt buộc)...", text: $ratingComment)
+                    let inlineTrimmed = ratingComment.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let inlineNeedsReason = selectedRating >= 1 && selectedRating <= 2 && inlineTrimmed.count < 5
+                    TextField(selectedRating > 0 && selectedRating <= 2 ? "Lý do chưa hài lòng (bắt buộc, >= 5 ký tự)..." : "Nhận xét thêm (không bắt buộc)...", text: $ratingComment)
                         .font(.system(size: 12.5))
                         .padding(8)
                         .background(Color.appSurface)
                         .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(inlineNeedsReason ? Color(hex: "#EF4444") : Color.appCardBorder, lineWidth: 1))
+
+                    if inlineNeedsReason {
+                        Text("Với đánh giá 1-2 sao, vui lòng nhập lý do chưa hài lòng tối thiểu 5 ký tự.")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                    }
 
                     Button(action: {
-                        guard selectedRating > 0 else { return }
-                        viewModel.rateTicket(ticketId: ticket.id, rating: selectedRating, feedback: ratingComment) { _ in }
+                        guard selectedRating > 0, !inlineNeedsReason, !isSubmittingRating else { return }
+                        isSubmittingRating = true
+                        viewModel.rateTicket(ticketId: ticket.id, rating: selectedRating, feedback: ratingComment) { _ in
+                            isSubmittingRating = false
+                        }
                     }) {
-                        Text(selectedRating > 0 ? "✅ Gửi đánh giá & Nghiệm thu (\(selectedRating) ⭐)" : "Vui lòng chọn số sao để gửi")
+                        Text(isSubmittingRating ? "Đang gửi đánh giá..." : (selectedRating > 0 ? "✅ Gửi đánh giá & Nghiệm thu (\(selectedRating) ⭐)" : "Vui lòng chọn số sao để gửi"))
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
-                            .background(selectedRating > 0 ? Color(hex: "#10B981") : Color.gray.opacity(0.5))
+                            .background((selectedRating > 0 && !inlineNeedsReason && !isSubmittingRating) ? Color(hex: "#10B981") : Color.gray.opacity(0.5))
                             .cornerRadius(8)
                     }
-                    .disabled(selectedRating <= 0)
+                    .disabled(selectedRating <= 0 || inlineNeedsReason || isSubmittingRating)
                 }
                 .padding(12)
                 .background(Color.dynamic(light: "#FFFBEB", dark: "#2C2002"))

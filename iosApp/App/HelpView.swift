@@ -2,6 +2,11 @@ import SwiftUI
 import SafariServices
 import WebKit
 
+private struct SafariURLItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
 // MARK: - MÀN HÌNH TRỢ GIÚP (HELP VIEW)
 public struct HelpView: View {
     @ObservedObject var authViewModel: AuthViewModel
@@ -16,8 +21,7 @@ public struct HelpView: View {
     @State private var isSendingFeedback: Bool = false
     @State private var feedbackMessage: String? = nil
     @State private var feedbackError: Bool = false
-    @State private var showSafari: Bool = false
-    @State private var safariURL: URL? = nil
+    @State private var safariItem: SafariURLItem? = nil
     @State private var selectedRoleFilter: String = "ADMIN"
     @State private var helpDeskRoleFilter: String = "HELPDESK"
     @State private var openingGuide: String? = nil
@@ -34,7 +38,6 @@ public struct HelpView: View {
         if user.isManager { return "MANAGER" }
         if user.isTechnician { return "TECH" }
         if user.isDeptStaff { return "DEPT_STAFF" }
-        if user.isStaff { return "STAFF" }
 
         let r = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         switch r {
@@ -46,7 +49,7 @@ public struct HelpView: View {
         case "TECHNICIAN", "KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECH", "INCIDENT_HANDLER": return "TECH"
         case "DEPT_STAFF", "NHANVIEN_PHONGBAN", "NV_PHONGBAN", "PHONGBAN_STAFF": return "DEPT_STAFF"
         case "STAFF", "NHANVIEN", "USER", "EMPLOYEE": return "STAFF"
-        default: return ""
+        default: return user.isStaff ? "STAFF" : ""
         }
     }
 
@@ -62,7 +65,7 @@ public struct HelpView: View {
     private var visualManualSpec: (code: String, base: String) {
         let activeRole = isAdminOnly ? selectedRoleFilter : (isHelpDeskOrMgr ? helpDeskRoleFilter : normRole)
         switch activeRole {
-        case "ADMIN": return ("HDSD-05", "HDSD_05_Quan_Tri_Admin")
+        case "ADMIN", "ALL": return ("HDSD-05", "HDSD_05_Quan_Tri_Admin")
         case "HELPDESK", "MANAGER": return ("HDSD-04", "HDSD_04_Dieu_Phoi_HelpDesk")
         case "TECH", "WAREHOUSE": return ("HDSD-02", "HDSD_02_Ky_Thuat_Vien_KTV")
         case "SPECIALIST": return ("HDSD-03", "HDSD_03_Chuyen_Vien_Email")
@@ -105,8 +108,7 @@ public struct HelpView: View {
                 }
                 let fullUrlStr = relUrl.hasPrefix("http") ? relUrl : "\(base)\(relUrl)"
                 if let target = URL(string: fullUrlStr) {
-                    self.safariURL = target
-                    self.showSafari = true
+                    self.safariItem = SafariURLItem(url: target)
                 }
             }
         }.resume()
@@ -321,6 +323,7 @@ public struct HelpView: View {
                                                     ("ALL", "Tất cả")
                                                 ] : [
                                                     ("HELPDESK", "HelpDesk"),
+                                                    ("MANAGER", "Quản lý"),
                                                     ("TECH", "KTV"),
                                                     ("SPECIALIST", "Chuyên viên"),
                                                     ("STAFF", "NV Đơn vị")
@@ -442,7 +445,7 @@ public struct HelpView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
                                     }
 
-                                    Text("Phiên bản ứng dụng v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.6") (Build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "156"))")
+                                    Text("Phiên bản ứng dụng v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.7") (Build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "157"))")
                                         .font(.system(size: 11.5))
                                         .foregroundColor(Color.appTextSecondary)
                                         .padding(.top, 4)
@@ -456,13 +459,16 @@ public struct HelpView: View {
             }
             .ignoresSafeArea(edges: .top)
         }
+        .onAppear {
+            if normRole == "MANAGER" {
+                helpDeskRoleFilter = "MANAGER"
+            }
+        }
         .sheet(isPresented: $showFeedbackForm) {
             feedbackSheet
         }
-        .sheet(isPresented: $showSafari) {
-            if let url = safariURL {
-                SafariView(url: url)
-            }
+        .sheet(item: $safariItem) { item in
+            SafariView(url: item.url)
         }
     }
 

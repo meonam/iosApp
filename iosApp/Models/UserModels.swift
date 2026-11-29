@@ -148,7 +148,7 @@ public struct User: Identifiable, Codable, Hashable {
     public var isAdmin: Bool {
         if isSuperAdmin { return true }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return r == "ADMIN" || r == "QUANTRI" || r == "QUAN_TRI"
+        return r == "ADMIN" || r == "QUANTRI" || r == "QUAN_TRI" || r == "QUANTRIVIEN"
     }
 
     public var isHelpDesk: Bool {
@@ -180,7 +180,7 @@ public struct User: Identifiable, Codable, Hashable {
     public var isTechnician: Bool {
         if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse || isSpecialist { return false }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return ["KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECHNICIAN", "KỸ THUẬT", "KỸ THUẬT VIÊN", "INCIDENT_HANDLER"].contains(r) ||
+        return ["KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECH", "TECHNICIAN", "KỸ THUẬT", "KỸ THUẬT VIÊN", "INCIDENT_HANDLER"].contains(r) ||
                r.contains("KTV") || r.contains("KYTHUAT") || r.contains("TECHNICIAN") || r.contains("INCIDENT_HANDLER")
     }
 

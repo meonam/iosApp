@@ -1132,10 +1132,17 @@ public class SupportViewModel: ObservableObject {
                     ratingResolve: DatabaseHelper.getInt(fields["ratingResolve"] as? [String: Any]),
                     ratingAttitude: DatabaseHelper.getInt(fields["ratingAttitude"] as? [String: Any]),
                     ratingQuality: DatabaseHelper.getInt(fields["ratingQuality"] as? [String: Any]),
+                    ratingRequested: DatabaseHelper.getBool(fields["ratingRequested"] as? [String: Any]),
+                    ratingRequestedAt: DatabaseHelper.getInt64(fields["ratingRequestedAt"] as? [String: Any]),
+                    ratingEmailSent: DatabaseHelper.getBool(fields["ratingEmailSent"] as? [String: Any]),
+                    ratingEmailSentAt: DatabaseHelper.getInt64(fields["ratingEmailSentAt"] as? [String: Any]),
                     isAutoRated: DatabaseHelper.getBool(fields["isAutoRated"] as? [String: Any]),
                     reopenCount: DatabaseHelper.getInt(fields["reopenCount"] as? [String: Any]),
-                    isQualityPassed: DatabaseHelper.getBool(fields["isQualityPassed"] as? [String: Any]),
+                    isQualityPassed: fields["isQualityPassed"] != nil ? DatabaseHelper.getBool(fields["isQualityPassed"] as? [String: Any]) : true,
                     source: DatabaseHelper.getString(fields["source"] as? [String: Any]),
+                    externalSenderId: DatabaseHelper.getString(fields["externalSenderId"] as? [String: Any]),
+                    externalThreadId: DatabaseHelper.getString(fields["externalThreadId"] as? [String: Any]),
+                    externalChannelName: DatabaseHelper.getString(fields["externalChannelName"] as? [String: Any]),
                     isInvalid: DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any]),
                     invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any]),
                     previousRating: DatabaseHelper.getInt(fields["previousRating"] as? [String: Any]),
@@ -2111,8 +2118,41 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - ĐÁNH GIÁ CHẤT LƯỢNG (RATE TICKET)
     public func rateTicket(ticketId: String, rating: Int, feedback: String = "", completion: ((Bool) -> Void)? = nil) {
+        let cleanFb = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rating >= 1 && rating <= 5 else {
+            DispatchQueue.main.async { completion?(false) }
+            return
+        }
+        if rating <= 2 && cleanFb.count < 5 {
+            DispatchQueue.main.async { completion?(false) }
+            return
+        }
+        if let localTicket = tickets.first(where: { $0.id == ticketId }), localTicket.effectiveRating > 0 {
+            DispatchQueue.main.async { completion?(false) }
+            return
+        }
         Task {
+            // Đọc lại phiếu mới nhất trên Server để chống ghi đè đánh giá đã thực hiện từ Email/Web
+            var existingClosedAt: Int64 = 0
+            if let getUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)") {
+                var getReq = URLRequest(url: getUrl)
+                getReq.httpMethod = "GET"
+                getReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                if let data = await DatabaseHelper.executeSafeRequest(getReq),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let existingFields = json["fields"] as? [String: Any] {
+                    let remoteRating = DatabaseHelper.getInt(existingFields["rating"] as? [String: Any])
+                    if remoteRating >= 1 && remoteRating <= 5 {
+                        self.fetchTickets()
+                        DispatchQueue.main.async { completion?(false) }
+                        return
+                    }
+                    existingClosedAt = DatabaseHelper.getInt64(existingFields["closedAt"] as? [String: Any])
+                }
+            }
+
             let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let finalClosedAt = existingClosedAt > 0 ? existingClosedAt : now
             let satisfactionDesc: String = {
                 switch rating {
                 case 1: return "Rất không hài lòng"
@@ -2122,13 +2162,15 @@ public class SupportViewModel: ObservableObject {
                 default: return "Rất hài lòng"
                 }
             }()
-            let cleanFb = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
             let fbDetail = cleanFb.isEmpty ? satisfactionDesc : cleanFb
             let finalCloseMsg = "⭐ [Khách hàng đánh giá \(rating)/5★]: \(fbDetail). Phiếu hỗ trợ đã được đóng tự động."
 
-            let fields = "updateMask.fieldPaths=rating&updateMask.fieldPaths=feedback&updateMask.fieldPaths=feedbackAt&updateMask.fieldPaths=status&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=closedByEmail&updateMask.fieldPaths=closedByName&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            let fields = "updateMask.fieldPaths=rating&updateMask.fieldPaths=ratingResponse&updateMask.fieldPaths=ratingResolve&updateMask.fieldPaths=ratingAttitude&updateMask.fieldPaths=ratingQuality&updateMask.fieldPaths=feedback&updateMask.fieldPaths=feedbackAt&updateMask.fieldPaths=status&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=closedByEmail&updateMask.fieldPaths=closedByName&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(fields)"
-            guard let url = URL(string: urlStr) else { completion?(false); return }
+            guard let url = URL(string: urlStr) else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
@@ -2138,10 +2180,14 @@ public class SupportViewModel: ObservableObject {
             let body: [String: Any] = [
                 "fields": [
                     "rating": ["integerValue": String(rating)],
+                    "ratingResponse": ["integerValue": String(rating)],
+                    "ratingResolve": ["integerValue": String(rating)],
+                    "ratingAttitude": ["integerValue": String(rating)],
+                    "ratingQuality": ["integerValue": String(rating)],
                     "feedback": ["stringValue": cleanFb],
                     "feedbackAt": ["integerValue": String(now)],
                     "status": ["stringValue": "CLOSED"],
-                    "closedAt": ["integerValue": String(now)],
+                    "closedAt": ["integerValue": String(finalClosedAt)],
                     "closedByEmail": ["stringValue": user.email],
                     "closedByName": ["stringValue": user.fullName],
                     "lastMessage": ["stringValue": finalCloseMsg],
@@ -2799,8 +2845,8 @@ public class SupportViewModel: ObservableObject {
             let autoFb = "[Hệ thống tự động ghi nhận Rất hài lòng (5★) sau 24h hoàn tất]"
 
             for ticket in candidates {
-                guard ticket.hasAssignee && !ticket.isSelfResolved && ticket.isAutoRateEligible else { continue }
-                let maskStr = "updateMask.fieldPaths=rating&updateMask.fieldPaths=feedback&updateMask.fieldPaths=feedbackAt&updateMask.fieldPaths=isAutoRated&updateMask.fieldPaths=status&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+                guard ticket.rating <= 0 && ticket.hasAssignee && !ticket.isSelfResolved && ticket.isAutoRateEligible else { continue }
+                let maskStr = "updateMask.fieldPaths=rating&updateMask.fieldPaths=ratingResponse&updateMask.fieldPaths=ratingResolve&updateMask.fieldPaths=ratingAttitude&updateMask.fieldPaths=ratingQuality&updateMask.fieldPaths=feedback&updateMask.fieldPaths=feedbackAt&updateMask.fieldPaths=isAutoRated&updateMask.fieldPaths=status&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
                 let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticket.id)?\(maskStr)"
                 guard let url = URL(string: urlStr) else { continue }
 
@@ -2812,6 +2858,10 @@ public class SupportViewModel: ObservableObject {
                 let closedTime = ticket.closedAt > 0 ? ticket.closedAt : now
                 let f: [String: Any] = [
                     "rating": ["integerValue": "5"],
+                    "ratingResponse": ["integerValue": "5"],
+                    "ratingResolve": ["integerValue": "5"],
+                    "ratingAttitude": ["integerValue": "5"],
+                    "ratingQuality": ["integerValue": "5"],
                     "feedback": ["stringValue": autoFb],
                     "feedbackAt": ["integerValue": String(now)],
                     "isAutoRated": ["booleanValue": true],
