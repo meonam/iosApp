@@ -799,7 +799,7 @@ public struct MainContainerView: View {
                     onBack: { currentDestination = .home }
                 )
             } else {
-                AccessDeniedView(
+                AccessRestrictedView(
                     title: "Cấu hình hệ thống",
                     message: "Cấu hình hệ thống cốt lõi chỉ dành cho Quản trị viên hệ thống gốc (Admin).",
                     onBack: { currentDestination = .home }
