@@ -511,7 +511,7 @@ public class HomeViewModel: ObservableObject {
 
     @MainActor
     public func fetchUnreadNotifications() async {
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/notifications?pageSize=30"
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/notifications?pageSize=100"
         guard let url = URL(string: urlStr) else { return }
 
         var request = URLRequest(url: url)
@@ -519,11 +519,11 @@ public class HomeViewModel: ObservableObject {
 
         guard let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
               httpResponse.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let documents = json["documents"] as? [[String: Any]] else {
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return
         }
 
+        let documents = json["documents"] as? [[String: Any]] ?? []
         let readIds = Set(UserDefaults.standard.stringArray(forKey: "notification_read_ids") ?? [])
         let deletedIds = Set(UserDefaults.standard.stringArray(forKey: "notification_deleted_ids") ?? [])
         let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -537,9 +537,12 @@ public class HomeViewModel: ObservableObject {
             let readByList = DatabaseHelper.getStringArray(fields["readBy"] as? [String: Any]).map { $0.lowercased() }
             if readByList.contains(myEmail) { return false }
 
-            // Lọc quyền xem thông báo chuẩn xác theo vai trò & phòng ban
-            let tg = DatabaseHelper.getString(fields["targetGroup"] as? [String: Any]).uppercased()
-            let tp = DatabaseHelper.getString(fields["type"] as? [String: Any]).uppercased()
+            // Lọc quyền xem thông báo đồng bộ 1:1 với SystemNotificationsView.isNotificationVisible
+            let rawTg = DatabaseHelper.getString(fields["targetGroup"] as? [String: Any])
+            let tg = (rawTg.isEmpty ? DatabaseHelper.getString(fields["targetRole"] as? [String: Any]) : rawTg)
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let tp = DatabaseHelper.getString(fields["type"] as? [String: Any])
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let title = DatabaseHelper.getString(fields["title"] as? [String: Any]).lowercased()
             let msg = DatabaseHelper.getString(fields["message"] as? [String: Any]).isEmpty
                 ? DatabaseHelper.getString(fields["body"] as? [String: Any]).lowercased()
@@ -560,9 +563,21 @@ public class HomeViewModel: ObservableObject {
                 return self.user.isAdmin
             }
 
+            // Yêu cầu đặt lại mật khẩu CHỈ Admin & HelpDesk mới được thấy (không đếm vào badge của nhân viên)
+            let isPasswordResetRequest = tp == "PASSWORD_RESET_REQUEST" || tg == "ADMIN_HELPDESK" ||
+                title.contains("yêu cầu đặt lại mật khẩu") || title.contains("yêu cầu cấp lại mật khẩu") ||
+                title.contains("yêu cầu khôi phục mật khẩu") || msg.contains("đã yêu cầu đặt lại mật khẩu") ||
+                title.contains("password reset request") || msg.contains("password reset request")
+
+            if isPasswordResetRequest {
+                return self.user.isAdmin || self.user.isHelpDesk
+            }
+
             if self.user.isAdmin || self.user.isHelpDesk {
                 return true
             }
+
+            if tg == "ADMIN_HELPDESK" { return false }
 
             let cleanDept = (self.user.departmentId.isEmpty ? self.user.donVi : self.user.departmentId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
@@ -583,7 +598,8 @@ public class HomeViewModel: ObservableObject {
             }
             if tg.caseInsensitiveCompare(cleanDept) == .orderedSame { return true }
 
-            let senderEmail = DatabaseHelper.getString(fields["senderEmail"] as? [String: Any]).lowercased()
+            let senderRaw = DatabaseHelper.getString(fields["senderEmail"] as? [String: Any])
+            let senderEmail = (senderRaw.isEmpty ? DatabaseHelper.getString(fields["createdByEmail"] as? [String: Any]) : senderRaw).lowercased()
             if !myEmail.isEmpty && senderEmail == myEmail { return true }
             if !myEmail.isEmpty && msg.contains(myEmail) { return true }
 

@@ -559,16 +559,19 @@ public struct HomeScreenView: View {
                     .foregroundColor(Color.secondary)
                     .lineLimit(1)
 
-                // Tầng 4: SĐT + Bút chì & Nút Đổi mật khẩu
-                HStack(spacing: 6) {
+                // Tầng 4: SĐT + Bút chì & Nút Đổi mật khẩu (luôn giữ SĐT trên 1 dòng không bị rớt chữ số)
+                HStack(spacing: 4) {
                     HStack(spacing: 3) {
                         Image(systemName: "phone.fill")
                             .font(.system(size: 10))
                             .foregroundColor(Color.appPrimaryPink)
 
                         Text(!viewModel.user.phone.isEmpty ? viewModel.user.phone : "Chưa có SĐT")
-                            .font(.system(size: 11))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(!viewModel.user.phone.isEmpty ? Color.primary : Color.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Button(action: {
                             editPhoneInput = viewModel.user.phone
@@ -578,29 +581,32 @@ public struct HomeScreenView: View {
                             Image(systemName: "pencil")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(Color.appPrimaryPink)
-                                .frame(width: 22, height: 22)
+                                .frame(width: 20, height: 20)
                                 .contentShape(Rectangle())
                         }
                     }
+                    .layoutPriority(1)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     // Nút Đổi mật khẩu Pill (Theme adaptive)
                     Button(action: { activeSheet = .changePassword }) {
                         HStack(spacing: 3) {
                             Image(systemName: "lock.fill")
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 9))
                                 .foregroundColor(Color.appPrimaryPink)
                             Text("Đổi mật khẩu")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(Color.appPrimaryPink)
+                                .lineLimit(1)
                         }
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Color.appPrimaryPink.opacity(0.1))
                         .cornerRadius(6)
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.appPrimaryPink.opacity(0.3), lineWidth: 1))
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 // Tầng 5: Đơn vị sở hữu (Bỏ phòng ban, chuẩn dạng: 🏢 Đơn vị: [Mã đơn vị] - [Tên siêu thị/chi nhánh])
@@ -823,7 +829,7 @@ public struct HomeScreenView: View {
         let hasCustomDevicePerm = user.hasPermission("ACCESS_DEVICES")
         let canUseDevice = viewModel.enableDeviceManagement && (!user.isSpecialist || hasCustomDevicePerm)
         let canAddDeviceShortcut = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isManager || user.isDeptStaff || user.isStaff)
-        let canQrScanShortcut = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isManager || user.isDeptStaff || user.isTechnician || user.isHelpDesk)
+        let canQrScanShortcut = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isManager || user.isDeptStaff || user.isStaff || user.isEndUser || user.isTechnician || user.isHelpDesk)
         let canViewDeviceStats = canUseDevice && (user.isAdmin || user.isSuperAdmin || user.isWarehouse || user.isHelpDesk || user.isManager || user.isDeptStaff)
         let canUseAttendance = viewModel.enableAttendance && (!user.isEndUser || hasCustomPersonnelPerm)
 
@@ -841,7 +847,7 @@ public struct HomeScreenView: View {
             .padding(.horizontal, 4)
 
             if user.isEndUser {
-                // Nhân viên đơn vị / Nhân viên phòng ban: Chỉ hiện lối tắt được dùng, không hiện thẻ bị khóa
+                // Nhân viên đơn vị / Nhân viên phòng ban: Gửi hỗ trợ, Quét QR tra cứu tình trạng TB, Thêm TB
                 HStack(spacing: 8) {
                     quickAccessCard(
                         icon: "headphones",
@@ -852,36 +858,40 @@ public struct HomeScreenView: View {
                         onNavigate(.supportHub)
                     }
 
-                    if canAddDeviceShortcut {
+                    if canQrScanShortcut {
                         quickAccessCard(
-                            icon: "plus.app.fill",
-                            label: "Thêm TB",
-                            iconColor: Color(hex: "#2563EB"),
-                            bgColor: Color(hex: "#DBEAFE")
+                            icon: "qrcode.viewfinder",
+                            label: "Quét QR",
+                            iconColor: Color(hex: "#0284C7"),
+                            bgColor: Color(hex: "#E0F2FE")
                         ) {
-                            activeSheet = .addDevice(initialId: "")
+                            activeSheet = .qrScanner
                         }
                     }
                 }
 
-                if user.isDeptStaff && canViewDeviceStats {
+                if canAddDeviceShortcut || (user.isDeptStaff && canViewDeviceStats) {
                     HStack(spacing: 8) {
-                        quickAccessCard(
-                            icon: "qrcode.viewfinder",
-                            label: "Quét QR",
-                            iconColor: Color(hex: "#E11D48"),
-                            bgColor: Color(hex: "#FFE4E6")
-                        ) {
-                            activeSheet = .qrScanner
+                        if canAddDeviceShortcut {
+                            quickAccessCard(
+                                icon: "plus.app.fill",
+                                label: "Thêm TB",
+                                iconColor: Color(hex: "#2563EB"),
+                                bgColor: Color(hex: "#DBEAFE")
+                            ) {
+                                activeSheet = .addDevice(initialId: "")
+                            }
                         }
 
-                        quickAccessCard(
-                            icon: "chart.pie.fill",
-                            label: "Thống kê TB",
-                            iconColor: Color(hex: "#059669"),
-                            bgColor: Color(hex: "#D1FAE5")
-                        ) {
-                            activeSheet = .statistics
+                        if user.isDeptStaff && canViewDeviceStats {
+                            quickAccessCard(
+                                icon: "chart.pie.fill",
+                                label: "Thống kê TB",
+                                iconColor: Color(hex: "#059669"),
+                                bgColor: Color(hex: "#D1FAE5")
+                            ) {
+                                activeSheet = .statistics
+                            }
                         }
                     }
                 }
