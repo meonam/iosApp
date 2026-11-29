@@ -2138,7 +2138,7 @@ public class SupportViewModel: ObservableObject {
                 var getReq = URLRequest(url: getUrl)
                 getReq.httpMethod = "GET"
                 getReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-                if let data = await DatabaseHelper.executeSafeRequest(getReq),
+                if let (data, _) = await DatabaseHelper.executeSafeRequest(getReq),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let existingFields = json["fields"] as? [String: Any] {
                     let remoteRating = DatabaseHelper.getInt(existingFields["rating"] as? [String: Any])
