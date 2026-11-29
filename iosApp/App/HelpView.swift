@@ -19,6 +19,8 @@ public struct HelpView: View {
     @State private var showSafari: Bool = false
     @State private var safariURL: URL? = nil
     @State private var selectedRoleFilter: String = "ADMIN"
+    @State private var openingGuide: String? = nil
+    @State private var guideError: String? = nil
 
     private let allCategories = HelpRepository.getHelpCategories()
 
@@ -50,6 +52,63 @@ public struct HelpView: View {
     // Chỉ Quản trị viên (Admin / Super Admin) mới có quyền lọc xem tài liệu của các vai trò khác
     private var isAdminOnly: Bool {
         return normRole == "ADMIN"
+    }
+
+    private var isHelpDeskOrMgr: Bool {
+        return normRole == "HELPDESK" || normRole == "MANAGER"
+    }
+
+    private var visualManualSpec: (code: String, base: String) {
+        let activeRole = isAdminOnly ? selectedRoleFilter : normRole
+        switch activeRole {
+        case "ADMIN": return ("HDSD-05", "HDSD_05_Quan_Tri_Admin")
+        case "HELPDESK", "MANAGER": return ("HDSD-04", "HDSD_04_Dieu_Phoi_HelpDesk")
+        case "TECH", "WAREHOUSE": return ("HDSD-02", "HDSD_02_Ky_Thuat_Vien_KTV")
+        case "SPECIALIST": return ("HDSD-03", "HDSD_03_Chuyen_Vien_Email")
+        default: return ("HDSD-01", "HDSD_01_Nguoi_Dung_Don_Vi")
+        }
+    }
+
+    private func openSecureGuide(fileName: String) {
+        guard !normRole.isEmpty else { return }
+        let token = authViewModel.currentIdToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            guideError = "Vui lòng đăng nhập lại để xem tài liệu."
+            return
+        }
+        openingGuide = fileName
+        guideError = nil
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let encoded = fileName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fileName
+        guard let url = URL(string: "\(base)/api/guides/access?file=\(encoded)") else {
+            openingGuide = nil
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            DispatchQueue.main.async {
+                self.openingGuide = nil
+                if let error = error {
+                    self.guideError = error.localizedDescription
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 500
+                guard (200...299).contains(status),
+                      let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let relUrl = json["url"] as? String else {
+                    self.guideError = "Không đủ quyền truy cập tài liệu này (HTTP \(status))."
+                    return
+                }
+                let fullUrlStr = relUrl.hasPrefix("http") ? relUrl : "\(base)\(relUrl)"
+                if let target = URL(string: fullUrlStr) {
+                    self.safariURL = target
+                    self.showSafari = true
+                }
+            }
+        }.resume()
     }
 
     private var filteredCategories: [HelpCategory] {
@@ -162,6 +221,75 @@ public struct HelpView: View {
                                                 .foregroundColor(Color.appTextSecondary)
                                         }
                                         Spacer()
+                                    }
+
+                                    // Nút mở Tài liệu Trực quan (HTML dạng cây + PDF A4) theo đúng vai trò (Signed URL 15 phút)
+                                    if !normRole.isEmpty {
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 8) {
+                                                Button(action: {
+                                                    openSecureGuide(fileName: "\(visualManualSpec.base).html")
+                                                }) {
+                                                    Text(openingGuide == "\(visualManualSpec.base).html" ? "Đang mở..." : "📖 HTML trực quan (\(visualManualSpec.code))")
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundColor(.white)
+                                                        .padding(.horizontal, 12)
+                                                        .padding(.vertical, 7)
+                                                        .background(Color.appSecondaryDarkBlue)
+                                                        .cornerRadius(8)
+                                                }
+                                                .disabled(openingGuide != nil)
+
+                                                Button(action: {
+                                                    openSecureGuide(fileName: "\(visualManualSpec.base).pdf")
+                                                }) {
+                                                    Text("📥 Tải PDF (A4)")
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundColor(Color(red: 0.75, green: 0.07, blue: 0.24))
+                                                        .padding(.horizontal, 11)
+                                                        .padding(.vertical, 7)
+                                                        .background(Color(red: 1.0, green: 0.94, blue: 0.95))
+                                                        .cornerRadius(8)
+                                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.99, green: 0.64, blue: 0.69), lineWidth: 1))
+                                                }
+                                                .disabled(openingGuide != nil)
+
+                                                if isHelpDeskOrMgr {
+                                                    Button(action: {
+                                                        openSecureGuide(fileName: "HDSD_01_Nguoi_Dung_Don_Vi.html")
+                                                    }) {
+                                                        Text("HDSD-01 Đơn vị")
+                                                            .font(.system(size: 11.5, weight: .bold))
+                                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                                            .padding(.horizontal, 10)
+                                                            .padding(.vertical, 7)
+                                                            .background(Color.appSurfaceVariant)
+                                                            .cornerRadius(8)
+                                                    }
+                                                    .disabled(openingGuide != nil)
+                                                }
+
+                                                if isAdminOnly {
+                                                    Button(action: {
+                                                        openSecureGuide(fileName: "index.html")
+                                                    }) {
+                                                        Text("Cổng 5 quyển")
+                                                            .font(.system(size: 11.5, weight: .bold))
+                                                            .foregroundColor(Color.appTextPrimary)
+                                                            .padding(.horizontal, 10)
+                                                            .padding(.vertical, 7)
+                                                            .background(Color.appSurfaceVariant)
+                                                            .cornerRadius(8)
+                                                    }
+                                                    .disabled(openingGuide != nil)
+                                                }
+                                            }
+                                        }
+                                        if let gErr = guideError {
+                                            Text("⚠️ \(gErr)")
+                                                .font(.system(size: 11.5))
+                                                .foregroundColor(.red)
+                                        }
                                     }
 
                                     // Lọc vai trò CHỈ hiển thị cho Quản trị viên (Admin / Super Admin)
