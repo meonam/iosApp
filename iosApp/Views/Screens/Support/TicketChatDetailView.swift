@@ -1579,7 +1579,7 @@ public struct TicketChatDetailView: View {
             let initialChar = String((displayName.split(separator: " ").last ?? Substring(displayName)).prefix(1)).uppercased()
 
             HStack {
-                if isMine { Spacer() }
+                if isMine { Spacer(minLength: 48) }
 
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
                     HStack(spacing: 5) {
@@ -1620,7 +1620,7 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                if !isMine { Spacer() }
+                if !isMine { Spacer(minLength: 48) }
             }
         }
         }
@@ -2879,6 +2879,7 @@ fileprivate struct TicketMessageBubbleContentView: View {
             Text(reply)
                 .font(.system(size: 13.5))
                 .foregroundColor(isMine ? Color.white : Color.appTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
 
             if !quote.isEmpty {
@@ -2906,22 +2907,22 @@ fileprivate struct TicketMessageBubbleContentView: View {
                         .font(.system(size: 11.5))
                         .foregroundColor(isMine ? Color.white.opacity(0.8) : Color(hex: "#64748B"))
                         .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .background(isMine ? Color.black.opacity(0.15) : Color(hex: "#F8FAFC"))
                         .cornerRadius(6)
                         .textSelection(.enabled)
                 }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .frame(minWidth: 140, maxWidth: 300, alignment: isMine ? .trailing : .leading)
         .background(isMine ? Color.appPrimaryPink : Color.appSurface)
-        .cornerRadius(14)
+        .cornerRadius(16)
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: 16)
                 .stroke(isMine ? Color.clear : Color.appCardBorder, lineWidth: 1)
         )
+        .frame(maxWidth: UIScreen.main.bounds.width * 0.78, alignment: isMine ? .trailing : .leading)
         .contextMenu {
             Button {
                 UIPasteboard.general.string = text
