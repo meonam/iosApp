@@ -317,7 +317,7 @@ public struct HandoverTicketSheetView: View {
                             .foregroundColor(Color.appTextSecondary)
 
                         if tech.isSpecialist {
-                            let teamName = TicketChatDetailView.formatClusterOrTeamName(tech.toNghiepVu)
+                            let teamName = TicketChatDetailView.formatClusterOrTeamName(tech.departmentName.isEmpty ? tech.maKhuVuc : tech.departmentName)
                             Text(teamName.isEmpty ? "Chuyên viên" : teamName)
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundColor(colorScheme == .dark ? Color(hex: "#D8B4FE") : Color(hex: "#7E22CE"))
