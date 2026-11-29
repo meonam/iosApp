@@ -1504,7 +1504,21 @@ public class SupportViewModel: ObservableObject {
                     departmentId: DatabaseHelper.getString(fields["departmentId"] as? [String: Any]),
                     isSystemMessage: DatabaseHelper.getBool(fields["isSystemMessage"] as? [String: Any]),
                     isInternal: DatabaseHelper.getBool(fields["isInternal"] as? [String: Any]),
-                    attachments: attachmentItems
+                    attachments: attachmentItems,
+                    messageType: {
+                        let t = DatabaseHelper.getString(fields["messageType"] as? [String: Any])
+                        return t.isEmpty ? "TEXT" : t
+                    }(),
+                    callId: DatabaseHelper.getString(fields["callId"] as? [String: Any]),
+                    callStatus: DatabaseHelper.getString(fields["callStatus"] as? [String: Any]),
+                    durationSeconds: Int(DatabaseHelper.getInt64(fields["durationSeconds"] as? [String: Any])),
+                    callerEmail: DatabaseHelper.getString(fields["callerEmail"] as? [String: Any]),
+                    callerName: DatabaseHelper.getString(fields["callerName"] as? [String: Any]),
+                    callerRole: DatabaseHelper.getString(fields["callerRole"] as? [String: Any]),
+                    calleeEmail: DatabaseHelper.getString(fields["calleeEmail"] as? [String: Any]),
+                    calleeName: DatabaseHelper.getString(fields["calleeName"] as? [String: Any]),
+                    calleeRole: DatabaseHelper.getString(fields["calleeRole"] as? [String: Any]),
+                    isSmartQueue: DatabaseHelper.getBool(fields["isSmartQueue"] as? [String: Any])
                 )
             }
 

@@ -848,6 +848,17 @@ public struct SupportMessage: Identifiable, Codable, Hashable {
     public var isSystemMessage: Bool
     public var isInternal: Bool
     public var attachments: [AttachmentItem]
+    public var messageType: String
+    public var callId: String
+    public var callStatus: String
+    public var durationSeconds: Int
+    public var callerEmail: String
+    public var callerName: String
+    public var callerRole: String
+    public var calleeEmail: String
+    public var calleeName: String
+    public var calleeRole: String
+    public var isSmartQueue: Bool
 
     public var text: String {
         get { message }
@@ -872,7 +883,18 @@ public struct SupportMessage: Identifiable, Codable, Hashable {
         avatarUrl: String = "",
         isSystemMessage: Bool = false,
         isInternal: Bool = false,
-        attachments: [AttachmentItem] = []
+        attachments: [AttachmentItem] = [],
+        messageType: String = "TEXT",
+        callId: String = "",
+        callStatus: String = "",
+        durationSeconds: Int = 0,
+        callerEmail: String = "",
+        callerName: String = "",
+        callerRole: String = "",
+        calleeEmail: String = "",
+        calleeName: String = "",
+        calleeRole: String = "",
+        isSmartQueue: Bool = false
     ) {
         self.id = id
         self.senderEmail = senderEmail
@@ -887,6 +909,17 @@ public struct SupportMessage: Identifiable, Codable, Hashable {
         self.isSystemMessage = isSystemMessage
         self.isInternal = isInternal
         self.attachments = attachments
+        self.messageType = messageType
+        self.callId = callId
+        self.callStatus = callStatus
+        self.durationSeconds = durationSeconds
+        self.callerEmail = callerEmail
+        self.callerName = callerName
+        self.callerRole = callerRole
+        self.calleeEmail = calleeEmail
+        self.calleeName = calleeName
+        self.calleeRole = calleeRole
+        self.isSmartQueue = isSmartQueue
     }
 }
 

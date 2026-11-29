@@ -179,7 +179,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         targetName: String,
         callerName: String,
         callerEmail: String,
-        callerRole: String = "KTV"
+        callerRole: String = "KTV",
+        ticketId: String = ""
     ) {
         let cleanCallerEmail = callerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanTargetEmail = targetEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -207,7 +208,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                     targetName: targetName,
                     callerName: callerName,
                     callerEmail: cleanCallerEmail,
-                    callerRole: callerRole
+                    callerRole: callerRole,
+                    ticketId: ticketId
                 )
             }
         }
@@ -218,7 +220,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         targetName: String,
         callerName: String,
         callerEmail: String,
-        callerRole: String
+        callerRole: String,
+        ticketId: String = ""
     ) {
         self.remoteUserEmail = targetEmail
         self.remoteUserName = targetName
@@ -255,7 +258,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                     targetName: targetName,
                     callerName: callerName,
                     callerEmail: callerEmail,
-                    callerRole: callerRole
+                    callerRole: callerRole,
+                    ticketId: ticketId
                 )
                 self.startSignalingPolling()
             }
@@ -278,7 +282,7 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         
         let urlStr = "\(documentsBaseUrl)/companies/\(safeComp):runQuery"
         guard let url = URL(string: urlStr) else {
-            self.startCall(targetEmail: "helpdesk", targetName: "Trực ban HelpDesk", callerName: callerName, callerEmail: cleanCallerEmail, callerRole: callerRole)
+            self.startCall(targetEmail: "helpdesk", targetName: "Trực ban HelpDesk", callerName: callerName, callerEmail: cleanCallerEmail, callerRole: callerRole, ticketId: ticketId)
             return
         }
         
@@ -350,7 +354,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                     targetName: targetAgentName,
                     callerName: callerName,
                     callerEmail: cleanCallerEmail,
-                    callerRole: callerRole
+                    callerRole: callerRole,
+                    ticketId: ticketId
                 )
             }
         }.resume()
@@ -508,35 +513,39 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         targetName: String,
         callerName: String,
         callerEmail: String,
-        callerRole: String
+        callerRole: String,
+        ticketId: String = ""
     ) {
         guard let callId = currentCallId else { return }
         
         let urlStr = "\(documentsBaseUrl)/companies/\(companyId)/calls?documentId=\(callId)"
         guard let url = URL(string: urlStr) else { return }
         
-        let body: [String: Any] = [
-            "fields": [
-                "id": ["stringValue": callId],
-                "callerEmail": ["stringValue": callerEmail],
-                "callerName": ["stringValue": callerName],
-                "callerRole": ["stringValue": callerRole],
-                "calleeEmail": ["stringValue": targetEmail],
-                "targetEmail": ["stringValue": targetEmail],
-                "targetName": ["stringValue": targetName],
-                "companyId": ["stringValue": companyId],
-                "offer": [
-                    "mapValue": [
-                        "fields": [
-                            "type": ["stringValue": "offer"],
-                            "sdp": ["stringValue": sdp.sdp]
-                        ]
+        var fieldsDict: [String: Any] = [
+            "id": ["stringValue": callId],
+            "callerEmail": ["stringValue": callerEmail],
+            "callerName": ["stringValue": callerName],
+            "callerRole": ["stringValue": callerRole],
+            "calleeEmail": ["stringValue": targetEmail],
+            "targetEmail": ["stringValue": targetEmail],
+            "targetName": ["stringValue": targetName],
+            "companyId": ["stringValue": companyId],
+            "offer": [
+                "mapValue": [
+                    "fields": [
+                        "type": ["stringValue": "offer"],
+                        "sdp": ["stringValue": sdp.sdp]
                     ]
-                ],
-                "status": ["stringValue": "RINGING"],
-                "createdAt": ["integerValue": "\(Int64(Date().timeIntervalSince1970 * 1000))"]
-            ]
+                ]
+            ],
+            "status": ["stringValue": "RINGING"],
+            "createdAt": ["integerValue": "\(Int64(Date().timeIntervalSince1970 * 1000))"]
         ]
+        let cleanTid = ticketId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanTid.isEmpty {
+            fieldsDict["ticketId"] = ["stringValue": cleanTid]
+        }
+        let body: [String: Any] = ["fields": fieldsDict]
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

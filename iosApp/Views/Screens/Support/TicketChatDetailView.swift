@@ -491,7 +491,8 @@ public struct TicketChatDetailView: View {
                             targetName: callTargetName,
                             callerName: viewModel.user.fullName,
                             callerEmail: viewModel.user.email,
-                            callerRole: viewModel.user.role
+                            callerRole: viewModel.user.role,
+                            ticketId: currentTicket.id
                         )
                         showCallView = true
                     }) {
@@ -1109,7 +1110,15 @@ public struct TicketChatDetailView: View {
         let subjMsg = currentTicket.subject.trimmingCharacters(in: .whitespacesAndNewlines)
         let creatorEmail = currentTicket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
+        let viewerRoleUp = viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let canViewInternalMsgs = viewModel.user.isAdmin || isHelpDeskOrAdmin || isAssignedToMe ||
+            viewerRoleUp.contains("ADMIN") || viewerRoleUp.contains("HELPDESK") ||
+            viewerRoleUp.contains("KYTHUAT") || viewerRoleUp.contains("KTV") ||
+            viewerRoleUp.contains("TECHNICIAN") || viewerRoleUp.contains("SPECIALIST") ||
+            viewerRoleUp.contains("CHUYENVIEN") || viewerRoleUp.contains("MANAGER")
+
         let displayMessages = viewModel.messages.filter { msg in
+            if msg.isInternal && !canViewInternalMsgs { return false }
             let text = msg.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let isRatingMsg = text.contains("Người dùng đã nghiệm thu và đánh giá") ||
                               text.contains("Khách hàng đánh giá") ||
@@ -1455,6 +1464,9 @@ public struct TicketChatDetailView: View {
     // MARK: - MESSAGE BUBBLE & SYSTEM EVENT PILL (ĐỒNG NHẤT 1:1 ANDROID, WEB & DESKTOP)
     @ViewBuilder
     private func messageBubbleView(_ msg: SupportMessage) -> some View {
+        if msg.messageType.uppercased() == "CALL_LOG" {
+            callLogBubbleView(msg)
+        } else {
         let isSystem = msg.isSystemMessage ||
             msg.senderEmail.lowercased() == "system" ||
             msg.senderEmail.lowercased().starts(with: "system") ||
@@ -1600,6 +1612,142 @@ public struct TicketChatDetailView: View {
 
                 if !isMine { Spacer() }
             }
+        }
+        }
+    }
+
+    @ViewBuilder
+    private func callLogBubbleView(_ msg: SupportMessage) -> some View {
+        let me = myEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cEmail = (msg.callerEmail.isEmpty ? msg.senderEmail : msg.callerEmail).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tEmail = msg.calleeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cName = (msg.callerName.isEmpty ? (msg.senderName.isEmpty ? "Người gọi" : msg.senderName) : msg.callerName).trimmingCharacters(in: .whitespacesAndNewlines)
+        let tName = (msg.calleeName.isEmpty ? "Người nhận" : msg.calleeName).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cStatus = msg.callStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let durSec = msg.durationSeconds
+        let isMissed = cStatus == "MISSED" || cStatus == "REJECTED" || cStatus == "CANCELLED" || durSec <= 0
+        let isMeCaller = !me.isEmpty && cEmail == me
+        let isMeCallee = !me.isEmpty && tEmail == me
+        let isThirdParty = !isMeCaller && !isMeCallee
+
+        let callTitle: String = {
+            if isMeCaller && isMissed {
+                if cStatus == "REJECTED" { return "Người nhận từ chối" }
+                if cStatus == "CANCELLED" { return "Đã hủy cuộc gọi" }
+                return "Cuộc gọi đi bị nhỡ"
+            }
+            if isMeCaller { return "Cuộc gọi thoại đi" }
+            if isMeCallee && isMissed { return "Bạn bị nhỡ" }
+            if isMeCallee { return "Cuộc gọi thoại đến" }
+            return isMissed ? "Cuộc gọi nhỡ" : "Cuộc gọi thoại"
+        }()
+
+        let durText: String = {
+            if isMissed { return "Cuộc gọi thoại" }
+            let h = durSec / 3600
+            let m = (durSec % 3600) / 60
+            let s = durSec % 60
+            if h > 0 { return m > 0 ? "\(h) giờ \(m) phút" : "\(h) giờ" }
+            if m > 0 { return s > 0 ? "\(m) phút \(s) giây" : "\(m) phút" }
+            return "\(s) giây"
+        }()
+
+        let cbEmail = isMeCaller ? tEmail : (isMeCallee ? cEmail : "")
+        let cbName = isMeCaller ? tName : (isMeCallee ? cName : "")
+        let cbRole = isMeCaller ? msg.calleeRole : (isMeCallee ? msg.callerRole : "")
+        let isTargetAdmin = cbEmail.contains("admin@") || cbRole.uppercased().contains("ADMIN") || cbName.lowercased() == "admin"
+        let isCallerHd = viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
+        let canCallBack = !isClosed && !isThirdParty && (!cbEmail.isEmpty || msg.isSmartQueue) && (!isTargetAdmin || isCallerHd)
+        let timeStr = msg.timestamp > 0 ? formatMessageTime(msg.timestamp) : ""
+
+        HStack {
+            if isMeCaller { Spacer(minLength: 40) }
+            VStack(alignment: isMeCaller ? .trailing : .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if msg.isInternal {
+                            Text("🔒 Nội bộ IT")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(Color(hex: "#92400E"))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: "#FFFBEB"))
+                                .cornerRadius(999)
+                                .overlay(RoundedRectangle(cornerRadius: 999).stroke(Color(hex: "#FDE68A"), lineWidth: 1))
+                        }
+
+                        Text(callTitle)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(isMissed ? Color(hex: "#B91C1C") : Color(hex: "#0F172A"))
+
+                        HStack(spacing: 6) {
+                            Image(systemName: isMissed ? "phone.down.fill" : (isMeCaller ? "phone.arrow.up.right" : (isMeCallee ? "phone.arrow.down.left" : "phone.fill")))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(isMissed ? Color(hex: "#DC2626") : Color(hex: "#16A34A"))
+                            Text(durText)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(Color(hex: "#475569"))
+                        }
+
+                        Text(isMeCaller ? "Tới: \(tName)" : (isMeCallee ? "Từ: \(cName)" : "\(cName) → \(tName)"))
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(hex: "#94A3B8"))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+
+                    if canCallBack {
+                        Divider().padding(.horizontal, 12)
+                        Button(action: {
+                            WebRtcCallManager.shared.companyId = viewModel.companyId
+                            WebRtcCallManager.shared.idToken = viewModel.idToken
+                            if msg.isSmartQueue && isMeCaller {
+                                WebRtcCallManager.shared.startSmartQueueCall(
+                                    companyId: viewModel.companyId,
+                                    callerEmail: viewModel.user.email,
+                                    callerName: viewModel.user.fullName,
+                                    callerRole: viewModel.user.role,
+                                    ticketId: currentTicket.id
+                                )
+                            } else if !cbEmail.isEmpty {
+                                WebRtcCallManager.shared.startCall(
+                                    targetEmail: cbEmail,
+                                    targetName: cbName,
+                                    callerName: viewModel.user.fullName,
+                                    callerEmail: viewModel.user.email,
+                                    callerRole: viewModel.user.role,
+                                    ticketId: currentTicket.id
+                                )
+                            }
+                            showCallView = true
+                        }) {
+                            Text("Gọi lại")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#1D6CE0"))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                }
+                .frame(minWidth: 195, maxWidth: 255, alignment: .leading)
+                .background(Color.white)
+                .cornerRadius(14)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+
+                if !timeStr.isEmpty {
+                    Text(timeStr)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(Color(hex: "#475569"))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color(hex: "#E2E8F0"))
+                        .cornerRadius(999)
+                }
+            }
+            if !isMeCaller { Spacer(minLength: 40) }
         }
     }
 
