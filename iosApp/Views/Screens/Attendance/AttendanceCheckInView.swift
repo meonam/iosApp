@@ -9,6 +9,9 @@ public struct AttendanceCheckInView: View {
     public var onNavigateToReport: (() -> Void)? = nil
 
     @State private var showGuideDialog = false
+    @State private var showGpsDetailSheet = false
+    @State private var showNoteSheet = false
+    @State private var isPulsing = false
 
     public init(
         user: User,
@@ -73,44 +76,10 @@ public struct AttendanceCheckInView: View {
                     } else if !canAccessAttendance {
                         restrictedAccessView
                     } else {
-                        ScrollView {
-                            VStack(spacing: 14) {
-                                // 1. ĐỒNG HỒ ĐIỆN TỬ & THÔNG TIN NHÂN VIÊN
-                                clockAndEmployeeCard
-
-                                // 2. CHỌN CA LÀM VIỆC & LỊCH PHÂN CA
-                                shiftSelectionCard
-
-                                // 3. CẶP THẺ CHECK-IN / CHECK-OUT
-                                actionCardsView
-
-                                // 3b. THẺ TRỰC CA & SẴN SÀNG NHẬN VIỆC (CÁCH 2)
-                                onDutySwitchCard
-
-                                // 4. THẺ TỔNG KẾT CA HÔM NAY (KHI ĐÃ CHECK-OUT)
-                                if let rec = viewModel.todayRecord, rec.isCheckedOut {
-                                    shiftSummaryCard(record: rec)
-                                }
-
-                                // 5. GHI CHÚ ĐIỂM DANH
-                                noteInputField
-
-                                // 6. NÚT MỞ MÀN HÌNH LỊCH SỬ CHẤM CÔNG
-                                historyNavigationCard
-
-                                // 7. NÚT MỞ BÁO CÁO CÔNG TÁC PHÍ & KPI (CHO ADMIN / HELPDESK)
-                                if canAccessReport {
-                                    reportNavigationCard
-                                }
-
-                                Spacer(minLength: 32)
-                            }
-                            .padding(16)
-                        }
-                        .refreshable {
-                            viewModel.loadInitialData()
-                            viewModel.refreshLocation()
-                        }
+                        zeroScrollAttendanceBody
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8))
                     }
                 }
 
@@ -131,9 +100,18 @@ public struct AttendanceCheckInView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
+        .sheet(isPresented: $showGpsDetailSheet) {
+            gpsDetailSheetView
+        }
+        .sheet(isPresented: $showNoteSheet) {
+            noteEditorSheetView
+        }
         .onAppear {
             viewModel.loadInitialData()
             viewModel.refreshLocation()
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
         }
         .onChange(of: viewModel.selectedShiftType) { _ in
             viewModel.fetchTodayAttendance()
@@ -190,6 +168,502 @@ public struct AttendanceCheckInView: View {
             .frame(height: 56)
         }
         .background(Color(hex: "#002A8F"))
+    }
+
+    // MARK: - ZERO-SCROLL SINGLE VIEWPORT BODY (ĐỒNG BỘ 1:1 ANDROID)
+    private var activeShiftTimes: (String, String) {
+        switch viewModel.selectedShiftType {
+        case "SHIFT_1": return (viewModel.travelConfig.shift1CheckInTime, viewModel.travelConfig.shift1CheckOutTime)
+        case "SHIFT_2": return (viewModel.travelConfig.shift2CheckInTime, viewModel.travelConfig.shift2CheckOutTime)
+        case "NIGHT", "SHIFT_3": return (viewModel.travelConfig.nightCheckInTime, viewModel.travelConfig.nightCheckOutTime)
+        default: return (viewModel.travelConfig.standardCheckInTime, viewModel.travelConfig.standardCheckOutTime)
+        }
+    }
+
+    private var activeShiftShortLabel: String {
+        switch viewModel.selectedShiftType {
+        case "SHIFT_1": return "Ca 1 (Sáng)"
+        case "SHIFT_2": return "Ca 2 (Chiều)"
+        case "NIGHT", "SHIFT_3": return "Ca 3 (Đêm)"
+        default: return "Hành chính"
+        }
+    }
+
+    private var zeroScrollAttendanceBody: some View {
+        VStack(spacing: 10) {
+            compactHeaderCard
+            compactShiftBar
+            Spacer(minLength: 4)
+            heroPunchButtonSection
+            Spacer(minLength: 4)
+            compactOnDutyBar
+            compactFooterRow
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var compactHeaderCard: some View {
+        let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
+        let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
+        let isOnDutyNow = isCheckedIn && !isCheckedOut
+        let displayName = viewModel.userName.isEmpty ? viewModel.user.email : viewModel.userName
+        let initials = displayName.components(separatedBy: " ").compactMap { $0.first }.suffix(2).map { String($0) }.joined()
+        let subParts: [String] = [
+            viewModel.userMnv.isEmpty ? nil : "MNV: \(viewModel.userMnv)",
+            !viewModel.userDonVi.isEmpty ? viewModel.userDonVi : (!viewModel.userDeptName.isEmpty ? viewModel.userDeptName : nil)
+        ].compactMap { $0 }
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.22)).frame(width: 30, height: 30)
+                    Text(initials.isEmpty ? "NV" : initials)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(displayName)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    if !subParts.isEmpty {
+                        Text(subParts.joined(separator: " • "))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Text(isCheckedOut ? "✅ Đã tan ca" : (isOnDutyNow ? "🟢 Đang trực" : "⚪ Chưa vào ca"))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        isCheckedOut ? Color(hex: "#2563EB").opacity(0.38) :
+                        (isOnDutyNow ? Color(hex: "#16A34A").opacity(0.38) : Color.white.opacity(0.14))
+                    )
+                    .overlay(
+                        Capsule().stroke(
+                            isCheckedOut ? Color(hex: "#93C5FD") :
+                            (isOnDutyNow ? Color(hex: "#4ADE80") : Color.white.opacity(0.25)),
+                            lineWidth: 1
+                        )
+                    )
+                    .clipShape(Capsule())
+            }
+
+            VStack(spacing: 2) {
+                Text(viewModel.currentTimeString.isEmpty ? "08:00:00" : viewModel.currentTimeString)
+                    .font(.system(size: 34, weight: .black, design: .monospaced))
+                    .foregroundColor(.white)
+                    .tracking(2)
+
+                let dateLine: String = {
+                    let base = viewModel.currentDateString.isEmpty ? "Hôm nay" : viewModel.currentDateString
+                    if viewModel.scheduledShiftCode.isEmpty { return base }
+                    let sched = viewModel.isScheduledOffDay ? "Lịch: Nghỉ (\(viewModel.scheduledShiftCode))" : "Phân ca: \(viewModel.scheduledShiftCode)"
+                    return "\(base) • \(sched)"
+                }()
+                Text(dateLine)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(Color(hex: "#FDE68A"))
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 8) {
+                Button(action: { showGpsDetailSheet = true }) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor((viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#F87171") : Color(hex: "#4ADE80"))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            if let dist = viewModel.distanceToWorkMeters {
+                                let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở" : viewModel.nearestCheckInTargetName
+                                Text(viewModel.isWithinGeofence ? "✓ Trong vùng • \(targetLabel) (\(Int(dist))m)" : "⚠ Ngoài vùng • \(targetLabel) (\(Int(dist))m)")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(viewModel.isWithinGeofence ? Color(hex: "#86EFAC") : Color(hex: "#FCA5A5"))
+                                    .lineLimit(1)
+                                Text(viewModel.currentAddress)
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Color.white.opacity(0.72))
+                                    .lineLimit(1)
+                            } else {
+                                Text(viewModel.currentAddress)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(Color.white.opacity(0.92))
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Button(action: {
+                    viewModel.refreshLocation()
+                    viewModel.fetchTravelExpenseConfig()
+                    viewModel.fetchTodayAttendance()
+                }) {
+                    ZStack {
+                        Circle().fill(Color(hex: "#F40266")).frame(width: 28, height: 28)
+                        if viewModel.isLocating {
+                            ProgressView().tint(.white).scaleEffect(0.65)
+                        } else {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color.black.opacity(0.24))
+            .cornerRadius(10)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color(hex: "#002A8F"))
+        .cornerRadius(18)
+        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
+    }
+
+    private var compactShiftBar: some View {
+        let pills: [(code: String, label: String, color: Color)] = [
+            ("HC", "Hành chính", Color(hex: "#059669")),
+            ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
+            ("SHIFT_2", "Ca 2", Color(hex: "#2563EB")),
+            ("NIGHT", "Ca 3", Color(hex: "#7C3AED"))
+        ]
+        return HStack(spacing: 6) {
+            ForEach(pills, id: \.code) { p in
+                let isSelected = viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY")
+                Button(action: {
+                    if !viewModel.isSubmitting {
+                        viewModel.selectedShiftType = p.code
+                    }
+                }) {
+                    Text(p.label)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(isSelected ? .white : Color.appTextPrimary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(isSelected ? p.color : Color.appSurface)
+                        .cornerRadius(10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(isSelected ? p.color : Color.appCardBorder, lineWidth: 1)
+                        )
+                }
+            }
+        }
+    }
+
+    private var heroPunchButtonSection: some View {
+        let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
+        let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
+        let isOnDutyNow = isCheckedIn && !isCheckedOut
+
+        let primaryColor: Color = isCheckedOut ? Color(hex: "#16A34A") :
+            (isOnDutyNow ? Color(hex: "#2563EB") :
+                (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981")))
+        let secondaryColor: Color = isCheckedOut ? Color(hex: "#15803D") :
+            (isOnDutyNow ? Color(hex: "#1D4ED8") :
+                (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669")))
+        let (inTime, outTime) = activeShiftTimes
+
+        return VStack(spacing: 8) {
+            ZStack {
+                if !isCheckedOut {
+                    Circle()
+                        .fill(primaryColor.opacity(isPulsing ? 0.06 : 0.26))
+                        .frame(width: 170, height: 170)
+                        .scaleEffect(isPulsing ? 1.12 : 1.0)
+                }
+
+                Circle()
+                    .fill(primaryColor.opacity(0.14))
+                    .frame(width: 158, height: 158)
+
+                Button(action: {
+                    if isCheckedOut {
+                        onNavigateToHistory?()
+                    } else if isOnDutyNow {
+                        viewModel.performCheckOut()
+                    } else {
+                        viewModel.performCheckIn()
+                    }
+                }) {
+                    ZStack {
+                        Circle()
+                            .fill(LinearGradient(colors: [primaryColor, secondaryColor], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 140, height: 140)
+                            .shadow(color: primaryColor.opacity(0.35), radius: 10, y: 5)
+
+                        if viewModel.isSubmitting {
+                            ProgressView().tint(.white).scaleEffect(1.2)
+                        } else {
+                            VStack(spacing: 4) {
+                                Image(systemName: isCheckedOut ? "checkmark.circle.fill" : (isOnDutyNow ? "arrow.right.from.line" : (viewModel.selectedShiftType == "NIGHT" ? "moon.stars.fill" : "arrow.right.to.line")))
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundColor(.white)
+
+                                Text(isCheckedOut ? "HOÀN TẤT" : (isOnDutyNow ? "TAN CA" : "VÀO CA"))
+                                    .font(.system(size: 18, weight: .black))
+                                    .foregroundColor(.white)
+                                    .tracking(0.8)
+
+                                Text(isCheckedOut ? (viewModel.todayRecord?.workHoursFormatted ?? "") : "\(inTime) – \(outTime)")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(Color.white.opacity(0.9))
+                            }
+                        }
+                    }
+                }
+                .disabled(viewModel.isSubmitting)
+            }
+            .frame(height: 178)
+
+            HStack(spacing: 8) {
+                Text(
+                    isCheckedOut ? "Ca \(activeShiftShortLabel) đã hoàn thành" :
+                    (isOnDutyNow ? "Đang làm \(activeShiftShortLabel) • Chạm để tan ca" : "Chạm để vào ca \(activeShiftShortLabel)")
+                )
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(Color.appTextSecondary)
+                .lineLimit(1)
+
+                Button(action: { showNoteSheet = true }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(viewModel.noteInput.isEmpty ? "Ghi chú" : "Có ghi chú")
+                            .font(.system(size: 10.5, weight: .bold))
+                    }
+                    .foregroundColor(viewModel.noteInput.isEmpty ? Color.appTextSecondary : Color(hex: "#F40266"))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(viewModel.noteInput.isEmpty ? Color.appSurface : Color(hex: "#F40266").opacity(0.14))
+                    .overlay(Capsule().stroke(viewModel.noteInput.isEmpty ? Color.appCardBorder : Color(hex: "#F40266"), lineWidth: 1))
+                    .clipShape(Capsule())
+                }
+            }
+        }
+    }
+
+    private var compactOnDutyBar: some View {
+        let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
+        let switchChecked = isOnDutyNow ? true : viewModel.isOnDuty
+        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting
+
+        return HStack(spacing: 8) {
+            Image(systemName: switchChecked ? "headphones" : "headset.slash")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(switchChecked ? (isOnDutyNow ? Color(hex: "#16A34A") : Color(hex: "#D97706")) : .gray)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(isOnDutyNow ? "Trực ca / Nhận việc 🔒" : "Trực tăng cường ngoài giờ")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Color.appTextPrimary)
+                    .lineLimit(1)
+                Text(
+                    isOnDutyNow ? "Tự động bật trong ca \(viewModel.selectedShiftType)" :
+                    (viewModel.isOnDuty ? "⚡ Đang mở nhận việc ngoài giờ" : "Gạt bật để nhận điều phối ngoài ca")
+                )
+                .font(.system(size: 10))
+                .foregroundColor(Color.appTextSecondary)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Toggle("", isOn: Binding(
+                get: { switchChecked },
+                set: { newVal in
+                    if switchEnabled { viewModel.setManualOnDuty(isOnDuty: newVal) }
+                }
+            ))
+            .labelsHidden()
+            .scaleEffect(0.85)
+            .tint(isOnDutyNow ? Color(hex: "#16A34A") : Color(hex: "#EAB308"))
+            .disabled(!switchEnabled)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(
+            switchChecked ? Color.dynamic(light: "#F0FDF4", dark: "#064E3B").opacity(0.45) : Color.appSurface
+        )
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(switchChecked ? (isOnDutyNow ? Color(hex: "#16A34A") : Color(hex: "#EAB308")) : Color.appCardBorder, lineWidth: 1)
+        )
+        .opacity(switchEnabled ? 1.0 : 0.88)
+    }
+
+    private var compactFooterRow: some View {
+        let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
+        let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
+
+        return HStack(spacing: 10) {
+            Button(action: { onNavigateToHistory?() }) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().fill(Color(hex: "#16A34A").opacity(0.12)).frame(width: 30, height: 30)
+                        Image(systemName: "arrow.right.to.line")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color(hex: "#16A34A"))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Giờ vào")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color.appTextSecondary)
+                        Text(isCheckedIn ? (viewModel.todayRecord?.checkInTimeFormatted ?? "--:--") : "--:--")
+                            .font(.system(size: 15.5, weight: .heavy))
+                            .foregroundColor(isCheckedIn ? Color(hex: "#15803D") : Color.appTextSecondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.appSurface)
+                .cornerRadius(14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(isCheckedIn ? Color(hex: "#16A34A").opacity(0.5) : Color.appCardBorder, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button(action: { onNavigateToHistory?() }) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().fill(Color(hex: "#2563EB").opacity(0.12)).frame(width: 30, height: 30)
+                        Image(systemName: "arrow.right.from.line")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color(hex: "#2563EB"))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(isCheckedOut ? "Giờ ra • \(viewModel.todayRecord?.workHoursFormatted ?? "")" : "Giờ ra • \(viewModel.totalMonthDays)c/tháng")
+                            .font(.system(size: 10))
+                            .foregroundColor(Color.appTextSecondary)
+                            .lineLimit(1)
+                        Text(isCheckedOut ? (viewModel.todayRecord?.checkOutTimeFormatted ?? "--:--") : "--:--")
+                            .font(.system(size: 15.5, weight: .heavy))
+                            .foregroundColor(isCheckedOut ? Color(hex: "#1D4ED8") : Color.appTextSecondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.appSurface)
+                .cornerRadius(14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(isCheckedOut ? Color(hex: "#2563EB").opacity(0.5) : Color.appCardBorder, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var gpsDetailSheetView: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("📍 Địa chỉ GPS hiện tại")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.secondary)
+                    Text(viewModel.currentAddress)
+                        .font(.system(size: 14))
+                }
+
+                if let dist = viewModel.distanceToWorkMeters {
+                    Divider()
+                    let maxR = viewModel.effectiveGeofenceRadius > 0 ? viewModel.effectiveGeofenceRadius : viewModel.travelConfig.geofenceRadiusMeters
+                    let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở công ty" : viewModel.nearestCheckInTargetName
+                    Text(
+                        viewModel.isWithinGeofence
+                            ? "✅ Trong bán kính cho phép\nTrụ sở: \(targetLabel) (\(Int(dist))m / \(Int(maxR))m)"
+                            : "⛔ Ngoài bán kính cho phép\nGần nhất: \(targetLabel) (\(Int(dist))m > \(Int(maxR))m)"
+                    )
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(viewModel.isWithinGeofence ? Color(hex: "#15803D") : Color(hex: "#DC2626"))
+                }
+
+                Divider()
+                Text("🏛️ Phòng ban: \(viewModel.userDeptName.isEmpty ? (viewModel.userDeptId.isEmpty ? "—" : viewModel.userDeptId) : viewModel.userDeptName)")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                Text("🏬 Đơn vị: \(viewModel.userDonVi.isEmpty ? "—" : viewModel.userDonVi)")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+
+                Spacer()
+
+                Button(action: {
+                    viewModel.refreshLocation()
+                    showGpsDetailSheet = false
+                }) {
+                    Text("Làm mới tọa độ GPS")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "#F40266"))
+                        .cornerRadius(12)
+                }
+            }
+            .padding(20)
+            .navigationTitle("Chi tiết định vị GPS")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Đóng") { showGpsDetailSheet = false }
+                }
+            }
+        }
+    }
+
+    private var noteEditorSheetView: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Ghi chú cho ca làm việc (tùy chọn)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+
+                TextField("vd: Đi công tác / Sửa máy tại chi nhánh...", text: $viewModel.noteInput)
+                    .padding(12)
+                    .background(Color.appSurface)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("Ghi chú điểm danh")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if !viewModel.noteInput.isEmpty {
+                        Button("Xóa", role: .destructive) {
+                            viewModel.noteInput = ""
+                            showNoteSheet = false
+                        }
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Xong") { showNoteSheet = false }
+                        .fontWeight(.bold)
+                }
+            }
+        }
     }
 
     // MARK: - 1. CLOCK & EMPLOYEE CARD (XANH ĐẬM #002A8F)
