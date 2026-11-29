@@ -145,10 +145,19 @@ public struct User: Identifiable, Codable, Hashable {
         SuperAdminConfig.isSuperAdmin(email: email, role: role)
     }
 
-    public var isAdmin: Bool {
+    public var isSecondaryAdmin: Bool {
+        let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return r == "ADMIN_OPS"
+    }
+
+    public var isSystemAdmin: Bool {
         if isSuperAdmin { return true }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return r == "ADMIN" || r == "QUANTRI" || r == "QUAN_TRI" || r == "QUANTRIVIEN"
+    }
+
+    public var isAdmin: Bool {
+        return isSystemAdmin || isSecondaryAdmin
     }
 
     public var isHelpDesk: Bool {
@@ -213,6 +222,7 @@ public struct User: Identifiable, Codable, Hashable {
     }
 
     public var roleTitle: String {
+        if isSecondaryAdmin { return "Admin vận hành (Admin thứ 2)" }
         if isAdmin { return "Quản trị viên (Admin)" }
         if isHelpDesk { return "Phòng Helpdesk" }
         if isWarehouse { return "Quản trị kho" }

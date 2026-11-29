@@ -536,7 +536,7 @@ public struct AppSidebarDrawer: View {
                                         onSelect(.peripherals)
                                     }
                                 }
-                                if isAdmin {
+                                if user.isSystemAdmin {
                                     drawerItemRow(
                                         title: "Cấu hình hệ thống",
                                         icon: "gearshape.fill",

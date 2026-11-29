@@ -398,7 +398,8 @@ public struct UserManagementView: View {
                         .foregroundColor(Color.appSecondaryDarkBlue)
 
                     Menu {
-                        Button("Quản trị viên (ADMIN)") { addRole = "ADMIN" }
+                        Button("Quản trị viên hệ thống (ADMIN)") { addRole = "ADMIN" }
+                        Button("Admin vận hành - Admin thứ 2 (ADMIN_OPS)") { addRole = "ADMIN_OPS" }
                         Button("Helpdesk (HELPDESK)") { addRole = "HELPDESK" }
                         Button("Quản trị kho (WAREHOUSE)") { addRole = "WAREHOUSE" }
                         Button("Trưởng / Phó phòng (MANAGER)") { addRole = "MANAGER" }

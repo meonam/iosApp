@@ -197,7 +197,7 @@ public struct HomeScreenView: View {
                         .zIndex(80)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        if viewModel.user.isAdmin || viewModel.user.isSuperAdmin {
+                        if viewModel.user.isSystemAdmin {
                             overflowMenuItem(
                                 title: "Cấu hình hệ thống",
                                 icon: "gearshape.fill",

@@ -793,10 +793,18 @@ public struct MainContainerView: View {
             )
 
         case .systemSettings:
-            SystemSettingsView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
+            if user.isSystemAdmin {
+                SystemSettingsView(
+                    viewModel: adminViewModel,
+                    onBack: { currentDestination = .home }
+                )
+            } else {
+                AccessDeniedView(
+                    title: "Cấu hình hệ thống",
+                    message: "Cấu hình hệ thống cốt lõi chỉ dành cho Quản trị viên hệ thống gốc (Admin).",
+                    onBack: { currentDestination = .home }
+                )
+            }
 
         case .appInfo:
             InfoView(
