@@ -1195,15 +1195,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "att_\(cleanDate)_\(cleanEmail)_\(shift)"
             ]
 
-            // Nếu là ca đêm và đang là buổi sáng, thử kiểm tra ca đêm hôm qua (Android lines 135-158)
+            // Nếu đang là buổi sáng (<14:00), LUÔN kiểm tra ca đêm hôm qua chưa tan ca (kể cả khi hôm nay là ngày nghỉ NC)
             let hour = Calendar.current.component(.hour, from: Date())
-            if (shift == "NIGHT" || shift == "SHIFT_3") && hour < 14 {
+            if hour < 14 {
                 if let yest = Calendar.current.date(byAdding: .day, value: -1, to: Date()) {
                     let yFmt = DateFormatter()
                     yFmt.dateFormat = "yyyyMMdd"
                     let yStr = yFmt.string(from: yest)
-                    docIdsToTry.append("att_\(yStr)_\(cleanEmail)_\(shift)")
                     docIdsToTry.append("att_\(yStr)_\(cleanEmail)_NIGHT")
+                    docIdsToTry.append("att_\(yStr)_\(cleanEmail)_SHIFT_3")
                 }
             }
 

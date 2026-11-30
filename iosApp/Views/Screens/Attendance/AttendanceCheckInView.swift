@@ -13,6 +13,7 @@ public struct AttendanceCheckInView: View {
     @State private var showNoteSheet = false
     @State private var isPulsing = false
     @State private var shiftGuardNotice: String? = nil
+    @State private var primaryShiftCompletedToday = false
 
     public init(
         user: User,
@@ -225,7 +226,7 @@ public struct AttendanceCheckInView: View {
         guard let primary = scheduledPrimaryShift else { return true }
         if targetCode == primary { return true }
         if !viewModel.isOnDuty { return false }
-        let isPrimaryDone = isCheckedOut && (viewModel.selectedShiftType == primary || (primary == "HC" && viewModel.selectedShiftType == "DAY"))
+        let isPrimaryDone = primaryShiftCompletedToday || (isCheckedOut && (viewModel.selectedShiftType == primary || (primary == "HC" && viewModel.selectedShiftType == "DAY")))
         switch primary {
         case "SHIFT_1": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
         case "SHIFT_2": return targetCode == "SHIFT_1" || targetCode == "NIGHT"
@@ -279,6 +280,27 @@ public struct AttendanceCheckInView: View {
         .onChange(of: viewModel.isOnDuty) { newVal in
             if !newVal, viewModel.todayRecord?.isCheckedIn != true, let primary = scheduledPrimaryShift {
                 viewModel.selectedShiftType = primary
+            }
+        }
+        .onChange(of: viewModel.todayRecord?.id) { _ in
+            guard let rec = viewModel.todayRecord else { return }
+            if rec.isCheckedIn && !rec.isCheckedOut && !rec.shiftType.isEmpty {
+                let norm = rec.shiftType == "SHIFT_3" ? "NIGHT" : rec.shiftType
+                if viewModel.selectedShiftType != norm {
+                    viewModel.selectedShiftType = norm
+                }
+            }
+            if rec.isCheckedOut {
+                if scheduledPrimaryShift == nil || rec.shiftType == scheduledPrimaryShift || (scheduledPrimaryShift == "HC" && rec.shiftType == "DAY") {
+                    primaryShiftCompletedToday = true
+                }
+            }
+        }
+        .onChange(of: viewModel.todayRecord?.isCheckedOut) { done in
+            if done == true, let rec = viewModel.todayRecord {
+                if scheduledPrimaryShift == nil || rec.shiftType == scheduledPrimaryShift || (scheduledPrimaryShift == "HC" && rec.shiftType == "DAY") {
+                    primaryShiftCompletedToday = true
+                }
             }
         }
         .alert("Thông báo phân ca", isPresented: Binding(
