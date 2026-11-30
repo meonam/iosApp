@@ -14,6 +14,9 @@ public struct AttendanceCheckInView: View {
     @State private var isPulsing = false
     @State private var shiftGuardNotice: String? = nil
     @State private var primaryShiftCompletedToday = false
+    @State private var showEarlyCheckoutSheet = false
+    @State private var earlyCheckoutMinutes = 0
+    @State private var earlyCheckoutReason = ""
 
     public init(
         user: User,
@@ -107,6 +110,9 @@ public struct AttendanceCheckInView: View {
         }
         .sheet(isPresented: $showNoteSheet) {
             noteEditorSheetView
+        }
+        .sheet(isPresented: $showEarlyCheckoutSheet) {
+            earlyCheckoutWarningSheetView
         }
         .onAppear {
             viewModel.loadInitialData()
@@ -550,7 +556,23 @@ public struct AttendanceCheckInView: View {
                     } else if isCheckedOut {
                         onNavigateToHistory?()
                     } else if isOnDutyNow {
-                        viewModel.performCheckOut()
+                        let cal = Calendar.current
+                        let curHour = cal.component(.hour, from: Date())
+                        let curMin = cal.component(.minute, from: Date())
+                        let parts = outTime.split(separator: ":")
+                        let cfgHour = parts.count > 0 ? (Int(parts[0]) ?? 17) : 17
+                        let cfgMin = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+                        let isNight = viewModel.selectedShiftType == "NIGHT" || viewModel.selectedShiftType == "SHIFT_3"
+                        let minsEarly: Int = isNight
+                            ? (curHour >= 18 ? ((24 - curHour) * 60 - curMin) + (cfgHour * 60 + cfgMin) : (cfgHour * 60 + cfgMin) - (curHour * 60 + curMin))
+                            : (cfgHour * 60 + cfgMin) - (curHour * 60 + curMin)
+                        if minsEarly > 0 {
+                            earlyCheckoutMinutes = minsEarly
+                            earlyCheckoutReason = ""
+                            showEarlyCheckoutSheet = true
+                        } else {
+                            viewModel.performCheckOut()
+                        }
                     } else if !isShiftAllowed(viewModel.selectedShiftType) {
                         shiftGuardNotice = shiftBlockedReason(viewModel.selectedShiftType)
                     } else {
@@ -787,6 +809,75 @@ public struct AttendanceCheckInView: View {
                     Button("Đóng") { showGpsDetailSheet = false }
                 }
             }
+        }
+    }
+
+    private var earlyCheckoutWarningSheetView: some View {
+        let (_, outTime) = activeShiftTimes
+        let hrs = earlyCheckoutMinutes / 60
+        let mins = earlyCheckoutMinutes % 60
+        let earlyStr = hrs > 0 ? "\(hrs) giờ \(mins) phút" : "\(mins) phút"
+
+        return NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 26))
+                        .foregroundColor(Color(hex: "#D97706"))
+                    Text("Chưa đến giờ tan ca quy định (\(outTime) — sớm hơn \(earlyStr)). Nếu xác nhận, hệ thống sẽ ghi nhận Về sớm vào báo cáo chấm công.")
+                        .font(.system(size: 13.5))
+                        .foregroundColor(Color.appTextPrimary)
+                }
+                .padding(12)
+                .background(Color(hex: "#FEF3C7"))
+                .cornerRadius(12)
+
+                Text("Lý do về sớm (tùy chọn)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.secondary)
+
+                TextField("vd: Xin phép trưởng cụm, có việc đột xuất...", text: $earlyCheckoutReason)
+                    .padding(12)
+                    .background(Color.appSurface)
+                    .cornerRadius(10)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    Button(action: { showEarlyCheckoutSheet = false }) {
+                        Text("Hủy (Ở lại ca)")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(Color(hex: "#002A8F"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.appSurface)
+                            .cornerRadius(12)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
+                    }
+
+                    Button(action: {
+                        let reason = earlyCheckoutReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !reason.isEmpty {
+                            let existing = viewModel.noteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                            viewModel.noteInput = existing.isEmpty ? "[Về sớm: \(reason)]" : "\(existing) [Về sớm: \(reason)]"
+                        }
+                        showEarlyCheckoutSheet = false
+                        viewModel.performCheckOut()
+                    }) {
+                        Text("Xác nhận Tan ca sớm")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color(hex: "#D97706"))
+                            .cornerRadius(12)
+                    }
+                }
+            }
+            .padding(20)
+            .navigationTitle("Cảnh báo Tan ca sớm")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

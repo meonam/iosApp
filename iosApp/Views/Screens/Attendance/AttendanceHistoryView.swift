@@ -381,7 +381,7 @@ public struct AttendanceHistoryView: View {
                         Circle()
                             .fill(record.isNightShift ? Color(hex: "#7C3AED") : Color(hex: "#16A34A"))
                             .frame(width: 8, height: 8)
-                        Text(record.isNightShift ? "Vào ca (Đêm)" : "Vào ca (Sáng)")
+                        Text("Giờ vào")
                             .font(.system(size: 11))
                             .foregroundColor(Color.appTextSecondary)
                     }
@@ -397,7 +397,7 @@ public struct AttendanceHistoryView: View {
                         Circle()
                             .fill(Color(hex: "#2563EB"))
                             .frame(width: 8, height: 8)
-                        Text(record.isNightShift ? "Tan ca (Đêm)" : "Tan ca (Chiều)")
+                        Text("Giờ ra")
                             .font(.system(size: 11))
                             .foregroundColor(Color.appTextSecondary)
                     }
