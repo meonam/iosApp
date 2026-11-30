@@ -365,16 +365,44 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
         self.lastGeocodedCoord = loc.coordinate
 
-        // Lớp 1: Gọi Google Maps Geocoding API — kết quả chuẩn xác tuyệt đối khi API hoạt động
-        Self.fetchGoogleMapsAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] googleAddr in
+        // Lớp 1: API server (/api/geocode/reverse) — nguồn chung với Android/Web nên cùng toạ độ ra cùng địa chỉ
+        Self.fetchServerAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] serverAddr in
             guard let self = self else { return }
-            if let googleAddr = googleAddr, !googleAddr.isEmpty {
+            if let serverAddr = serverAddr, !serverAddr.isEmpty {
                 Task { @MainActor in
-                    self.currentAddress = googleAddr
+                    self.currentAddress = serverAddr
                 }
+                return
             }
+            // Server không trả được địa chỉ → dùng geocoder của thiết bị
+            self.resolveAddressOnDevice(loc)
         }
+    }
 
+    // MARK: - SERVER REVERSE GEOCODE (NGUỒN ĐỊA CHỈ CHUNG CÁC NỀN TẢNG)
+    public static func fetchServerAddress(latitude: Double, longitude: Double, completion: @escaping (String?) -> Void) {
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/geocode/reverse?lat=\(latitude)&lng=\(longitude)") else {
+            completion(nil)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 6.0
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            guard error == nil,
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let address = json["address"] as? String else {
+                completion(nil)
+                return
+            }
+            let clean = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            completion(clean.isEmpty ? nil : clean)
+        }.resume()
+    }
+
+    private func resolveAddressOnDevice(_ loc: CLLocation) {
         // Lớp 2: Apple CLGeocoder chạy native trên iOS, lập tức cập nhật địa chỉ thực tế khi di chuyển
         CLGeocoder().reverseGeocodeLocation(loc) { [weak self] placemarks, _ in
             guard let self = self else { return }
