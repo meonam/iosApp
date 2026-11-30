@@ -122,7 +122,7 @@ public struct AttendanceCheckInView: View {
                         .cornerRadius(12)
                         .shadow(color: Color.black.opacity(0.22), radius: 8, x: 0, y: 4)
                         .padding(.horizontal, 14)
-                        .padding(.top, geo.safeAreaInsets.top + 56)
+                        .padding(.top, SafeAreaHelper.top(geometry) + 56)
                         Spacer()
                     }
                     .transition(.move(edge: .top).combined(with: .opacity))
