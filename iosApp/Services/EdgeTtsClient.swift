@@ -175,6 +175,12 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             if let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200, data.count > 500 {
+                let engine = (httpResp.value(forHTTPHeaderField: "X-TTS-Engine") ?? "").lowercased()
+                // Tuyệt đối không lưu cache giọng Piper dự phòng thành file vtv_*.mp3 trên máy
+                if !engine.isEmpty && !engine.hasPrefix("vtv-neural") {
+                    print("[EdgeTtsClient] ⚠️ Server tạm trả \(engine), bỏ qua để dùng giọng VTV Studio đóng gói sẵn.")
+                    return false
+                }
                 let parent = outputFile.deletingLastPathComponent()
                 try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
                 let tmpFile = parent.appendingPathComponent("\(outputFile.lastPathComponent).tmp")
@@ -193,12 +199,9 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     }
 
     public func synthesizeToFile(text: String, outputFile: URL, voice: String = "vi-VN-HoaiMyNeural") async -> Bool {
-        // 1. Ưu tiên Server Backend (CloudFly VPS supportcenter-dev.saigonco-op.vn) - 100% chuẩn giọng VTV, có cache
-        if await fetchTtsFromServer(text: text, outputFile: outputFile, voice: voice) {
-            return true
-        }
-        // 2. Dự phòng trực tiếp Microsoft Edge TTS WebSocket
-        return await synthesizeViaWebSocket(text: text, outputFile: outputFile, voice: voice)
+        // Chỉ gọi Server Backend /api/tts (Hoài My Neural chuẩn VTV + cache MD5 trên VPS).
+        // Không gọi WebSocket Bing trực tiếp (luôn 403 / timeout 9s gây trễ).
+        return await fetchTtsFromServer(text: text, outputFile: outputFile, voice: voice)
     }
 
     public func synthesizeViaWebSocket(text: String, outputFile: URL, voice: String = "vi-VN-HoaiMyNeural") async -> Bool {
@@ -435,17 +438,23 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             return
         }
 
-        // 2. DỰ PHÒNG KHI OFFLINE / MẤT MẠNG: Phát tệp âm thanh VTV gốc đóng gói sẵn trong Bundle
+        // 2. DỰ PHÒNG KHI OFFLINE / MẤT MẠNG: 100% tệp âm thanh VTV gốc đóng gói sẵn trong Bundle (KHÔNG dùng giọng robot AVSpeechSynthesizer)
         if let bundled = fallbackBundledName {
             await playBundledAudioSuspend(named: bundled)
             return
         }
-
-        // 3. DỰ PHÒNG CUỐI CÙNG: Giọng đọc hệ thống iOS
-        await MainActor.run {
-            self.speakFallback(text: clean)
+        let lower = clean.lowercased()
+        let smartFallback: String
+        if lower.contains("đánh giá") {
+            smartFallback = "voice_rating_received"
+        } else if lower.contains("xử lý xong") || lower.contains("nghiệm thu") || lower.contains("hoàn tất") {
+            smartFallback = "voice_ticket_resolved"
+        } else if lower.contains("điều phối") || lower.contains("khẩn cấp") {
+            smartFallback = "voice_dispatch_urgent"
+        } else {
+            smartFallback = "voice_new_ticket"
         }
-        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        await playBundledAudioSuspend(named: smartFallback)
     }
 
     public func speak(text: String, fallbackBundledName: String? = nil, voice: String = "vi-VN-HoaiMyNeural") {

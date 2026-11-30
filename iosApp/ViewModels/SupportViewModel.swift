@@ -432,15 +432,30 @@ public class SupportViewModel: ObservableObject {
                 return true
             }
 
-            // 4. Ticket phòng ban điều phối
-            let tAssignedDept = ticket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let tAssignedDeptName = ticket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !tAssignedDept.isEmpty || !tAssignedDeptName.isEmpty {
-                let matchDept = (!cleanDeptId.isEmpty && (tAssignedDept == cleanDeptId || tAssignedDeptName == cleanDeptId)) ||
-                                (!cleanDonVi.isEmpty && (tAssignedDept == cleanDonVi || tAssignedDeptName == cleanDonVi))
-                if matchDept {
-                    if user.isManager { return true }
-                    if ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty { return true }
+            // 3b. KTV địa bàn: thấy ticket được điều phối về Cụm / Nhóm con của mình (chưa chỉ định cá nhân)
+            if user.isTechnician {
+                let myCluster = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let tCluster = ticket.assignedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
+                if !myCluster.isEmpty && !tCluster.isEmpty && noIndividualAssigned {
+                    let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
+                    if tCluster == myCluster || tCluster == myParent || myCluster.hasPrefix("\(tCluster)-") {
+                        return true
+                    }
+                }
+            }
+
+            // 4. Ticket phòng ban điều phối (chỉ áp dụng cho Quản lý / KTV / Chuyên viên — tuyệt đối không để nhân viên thường thấy ticket của người khác)
+            if user.isManager || user.isTechnician || user.isSpecialist {
+                let tAssignedDept = ticket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let tAssignedDeptName = ticket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !tAssignedDept.isEmpty || !tAssignedDeptName.isEmpty {
+                    let matchDept = (!cleanDeptId.isEmpty && (tAssignedDept == cleanDeptId || tAssignedDeptName == cleanDeptId)) ||
+                                    (!cleanDonVi.isEmpty && (tAssignedDept == cleanDonVi || tAssignedDeptName == cleanDonVi))
+                    if matchDept {
+                        if user.isManager { return true }
+                        if ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty { return true }
+                    }
                 }
             }
 
@@ -1953,41 +1968,28 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    // MARK: - TỰ ĐỘNG GỬI EMAIL NGHIỆM THU & 1-CLICK RATING (ĐỒNG BỘ ANDROID)
+    // MARK: - GỬI EMAIL NGHIỆM THU & 1-CLICK RATING QUA API SERVER (TỪ HỘP THƯ HELPDESK)
     public func trySendResolutionEmail(ticketId: String) async {
         guard let ticket = rawTickets.first(where: { $0.id == ticketId }) else { return }
         let recipientEmail = (!ticket.creatorEmail.isEmpty ? ticket.creatorEmail : ticket.externalSenderId)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard recipientEmail.contains("@"), !ticket.ratingEmailSent else { return }
 
-        guard let emailCfg = await fetchCompanyEmailConfig(),
-              emailCfg.autoSendRatingEmailOnClose && emailCfg.isConfigured else { return }
-
-        let res = await IosEmailSender.sendResolutionRatingEmail(ticket: ticket, config: emailCfg)
-        switch res {
-        case .success:
-            let nowTime = Int64(Date().timeIntervalSince1970 * 1000)
-            let updateUrl = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?updateMask.fieldPaths=ratingEmailSent&updateMask.fieldPaths=ratingEmailSentAt"
-            if let u = URL(string: updateUrl) {
-                var req = URLRequest(url: u)
-                req.httpMethod = "PATCH"
-                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                let body: [String: Any] = [
-                    "fields": [
-                        "ratingEmailSent": ["booleanValue": true],
-                        "ratingEmailSentAt": ["integerValue": String(nowTime)]
-                    ]
-                ]
-                req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-                _ = await DatabaseHelper.executeSafeRequest(req)
-            }
-
-            let auditMsg = "✉️ [Hệ thống]: Đã tự động gửi email nghiệm thu & liên kết đánh giá 1-Click Rating tới \(recipientEmail)."
-            self.sendMessage(ticketId: ticketId, text: auditMsg)
-        case .failure(let err):
-            print("[SupportVM] Không thể gửi email nghiệm thu trên iOS: \(err.localizedDescription)")
-        }
+        // Gọi trực tiếp API Server (gửi từ hộp thư HelpDesk M365) — hoạt động cho cả HelpDesk lẫn Admin, không đọc secret trên client
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let encodedId = ticketId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ticketId
+        guard let url = URL(string: "\(base)/api/tickets/\(encodedId)/send-rating-email") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let payload: [String: Any] = [
+            "companyId": companyId.isEmpty ? "SGCOOP" : companyId,
+            "recipientEmail": recipientEmail,
+            "skipIfAlreadySent": true
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        _ = await DatabaseHelper.executeSafeRequest(req)
     }
 
     public func fetchCompanyEmailConfig() async -> CompanyEmailConfig? {

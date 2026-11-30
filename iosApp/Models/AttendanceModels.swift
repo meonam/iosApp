@@ -123,11 +123,21 @@ public struct TravelExpenseConfig: Codable {
         }
 
         if !cleanCluster.isEmpty {
-            let clusterHubs = extra.filter { loc in
+            let exactClusterHubs = extra.filter { loc in
                 (loc.assignedClusters ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == cleanCluster }
             }
-            if !clusterHubs.isEmpty {
-                return clusterHubs
+            if !exactClusterHubs.isEmpty {
+                return exactClusterHubs
+            }
+            // Hỗ trợ KTV thuộc nhóm con (VD: HCM3-1) kế thừa Hub Check-in gán cho Cụm cha (VD: HCM3)
+            let parentCluster = cleanCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+            if !parentCluster.isEmpty && parentCluster != cleanCluster {
+                let parentClusterHubs = extra.filter { loc in
+                    (loc.assignedClusters ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == parentCluster }
+                }
+                if !parentClusterHubs.isEmpty {
+                    return parentClusterHubs
+                }
             }
         }
 
