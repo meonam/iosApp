@@ -541,6 +541,7 @@ public class AuthService {
         let resolvedKhuVuc = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any])
             .ifEmpty(DatabaseHelper.getString(fields["khuVuc"] as? [String: Any]))
             .ifEmpty(DatabaseHelper.getString(fields["cum"] as? [String: Any]))
+            .ifEmpty(DatabaseHelper.getString(fields["assignedCluster"] as? [String: Any]))
 
         let resolvedName = DatabaseHelper.getFirstNonEmptyString(fields, keys: ["fullName", "displayName", "name", "hoTen"])
         let resolvedPhone = DatabaseHelper.resolvePhone(fields)

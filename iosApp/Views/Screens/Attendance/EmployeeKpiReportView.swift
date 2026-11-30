@@ -659,7 +659,7 @@ public struct EmployeeKpiReportView: View {
         }
 
         // 2. Live 21-indicator calculation matching Web & Android 1:1
-        async let toggleJson = fetchJson(urlStr: "\(base)/system_settings/toggle_config")
+        async let toggleJson = fetchJson(urlStr: "\(base)/system_config/system_toggle_config")
         async let usersJson = fetchJson(urlStr: "\(base)/users?pageSize=1000")
         async let ticketsJson = fetchJson(urlStr: "\(base)/support_tickets?pageSize=1000")
         async let attJson = fetchJson(urlStr: "\(base)/attendances?pageSize=1000")

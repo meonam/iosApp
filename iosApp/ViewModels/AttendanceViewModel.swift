@@ -288,6 +288,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         if #available(iOS 15.0, *) {
             if loc.sourceInformation?.isSimulatedBySoftware == true {
                 Task { @MainActor in
+                    self.currentLocation = nil
+                    self.bestLocationReceived = nil
                     self.currentAddress = "⚠️ Phát hiện GPS giả lập! Vui lòng tắt ứng dụng giả định vị."
                 }
                 return
@@ -876,9 +878,6 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             fetchWeeklyShiftSchedule()
             fetchTodayAttendance()
             fetchUserMonthAttendanceCount()
-            if travelConfig.autoCaptureGpsOnOpen {
-                refreshLocation()
-            }
         }
     }
 
@@ -920,7 +919,14 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     .isEmpty ? DatabaseHelper.getString(fields["avatarUrl"] as? [String: Any]) : DatabaseHelper.getString(fields["profileImageUrl"] as? [String: Any])
                 let onDuty = (fields["isOnDuty"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 let onDutyShift = DatabaseHelper.getString(fields["onDutyShift"] as? [String: Any])
+                let parsedOnDutySource = DatabaseHelper.getString(fields["onDutySource"] as? [String: Any])
                 let phone = DatabaseHelper.resolvePhone(fields)
+                let parsedCluster = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any])
+                    .ifEmpty(DatabaseHelper.getString(fields["khuVuc"] as? [String: Any]))
+                    .ifEmpty(DatabaseHelper.getString(fields["cum"] as? [String: Any]))
+                    .ifEmpty(DatabaseHelper.getString(fields["assignedCluster"] as? [String: Any]))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .uppercased()
 
                 await MainActor.run {
                     if !name.isEmpty { self.userName = name }
@@ -930,9 +936,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     if !role.isEmpty { self.userRole = role }
                     if !avatar.isEmpty { self.profileImageUrl = avatar }
                     if !phone.isEmpty { self.user.phone = phone }
+                    self.user.maKhuVuc = parsedCluster
                     self.isOnDuty = onDuty
                     self.onDutyShift = onDutyShift
-                    self.onDutySource = onDutySource
+                    self.onDutySource = parsedOnDutySource
+                    if let loc = self.currentLocation {
+                        self.calculateGeofenceDistance(loc: loc)
+                    }
                 }
             }
         }
@@ -977,7 +987,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 if cfg.nightCheckOutTime.isEmpty { cfg.nightCheckOutTime = "06:00" }
 
                 let lateM = DatabaseHelper.getInt(fields["maxCheckInLateMinutes"] as? [String: Any])
-                cfg.maxCheckInLateMinutes = lateM > 0 ? lateM : 15
+                cfg.maxCheckInLateMinutes = fields["maxCheckInLateMinutes"] != nil ? max(0, lateM) : 15
 
                 let radius = DatabaseHelper.getDouble(fields["geofenceRadiusMeters"] as? [String: Any])
                 cfg.geofenceRadiusMeters = radius > 0 ? radius : 250.0
@@ -986,8 +996,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
                 cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
                 cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
-                cfg.strictGeofenceBlocking = (fields["strictGeofenceBlocking"] as? [String: Any])?["booleanValue"] as? Bool ?? false
-                cfg.autoCaptureGpsOnOpen = (fields["autoCaptureGpsOnOpen"] as? [String: Any])?["booleanValue"] as? Bool ?? true
+                cfg.strictGeofenceBlocking = (fields["strictGeofenceBlocking"] as? [String: Any])?["booleanValue"] as? Bool ?? self.travelConfig.strictGeofenceBlocking
+                cfg.autoCaptureGpsOnOpen = (fields["autoCaptureGpsOnOpen"] as? [String: Any])?["booleanValue"] as? Bool ?? self.travelConfig.autoCaptureGpsOnOpen
 
                 await MainActor.run {
                     self.travelConfig = cfg
@@ -1014,6 +1024,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         if let ag = autoGps { self.travelConfig.autoCaptureGpsOnOpen = ag }
                         self.allowWeekendOvertimeCheckIn = allowWeekend
                         self.alertLateCheckIn = alertLate
+                        if let loc = self.currentLocation {
+                            self.calculateGeofenceDistance(loc: loc)
+                        } else if self.travelConfig.autoCaptureGpsOnOpen {
+                            self.refreshLocation()
+                        }
                     }
                 }
             }
@@ -1257,9 +1272,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                     )
 
+                    // Ca đêm hôm qua chỉ lấy nếu CHƯA tan ca (checkInTime > 0 && checkOutTime == 0), tránh chặn chấm công ca sáng hôm nay
+                    let isYesterdayDoc = !docId.contains("_\(cleanDate)_")
+                    if isYesterdayDoc && !(rec.checkInTime > 0 && rec.checkOutTime == 0) {
+                        continue
+                    }
+
                     await MainActor.run {
                         self.todayRecord = rec
-                        if !rec.shiftType.isEmpty && rec.shiftType != self.selectedShiftType {
+                        if !rec.shiftType.isEmpty && rec.shiftType != self.selectedShiftType && rec.checkOutTime == 0 {
                             self.selectedShiftType = rec.shiftType
                         }
                     }
@@ -1468,7 +1489,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let cal = Calendar.current
         let weekday = cal.component(.weekday, from: Date())
         let isWeekend = (weekday == 1 || weekday == 7)
-        if isWeekend && !allowWeekendOvertimeCheckIn && scheduledShiftCode.isEmpty {
+        let upperScheduled = scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isOff = ["OFF", "NC", "P", "NL", "NM", "LE"].contains(upperScheduled)
+        if isWeekend && !allowWeekendOvertimeCheckIn && (upperScheduled.isEmpty || isOff) {
             errorMessage = "⛔ Quản trị viên đã tắt tính năng vào ca Tăng ca/Ngoài giờ cuối tuần!"
             return
         }
@@ -1480,7 +1503,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let dateStr = todayDateString
 
-        // Tính muộn (isLate) theo Android lines 1402-1423
+        // Tính muộn (isLate) bằng tổng phút chuẩn (đồng bộ 1:1 Android)
         let startCfg: String = {
             switch selectedShiftType {
             case "SHIFT_1": return travelConfig.shift1CheckInTime
@@ -1494,35 +1517,32 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let cfgHour = Int(parts.first ?? "8") ?? 8
         let cfgMin = Int(parts.dropFirst().first ?? "0") ?? 0
 
-        // cal already declared above at line 1346
         let curHour = cal.component(.hour, from: Date())
         let curMin = cal.component(.minute, from: Date())
+        let curTotalMin = curHour * 60 + curMin
+        let cfgTotalMin = cfgHour * 60 + cfgMin
 
         let isNight = selectedShiftType == "NIGHT" || selectedShiftType == "SHIFT_3"
         let isLate: Bool = {
             if isNight {
-                if curHour >= 12 {
-                    return (curHour > cfgHour) || (curHour == cfgHour && curMin > (cfgMin + travelConfig.maxCheckInLateMinutes))
-                } else {
-                    return true
-                }
+                let adjCur = curHour < 12 ? (curTotalMin + 1440) : curTotalMin
+                return (adjCur - cfgTotalMin) > travelConfig.maxCheckInLateMinutes
             } else {
-                return (curHour > cfgHour) || (curHour == cfgHour && curMin > (cfgMin + travelConfig.maxCheckInLateMinutes))
+                return (curTotalMin - cfgTotalMin) > travelConfig.maxCheckInLateMinutes
             }
         }()
 
         // Tự động nhận diện làm ngoài lịch / tăng ca
-        let isOff = ["NC", "P", "NL", "NM"].contains(scheduledShiftCode)
         let isDiff: Bool = {
             switch selectedShiftType {
-            case "SHIFT_1": return !scheduledShiftCode.isEmpty && scheduledShiftCode != "S"
-            case "SHIFT_2": return !scheduledShiftCode.isEmpty && scheduledShiftCode != "C"
-            case "NIGHT", "SHIFT_3": return !scheduledShiftCode.isEmpty && scheduledShiftCode != "TR"
-            case "HC", "DAY": return !scheduledShiftCode.isEmpty && scheduledShiftCode != "HC" && scheduledShiftCode != "CT"
+            case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "CA1"].contains(upperScheduled)
+            case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CA2"].contains(upperScheduled)
+            case "NIGHT", "SHIFT_3": return !upperScheduled.isEmpty && !["TR", "T", "CA3"].contains(upperScheduled)
+            case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "CT", "H", "HOP"].contains(upperScheduled)
             default: return false
             }
         }()
-        let isUnscheduled = scheduledShiftCode.isEmpty || isOff || isDiff
+        let isUnscheduled = upperScheduled.isEmpty || isOff || isDiff
 
         let docId = todayDocId
         let lat = currentLocation?.latitude ?? 0.0
@@ -1666,22 +1686,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let cfgMin = Int(parts.dropFirst().first ?? "0") ?? 0
 
         let cal = Calendar.current
-        let curHour = cal.component(.hour, from: Date())
-        let curMin = cal.component(.minute, from: Date())
-
         let isNight = selectedShiftType == "NIGHT" || selectedShiftType == "SHIFT_3"
-        let isEarly: Bool = {
-            if isNight {
-                if curHour >= 18 { return true }
-                return curHour < cfgHour || (curHour == cfgHour && curMin < cfgMin)
-            } else {
-                return curHour < cfgHour || (curHour == cfgHour && curMin < cfgMin)
-            }
-        }()
 
         // Mốc thời gian kết thúc ca chuẩn
-        var inCal = cal
-        inCal.timeZone = .current
         let inDate = Date(timeIntervalSince1970: TimeInterval(inTime) / 1000.0)
         var endComponents = cal.dateComponents([.year, .month, .day], from: inDate)
         if isNight && cal.component(.hour, from: inDate) >= 18 {
@@ -1692,6 +1699,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         endComponents.second = 0
         let shiftEndDate = cal.date(from: endComponents) ?? Date()
         let shiftEndTimestamp = Int64(shiftEndDate.timeIntervalSince1970 * 1000)
+        let isEarly = now < shiftEndTimestamp
 
         let lat = currentLocation?.latitude ?? 0.0
         let lng = currentLocation?.longitude ?? 0.0
@@ -2676,9 +2684,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if cfg.nightCheckOutTime.isEmpty { cfg.nightCheckOutTime = "06:00" }
 
             let lateM = DatabaseHelper.getInt(fields["maxCheckInLateMinutes"] as? [String: Any])
-            cfg.maxCheckInLateMinutes = lateM > 0 ? lateM : 15
+            cfg.maxCheckInLateMinutes = fields["maxCheckInLateMinutes"] != nil ? max(0, lateM) : 15
             let radius = DatabaseHelper.getDouble(fields["geofenceRadiusMeters"] as? [String: Any])
             cfg.geofenceRadiusMeters = radius > 0 ? radius : 250.0
+            cfg.strictGeofenceBlocking = self.travelConfig.strictGeofenceBlocking
+            cfg.autoCaptureGpsOnOpen = self.travelConfig.autoCaptureGpsOnOpen
 
             cfg.targetLatitude = DatabaseHelper.getDouble(fields["targetLatitude"] as? [String: Any])
             cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])

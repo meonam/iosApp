@@ -40,7 +40,7 @@ public struct TravelExpenseConfig: Codable {
     public var pricePerKm: Double = 5000.0
     public var tripBaseAllowance: Double = 50000.0
     public var overtimeMultiplier: Double = 0.0
-    public var strictGeofenceBlocking: Bool = false
+    public var strictGeofenceBlocking: Bool = true
     public var autoCaptureGpsOnOpen: Bool = true
     public var cancellationThresholdPercent: Int = 50
     public var underThresholdPolicy: String = "HALF_TRIP"
@@ -66,7 +66,7 @@ public struct TravelExpenseConfig: Codable {
         pricePerKm: Double = 5000.0,
         tripBaseAllowance: Double = 50000.0,
         overtimeMultiplier: Double = 0.0,
-        strictGeofenceBlocking: Bool = false,
+        strictGeofenceBlocking: Bool = true,
         autoCaptureGpsOnOpen: Bool = true,
         cancellationThresholdPercent: Int = 50,
         underThresholdPolicy: String = "HALF_TRIP",
@@ -109,8 +109,35 @@ public struct TravelExpenseConfig: Codable {
         var extra: [CheckInLocation] = []
         let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode([CheckInLocation].self, from: data) {
-            extra = decoded.filter { $0.lat != 0.0 && $0.lng != 0.0 }
+           let rawArr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            for (idx, item) in rawArr.enumerated() {
+                let lat: Double = {
+                    if let d = item["lat"] as? Double { return d }
+                    if let n = item["lat"] as? NSNumber { return n.doubleValue }
+                    if let s = item["lat"] as? String { return Double(s) ?? 0.0 }
+                    return 0.0
+                }()
+                let lng: Double = {
+                    if let d = item["lng"] as? Double { return d }
+                    if let n = item["lng"] as? NSNumber { return n.doubleValue }
+                    if let s = item["lng"] as? String { return Double(s) ?? 0.0 }
+                    return 0.0
+                }()
+                guard lat != 0.0 && lng != 0.0 else { continue }
+                let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? (item["id"] as! String) : "loc_\(idx)"
+                let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? (item["name"] as! String) : "Điểm check-in \(idx + 1)"
+                let rad: Double? = {
+                    if let d = item["radiusMeters"] as? Double { return d }
+                    if let n = item["radiusMeters"] as? NSNumber { return n.doubleValue }
+                    if let s = item["radiusMeters"] as? String { return Double(s) }
+                    return nil
+                }()
+                let emails = (item["assignedEmails"] as? [Any])?.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                let clusters = (item["assignedClusters"] as? [Any])?.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                extra.append(CheckInLocation(id: id, name: name, lat: lat, lng: lng, radiusMeters: rad, assignedEmails: emails, assignedClusters: clusters))
+            }
         }
 
         if !cleanEmail.isEmpty {
@@ -123,17 +150,41 @@ public struct TravelExpenseConfig: Codable {
         }
 
         if !cleanCluster.isEmpty {
+            func normCluster(_ raw: String) -> String {
+                var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    .replacingOccurrences(of: " ", with: "")
+                for prefix in ["KV_", "CUM_", "CỤM_"] {
+                    if s.hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+                }
+                return s
+            }
+            func parentOf(_ raw: String) -> String {
+                let n = normCluster(raw)
+                if let dash = n.firstIndex(of: "-"), dash > n.startIndex {
+                    return String(n[..<dash])
+                }
+                return n
+            }
+            let uNorm = normCluster(cleanCluster)
+            let uCompact = uNorm.replacingOccurrences(of: "_", with: "")
             let exactClusterHubs = extra.filter { loc in
-                (loc.assignedClusters ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == cleanCluster }
+                (loc.assignedClusters ?? []).contains { hc in
+                    let hNorm = normCluster(hc)
+                    return hNorm == uNorm || hNorm.replacingOccurrences(of: "_", with: "") == uCompact
+                }
             }
             if !exactClusterHubs.isEmpty {
                 return exactClusterHubs
             }
-            // Hỗ trợ KTV thuộc nhóm con (VD: HCM3-1) kế thừa Hub Check-in gán cho Cụm cha (VD: HCM3)
-            let parentCluster = cleanCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
-            if !parentCluster.isEmpty && parentCluster != cleanCluster {
+            // Hỗ trợ KTV thuộc nhóm con (VD: HCM3-1, HCM_3-1) kế thừa Hub Check-in gán cho Cụm cha (VD: HCM3 / HCM_3)
+            let parentCluster = parentOf(cleanCluster)
+            let parentCompact = parentCluster.replacingOccurrences(of: "_", with: "")
+            if !parentCluster.isEmpty && parentCluster != uNorm {
                 let parentClusterHubs = extra.filter { loc in
-                    (loc.assignedClusters ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == parentCluster }
+                    (loc.assignedClusters ?? []).contains { hc in
+                        let hNorm = normCluster(hc)
+                        return hNorm == parentCluster || hNorm.replacingOccurrences(of: "_", with: "") == parentCompact
+                    }
                 }
                 if !parentClusterHubs.isEmpty {
                     return parentClusterHubs

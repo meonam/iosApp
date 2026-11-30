@@ -93,6 +93,42 @@ public struct AttendanceCheckInView: View {
                     geofenceAlertDialog
                 }
 
+                // BANNER HIỂN THỊ THÔNG BÁO LỖI / CẢNH BÁO ĐI MUỘN / THÀNH CÔNG
+                if let bannerMsg = viewModel.errorMessage ?? viewModel.successMessage, !bannerMsg.isEmpty {
+                    let isErrorBanner = viewModel.errorMessage != nil
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: isErrorBanner ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.white)
+                            Text(bannerMsg)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Button(action: {
+                                viewModel.errorMessage = nil
+                                viewModel.successMessage = nil
+                            }) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.9))
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(isErrorBanner ? Color(hex: "#DC2626") : Color(hex: "#059669"))
+                        .cornerRadius(12)
+                        .shadow(color: Color.black.opacity(0.22), radius: 8, x: 0, y: 4)
+                        .padding(.horizontal, 14)
+                        .padding(.top, geo.safeAreaInsets.top + 56)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(90)
+                }
+
                 // DIALOG CẢNH BÁO CHẶN ĐIỂM DANH HỘ (DEVICE BINDING MISMATCH)
                 if let mismatch = viewModel.deviceMismatchError {
                     deviceMismatchAlertDialog(boundDevice: mismatch.boundDevice, currentDevice: mismatch.currentDevice)
@@ -116,7 +152,6 @@ public struct AttendanceCheckInView: View {
         }
         .onAppear {
             viewModel.loadInitialData()
-            viewModel.refreshLocation()
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 isPulsing = true
             }
