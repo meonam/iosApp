@@ -7,14 +7,16 @@ public struct CheckInLocation: Identifiable, Codable, Hashable {
     public var lng: Double
     public var radiusMeters: Double?
     public var assignedEmails: [String]?
+    public var assignedClusters: [String]?
 
-    public init(id: String = UUID().uuidString, name: String, lat: Double, lng: Double, radiusMeters: Double? = nil, assignedEmails: [String]? = nil) {
+    public init(id: String = UUID().uuidString, name: String, lat: Double, lng: Double, radiusMeters: Double? = nil, assignedEmails: [String]? = nil, assignedClusters: [String]? = nil) {
         self.id = id
         self.name = name
         self.lat = lat
         self.lng = lng
         self.radiusMeters = radiusMeters
         self.assignedEmails = assignedEmails
+        self.assignedClusters = assignedClusters
     }
 }
 
@@ -98,10 +100,12 @@ public struct TravelExpenseConfig: Codable {
     }
 
     /// Trả về danh sách điểm check-in áp dụng cho 1 KTV cụ thể:
-    /// - Nếu KTV có ít nhất 1 điểm gán riêng (`assignedEmails` chứa email KTV) -> CHỈ áp dụng các điểm gán riêng đó.
-    /// - Ngược lại -> áp dụng các điểm CHUNG (Trụ sở chính + các điểm có `assignedEmails` rỗng).
-    public func checkInLocationsForUser(_ userEmail: String?) -> [CheckInLocation] {
+    /// 1. Nếu KTV có ít nhất 1 điểm gán riêng (`assignedEmails` chứa email KTV) -> CHỈ áp dụng các điểm gán riêng đó.
+    /// 2. Nếu KTV thuộc 1 Cụm (`userCluster` / `maKhuVuc`) có điểm Hub quy định (`assignedClusters` chứa mã Cụm) -> CHỈ áp dụng Hub của Cụm đó.
+    /// 3. Ngược lại -> áp dụng các điểm CHUNG (Trụ sở chính + các điểm có `assignedEmails` & `assignedClusters` đều rỗng).
+    public func checkInLocationsForUser(_ userEmail: String?, userCluster: String? = nil) -> [CheckInLocation] {
         let cleanEmail = (userEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanCluster = (userCluster ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         var extra: [CheckInLocation] = []
         let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
@@ -118,6 +122,15 @@ public struct TravelExpenseConfig: Codable {
             }
         }
 
+        if !cleanCluster.isEmpty {
+            let clusterHubs = extra.filter { loc in
+                (loc.assignedClusters ?? []).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == cleanCluster }
+            }
+            if !clusterHubs.isEmpty {
+                return clusterHubs
+            }
+        }
+
         var shared: [CheckInLocation] = []
         if targetLatitude != 0.0 && targetLongitude != 0.0 {
             shared.append(CheckInLocation(
@@ -128,7 +141,7 @@ public struct TravelExpenseConfig: Codable {
                 radiusMeters: geofenceRadiusMeters
             ))
         }
-        for loc in extra where (loc.assignedEmails ?? []).isEmpty {
+        for loc in extra where (loc.assignedEmails ?? []).isEmpty && (loc.assignedClusters ?? []).isEmpty {
             let isDup = shared.contains { abs($0.lat - loc.lat) < 0.00001 && abs($0.lng - loc.lng) < 0.00001 }
             if !isDup {
                 shared.append(loc)

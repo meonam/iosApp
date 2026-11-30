@@ -774,7 +774,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
-        let targets = travelConfig.checkInLocationsForUser(self.user.email)
+        let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
         guard !targets.isEmpty else {
             self.distanceToWorkMeters = nil
             self.isWithinGeofence = true
@@ -833,7 +833,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             return false
         }
 
-        let targets = travelConfig.checkInLocationsForUser(self.user.email)
+        let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
         if !targets.isEmpty {
             let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
             var withinAny = false
@@ -1642,7 +1642,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             errorMessage = "Vui lòng Check-in vào ca trước khi Check-out!"
             return
         }
-        if !validateLocationForAttendance() { return }
+        // Đầu ra (Check-out / Tan ca): KTV được phép check-out ở bất kỳ đâu (không chặn bán kính Hub; vẫn ghi tọa độ & địa chỉ GPS thực tế)
 
         isSubmitting = true
         errorMessage = nil
