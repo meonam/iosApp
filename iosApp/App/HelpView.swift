@@ -321,7 +321,7 @@ public struct HelpView: View {
                                                     .foregroundColor(isActive ? .white : Color.appTextPrimary)
                                                     .padding(.horizontal, 10)
                                                     .padding(.vertical, 6)
-                                                    .background(isActive ? Color.appSecondaryDarkBlue : Color.appCardBackground)
+                                                    .background(isActive ? Color.appSecondaryDarkBlue : Color(.secondarySystemBackground))
                                                     .cornerRadius(8)
                                                     .overlay(
                                                         RoundedRectangle(cornerRadius: 8)
@@ -339,7 +339,7 @@ public struct HelpView: View {
                                                     .foregroundColor(isPortal ? .white : Color.appTextPrimary)
                                                     .padding(.horizontal, 10)
                                                     .padding(.vertical, 6)
-                                                    .background(isPortal ? Color.appSecondaryDarkBlue : Color.appCardBackground)
+                                                    .background(isPortal ? Color.appSecondaryDarkBlue : Color(.secondarySystemBackground))
                                                     .cornerRadius(8)
                                                     .overlay(
                                                         RoundedRectangle(cornerRadius: 8)
