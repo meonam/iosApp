@@ -7,6 +7,33 @@ private struct SafariURLItem: Identifiable {
     let url: URL
 }
 
+private struct AvailableGuideItem: Identifiable, Equatable {
+    let id: String
+    let code: String
+    let title: String
+    let htmlUrl: String
+    let pdfUrl: String
+}
+
+private struct HelpRemoteWebView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.allowsBackForwardNavigationGestures = true
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        if uiView.url?.absoluteString != url.absoluteString {
+            uiView.load(URLRequest(url: url))
+        }
+    }
+}
+
 // MARK: - MÀN HÌNH TRỢ GIÚP (HELP VIEW)
 public struct HelpView: View {
     @ObservedObject var authViewModel: AuthViewModel
@@ -26,6 +53,81 @@ public struct HelpView: View {
     @State private var helpDeskRoleFilter: String = "HELPDESK"
     @State private var openingGuide: String? = nil
     @State private var guideError: String? = nil
+    @State private var showOfflineSummary: Bool = false
+    @State private var embedUrl: URL? = nil
+    @State private var embedLoading: Bool = false
+    @State private var embedError: String? = nil
+    @State private var availableGuides: [AvailableGuideItem] = []
+    @State private var portalSignedUrl: String? = nil
+
+    private func loadEmbeddedGuide(fileName: String? = nil) {
+        guard !normRole.isEmpty else {
+            showOfflineSummary = true
+            return
+        }
+        let token = authViewModel.currentIdToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            embedError = "Vui lòng đăng nhập lại để xem tài liệu trực quan."
+            return
+        }
+        embedLoading = true
+        embedError = nil
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let query: String
+        if let f = fileName, !f.isEmpty, let enc = f.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            query = "?file=\(enc)"
+        } else {
+            query = ""
+        }
+        guard let reqUrl = URL(string: "\(base)/api/guides/access\(query)") else {
+            embedLoading = false
+            return
+        }
+        var request = URLRequest(url: reqUrl)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            DispatchQueue.main.async {
+                self.embedLoading = false
+                if let error = error {
+                    self.embedError = error.localizedDescription
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 500
+                guard (200...299).contains(status),
+                      let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let relUrl = json["url"] as? String else {
+                    self.embedError = "Không thể tải tài liệu trực quan (HTTP \(status))."
+                    return
+                }
+                let resolveFull: (String) -> String = { rel in
+                    rel.hasPrefix("http") ? rel : "\(base)\(rel)"
+                }
+                if let target = URL(string: resolveFull(relUrl)) {
+                    self.embedUrl = target
+                }
+                if let pUrl = json["portalUrl"] as? String, !pUrl.isEmpty {
+                    self.portalSignedUrl = resolveFull(pUrl)
+                }
+                if let arr = json["availableGuides"] as? [[String: Any]] {
+                    self.availableGuides = arr.compactMap { item in
+                        guard let code = item["code"] as? String,
+                              let title = item["title"] as? String,
+                              let hUrl = item["htmlUrl"] as? String else { return nil }
+                        let pUrl = (item["pdfUrl"] as? String) ?? ""
+                        return AvailableGuideItem(
+                            id: code,
+                            code: code,
+                            title: title,
+                            htmlUrl: resolveFull(hUrl),
+                            pdfUrl: pUrl.isEmpty ? "" : resolveFull(pUrl)
+                        )
+                    }
+                }
+            }
+        }.resume()
+    }
 
     private let allCategories = HelpRepository.getHelpCategories()
 
@@ -171,6 +273,32 @@ public struct HelpView: View {
                                 .lineLimit(1)
 
                             Spacer()
+
+                            if !normRole.isEmpty {
+                                Button(action: {
+                                    selectedArticle = nil
+                                    showOfflineSummary.toggle()
+                                }) {
+                                    Text(showOfflineSummary ? "Trực quan" : "Offline")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.white.opacity(0.18))
+                                        .cornerRadius(7)
+                                }
+
+                                if !showOfflineSummary, let currentEmbed = embedUrl {
+                                    Button(action: {
+                                        safariItem = SafariURLItem(url: currentEmbed)
+                                    }) {
+                                        Image(systemName: "safari")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundColor(.white)
+                                            .frame(width: 34, height: 34)
+                                    }
+                                }
+                            }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 10)
@@ -178,7 +306,108 @@ public struct HelpView: View {
                     .background(Color.appSecondaryDarkBlue)
 
                     // CONTENT
-                    if let article = selectedArticle {
+                    if !normRole.isEmpty && !showOfflineSummary {
+                        VStack(spacing: 0) {
+                            if availableGuides.count > 1 || portalSignedUrl != nil {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(availableGuides) { g in
+                                            let isActive = embedUrl?.absoluteString == g.htmlUrl
+                                            Button(action: {
+                                                if let u = URL(string: g.htmlUrl) { embedUrl = u }
+                                            }) {
+                                                Text("\(g.code) • \(g.title)")
+                                                    .font(.system(size: 11.5, weight: isActive ? .bold : .medium))
+                                                    .foregroundColor(isActive ? .white : Color.appTextPrimary)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(isActive ? Color.appSecondaryDarkBlue : Color.appCardBackground)
+                                                    .cornerRadius(8)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 8)
+                                                            .stroke(isActive ? Color.appSecondaryDarkBlue : Color.gray.opacity(0.25), lineWidth: 1)
+                                                    )
+                                            }
+                                        }
+                                        if let pStr = portalSignedUrl {
+                                            let isPortal = embedUrl?.absoluteString == pStr
+                                            Button(action: {
+                                                if let u = URL(string: pStr) { embedUrl = u }
+                                            }) {
+                                                Text("📚 Cổng 5 quyển")
+                                                    .font(.system(size: 11.5, weight: isPortal ? .bold : .medium))
+                                                    .foregroundColor(isPortal ? .white : Color.appTextPrimary)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(isPortal ? Color.appSecondaryDarkBlue : Color.appCardBackground)
+                                                    .cornerRadius(8)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 8)
+                                                            .stroke(isPortal ? Color.appSecondaryDarkBlue : Color.gray.opacity(0.25), lineWidth: 1)
+                                                    )
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                }
+                                .background(Color.appBackground)
+                                Divider()
+                            }
+
+                            if embedLoading {
+                                VStack(spacing: 10) {
+                                    Spacer()
+                                    ProgressView()
+                                    Text("Đang tải Hướng dẫn trực quan...")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(Color.appTextSecondary)
+                                    Spacer()
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else if let err = embedError {
+                                VStack(spacing: 12) {
+                                    Spacer()
+                                    Text(err)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.red)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 20)
+                                    HStack(spacing: 10) {
+                                        Button(action: { loadEmbeddedGuide() }) {
+                                            Text("Thử lại")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .padding(.horizontal, 16)
+                                                .padding(.vertical, 8)
+                                                .background(Color.appSecondaryDarkBlue)
+                                                .cornerRadius(8)
+                                        }
+                                        Button(action: { showOfflineSummary = true }) {
+                                            Text("Xem bản Offline")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundColor(Color.appSecondaryDarkBlue)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 8)
+                                                .background(Color.appSecondaryDarkBlue.opacity(0.1))
+                                                .cornerRadius(8)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else if let targetUrl = embedUrl {
+                                HelpRemoteWebView(url: targetUrl)
+                                    .id(targetUrl.absoluteString)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                        .onAppear {
+                            if embedUrl == nil && !embedLoading {
+                                loadEmbeddedGuide()
+                            }
+                        }
+                    } else if let article = selectedArticle {
                         HelpArticleWebView(htmlContent: article.htmlContent, isDark: colorScheme == .dark)
                     } else {
                         ScrollView {
