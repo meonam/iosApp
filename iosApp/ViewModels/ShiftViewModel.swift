@@ -43,14 +43,14 @@ public class ShiftViewModel: ObservableObject {
 
     // Phân quyền chuẩn Web/Desktop/Android:
     // - Admin / HelpDesk luôn có toàn quyền
-    // - Manager / Trưởng Cụm (nguoiPhuTrachEmail trên Cụm cha) / Trưởng Nhóm con (VD HO-1, HCM2-2) / cờ isClusterLeader:
-    //   được sắp ca trong phạm vi phụ trách khi allowManagerShiftEditing = true
+    // - CHỈ Manager hoặc Trưởng Cụm (nguoiPhuTrachEmail trên Cụm cha VD HCM1, HCM2, HCM3, HO)
+    //   được sắp ca trong phạm vi Cụm mình quản lý khi allowManagerShiftEditing = true
     public var hasGlobalShiftEdit: Bool {
         user.isAdmin || user.isSuperAdmin || user.isHelpDesk || (allowManagerShiftEditing && user.isManager)
     }
 
     public var isScopedLeaderEditor: Bool {
-        !hasGlobalShiftEdit && allowManagerShiftEditing && (!managedClusterCodes.isEmpty || user.isClusterLeader)
+        !hasGlobalShiftEdit && allowManagerShiftEditing && !managedClusterCodes.isEmpty
     }
 
     public var canEditShift: Bool {
@@ -60,17 +60,15 @@ public class ShiftViewModel: ObservableObject {
     public func canEditEntry(_ entry: ShiftEntry) -> Bool {
         if hasGlobalShiftEdit { return true }
         if !isScopedLeaderEditor { return false }
-        if managedClusterCodes.isEmpty { return true }
         let target = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if target.isEmpty { return false }
         return managedClusterCodes.contains { code in
-            if code.contains("-") { return target == code }
-            return target == code || target.hasPrefix("\(code)-")
+            target == code || target.hasPrefix("\(code)-")
         }
     }
 
     public var canAccessSchedule: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isTechnician || user.isSpecialist || user.isClusterLeader || !managedClusterCodes.isEmpty
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isTechnician || user.isSpecialist || !managedClusterCodes.isEmpty
     }
 
     public func fetchLeaderShiftPermissions() {
@@ -91,7 +89,7 @@ public class ShiftViewModel: ObservableObject {
                 }
             }
 
-            // 2. Đọc khu_vuc để xác định Cụm cha / Nhóm con mà user đang phụ trách
+            // 2. Đọc khu_vuc để xác định Cụm cha mà user đang làm Trưởng Cụm
             if !myEmail.isEmpty, let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
                 var req = URLRequest(url: kvUrl)
                 if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
@@ -104,13 +102,11 @@ public class ShiftViewModel: ObservableObject {
                         guard let f = d["fields"] as? [String: Any] else { continue }
                         let mgr = DatabaseHelper.getString(f["nguoiPhuTrachEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let code = DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                        if !mgr.isEmpty && mgr == myEmail && !code.isEmpty {
+                        let parentId = DatabaseHelper.getString(f["parentId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let isParentCluster = !code.isEmpty && !code.contains("-") && parentId.isEmpty
+                        if isParentCluster && !mgr.isEmpty && mgr == myEmail {
                             codes.insert(code)
                         }
-                    }
-                    if codes.isEmpty && user.isClusterLeader {
-                        let ownKv = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                        if !ownKv.isEmpty { codes.insert(ownKv) }
                     }
                     self.managedClusterCodes = Array(codes).sorted()
                 }
