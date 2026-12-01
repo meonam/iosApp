@@ -13,6 +13,8 @@ public class ShiftViewModel: ObservableObject {
     @Published public var isSaving: Bool = false
     @Published public var errorMessage: String? = nil
     @Published public var successMessage: String? = nil
+    @Published public var allowManagerShiftEditing: Bool = false
+    @Published public var managedClusterCodes: [String] = []
 
     public init(user: User, companyId: String, idToken: String) {
         self.user = user
@@ -39,13 +41,81 @@ public class ShiftViewModel: ObservableObject {
         )
     }
 
-    // Phân quyền chuẩn Android
+    // Phân quyền chuẩn Web/Desktop/Android:
+    // - Admin / HelpDesk luôn có toàn quyền
+    // - Manager / Trưởng Cụm (nguoiPhuTrachEmail trên Cụm cha) / Trưởng Nhóm con (VD HO-1, HCM2-2) / cờ isClusterLeader:
+    //   được sắp ca trong phạm vi phụ trách khi allowManagerShiftEditing = true
+    public var hasGlobalShiftEdit: Bool {
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || (allowManagerShiftEditing && user.isManager)
+    }
+
+    public var isScopedLeaderEditor: Bool {
+        !hasGlobalShiftEdit && allowManagerShiftEditing && (!managedClusterCodes.isEmpty || user.isClusterLeader)
+    }
+
     public var canEditShift: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk
+        hasGlobalShiftEdit || isScopedLeaderEditor
+    }
+
+    public func canEditEntry(_ entry: ShiftEntry) -> Bool {
+        if hasGlobalShiftEdit { return true }
+        if !isScopedLeaderEditor { return false }
+        if managedClusterCodes.isEmpty { return true }
+        let target = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if target.isEmpty { return false }
+        return managedClusterCodes.contains { code in
+            if code.contains("-") { return target == code }
+            return target == code || target.hasPrefix("\(code)-")
+        }
     }
 
     public var canAccessSchedule: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isTechnician || user.isSpecialist
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isTechnician || user.isSpecialist || user.isClusterLeader || !managedClusterCodes.isEmpty
+    }
+
+    public func fetchLeaderShiftPermissions() {
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !comp.isEmpty else { return }
+
+        Task {
+            // 1. Đọc system_toggle_config.allowManagerShiftEditing
+            if let cfgUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/system_config/system_toggle_config") {
+                var req = URLRequest(url: cfgUrl)
+                if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let fields = json["fields"] as? [String: Any] {
+                    self.allowManagerShiftEditing = DatabaseHelper.getBool(fields["allowManagerShiftEditing"] as? [String: Any])
+                }
+            }
+
+            // 2. Đọc khu_vuc để xác định Cụm cha / Nhóm con mà user đang phụ trách
+            if !myEmail.isEmpty, let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
+                var req = URLRequest(url: kvUrl)
+                if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let docs = json["documents"] as? [[String: Any]] {
+                    var codes = Set<String>()
+                    for d in docs {
+                        guard let f = d["fields"] as? [String: Any] else { continue }
+                        let mgr = DatabaseHelper.getString(f["nguoiPhuTrachEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let code = DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        if !mgr.isEmpty && mgr == myEmail && !code.isEmpty {
+                            codes.insert(code)
+                        }
+                    }
+                    if codes.isEmpty && user.isClusterLeader {
+                        let ownKv = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        if !ownKv.isEmpty { codes.insert(ownKv) }
+                    }
+                    self.managedClusterCodes = Array(codes).sorted()
+                }
+            }
+        }
     }
 
     // MARK: - TÍNH TOÁN NGÀY VÀ TUẦN THEO CHUẨN THỨ HAI ĐẦU TUẦN (ISO 8601 ĐỒNG BỘ ANDROID)

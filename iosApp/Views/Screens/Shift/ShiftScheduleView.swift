@@ -114,6 +114,7 @@ public struct ShiftScheduleView: View {
             .ignoresSafeArea(edges: .top)
         }
         .onAppear {
+            viewModel.fetchLeaderShiftPermissions()
             viewModel.fetchShiftSchedule()
         }
         // Sheet sửa ca của 1 ô
@@ -499,13 +500,14 @@ public struct ShiftScheduleView: View {
                                     ?? (!shortDateKey.isEmpty ? entry.days[shortDateKey] : nil)
                                     ?? ""
 
+                                let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(entry)
                                 shiftCell(
                                     code: code,
                                     width: 68,
                                     height: 46,
-                                    isEditable: viewModel.canEditShift
+                                    isEditable: rowEditable
                                 ) {
-                                    if viewModel.canEditShift {
+                                    if rowEditable {
                                         let title = "\(dayNames[dIdx]) (\(labelDate))"
                                         self.selectedCell = (entry.employeeId, entry.employeeName, shortKey, title, code)
                                         self.showingEditSheet = true
@@ -514,15 +516,22 @@ public struct ShiftScheduleView: View {
                                 .border(Color.appCardBorder, width: 0.5)
                             }
 
-                            // Nút xóa (chỉ Admin)
+                            // Nút xóa (trong phạm vi quản lý)
                             if viewModel.canEditShift {
+                                let rowCanDel = viewModel.canEditEntry(entry)
                                 BoxView(width: 44, height: 46) {
-                                    Button(action: {
-                                        self.ktvToDelete = entry
-                                    }) {
-                                        Image(systemName: "trash")
-                                            .font(.system(size: 13))
-                                            .foregroundColor(Color(hex: "#EF4444"))
+                                    if rowCanDel {
+                                        Button(action: {
+                                            self.ktvToDelete = entry
+                                        }) {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 13))
+                                                .foregroundColor(Color(hex: "#EF4444"))
+                                        }
+                                    } else {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(Color.gray.opacity(0.4))
                                     }
                                 }
                                 .border(Color.appCardBorder, width: 0.5)
