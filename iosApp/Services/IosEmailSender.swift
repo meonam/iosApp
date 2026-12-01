@@ -88,34 +88,6 @@ public struct CompanyEmailConfig {
 
 // MARK: - DỊCH VỤ GỬI EMAIL TRÊN IOS (ĐỒNG BỘ 1:1 VỚI ANDROID AndroidEmailSender.kt)
 public struct IosEmailSender {
-    public static func sendResolutionRatingEmail(
-        ticket: SupportTicket,
-        config: CompanyEmailConfig
-    ) async -> Result<Bool, Error> {
-        let recipientEmail = (!ticket.creatorEmail.isEmpty ? ticket.creatorEmail : ticket.externalSenderId)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !recipientEmail.isEmpty, recipientEmail.contains("@") else {
-            return .failure(NSError(domain: "IosEmailSender", code: 400, userInfo: [NSLocalizedDescriptionKey: "Email người nhận không hợp lệ (\(recipientEmail))"]))
-        }
-
-        guard config.isConfigured else {
-            return .failure(NSError(domain: "IosEmailSender", code: 401, userInfo: [NSLocalizedDescriptionKey: "Chưa cấu hình Email Microsoft 365 hoặc SMTP cho doanh nghiệp."]))
-        }
-
-        let baseUrl = config.ratingBaseUrl.isEmpty ? RatingTokenHelper.DEFAULT_RATING_BASE_URL : config.ratingBaseUrl
-        let htmlBody = RatingTokenHelper.generateResolutionEmailHtml(ticket: ticket, baseUrl: baseUrl)
-        let displayTicketId = ticket.id.replacingOccurrences(of: "ticket_", with: "").replacingOccurrences(of: "TK_", with: "")
-        let subject = "[#\(displayTicketId)] Hoàn tất hỗ trợ kỹ thuật: \(!ticket.subject.isEmpty ? ticket.subject : "Sự cố thiết bị")"
-
-        if config.providerType.caseInsensitiveCompare("GRAPH_API") == .orderedSame {
-            return await sendViaGraphApi(config: config, recipientEmail: recipientEmail, subject: subject, htmlBody: htmlBody)
-        } else {
-            // Trường hợp Graph API fallback hoặc thông báo
-            return await sendViaGraphApi(config: config, recipientEmail: recipientEmail, subject: subject, htmlBody: htmlBody)
-        }
-    }
-
     public static func sendDispatchNotificationEmail(
         ticket: SupportTicket,
         config: CompanyEmailConfig,

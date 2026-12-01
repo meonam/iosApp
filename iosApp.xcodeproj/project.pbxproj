@@ -49,7 +49,6 @@
 		220010332C12345600000001 /* AdminViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000332C12345600000001 /* AdminViewModel.swift */; };
 		220010342C12345600000001 /* UserManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000342C12345600000001 /* UserManagementView.swift */; };
 		220010362C12345600000001 /* DepartmentManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000362C12345600000001 /* DepartmentManagerView.swift */; };
-		220010372C12345600000001 /* UnitRegionManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000372C12345600000001 /* UnitRegionManagerView.swift */; };
 		220010592C12345600000001 /* UnitManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000592C12345600000001 /* UnitManagerView.swift */; };
 		220010602C12345600000001 /* RegionManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000602C12345600000001 /* RegionManagerView.swift */; };
 		220010382C12345600000001 /* PaywallLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000382C12345600000001 /* PaywallLicenseView.swift */; };
@@ -72,9 +71,6 @@
 		220010712C12345600000001 /* IncomingCallBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000712C12345600000001 /* IncomingCallBannerView.swift */; };
 		220010512C12345600000001 /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000512C12345600000001 /* CallView.swift */; };
 		220010522C12345600000001 /* DeviceDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000522C12345600000001 /* DeviceDetailView.swift */; };
-		220010532C12345600000001 /* EnterpriseFeatureLockedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000532C12345600000001 /* EnterpriseFeatureLockedView.swift */; };
-		220010542C12345600000001 /* AdminSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000542C12345600000001 /* AdminSettingsView.swift */; };
-		220010552C12345600000001 /* PhanQuyenAdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000552C12345600000001 /* PhanQuyenAdminView.swift */; };
 		220010562C12345600000001 /* CloudinaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000562C12345600000001 /* CloudinaryService.swift */; };
 		220010882C12345600000001 /* VoiceNotificationHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000882C12345600000001 /* VoiceNotificationHelper.swift */; };
 		220010892C12345600000001 /* EdgeTtsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000892C12345600000001 /* EdgeTtsClient.swift */; };
@@ -137,7 +133,6 @@
 		220000332C12345600000001 /* AdminViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminViewModel.swift; sourceTree = "<group>"; };
 		220000342C12345600000001 /* UserManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserManagementView.swift; sourceTree = "<group>"; };
 		220000362C12345600000001 /* DepartmentManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepartmentManagerView.swift; sourceTree = "<group>"; };
-		220000372C12345600000001 /* UnitRegionManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitRegionManagerView.swift; sourceTree = "<group>"; };
 		220000592C12345600000001 /* UnitManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitManagerView.swift; sourceTree = "<group>"; };
 		220000602C12345600000001 /* RegionManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionManagerView.swift; sourceTree = "<group>"; };
 		220000382C12345600000001 /* PaywallLicenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallLicenseView.swift; sourceTree = "<group>"; };
@@ -160,9 +155,6 @@
 		220000712C12345600000001 /* IncomingCallBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncomingCallBannerView.swift; sourceTree = "<group>"; };
 		220000512C12345600000001 /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
 		220000522C12345600000001 /* DeviceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDetailView.swift; sourceTree = "<group>"; };
-		220000532C12345600000001 /* EnterpriseFeatureLockedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterpriseFeatureLockedView.swift; sourceTree = "<group>"; };
-		220000542C12345600000001 /* AdminSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminSettingsView.swift; sourceTree = "<group>"; };
-		220000552C12345600000001 /* PhanQuyenAdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhanQuyenAdminView.swift; sourceTree = "<group>"; };
 		220000562C12345600000001 /* CloudinaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudinaryService.swift; sourceTree = "<group>"; };
 		220000882C12345600000001 /* VoiceNotificationHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceNotificationHelper.swift; sourceTree = "<group>"; };
 		220000892C12345600000001 /* EdgeTtsClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeTtsClient.swift; sourceTree = "<group>"; };
@@ -242,7 +234,6 @@
 				220000002C12345600000001 /* MainContainerView.swift */,
 				220000462C12345600000001 /* InfoView.swift */,
 				220000492C12345600000001 /* HelpView.swift */,
-				220000532C12345600000001 /* EnterpriseFeatureLockedView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -447,14 +438,11 @@
 			children = (
 				220000342C12345600000001 /* UserManagementView.swift */,
 				220000362C12345600000001 /* DepartmentManagerView.swift */,
-				220000372C12345600000001 /* UnitRegionManagerView.swift */,
 				220000592C12345600000001 /* UnitManagerView.swift */,
 				220000602C12345600000001 /* RegionManagerView.swift */,
 				220000382C12345600000001 /* PaywallLicenseView.swift */,
 				220000482C12345600000001 /* AdminTicketListView.swift */,
 				2200004B2C12345600000001 /* SuperAdminPortalView.swift */,
-				220000542C12345600000001 /* AdminSettingsView.swift */,
-				220000552C12345600000001 /* PhanQuyenAdminView.swift */,
 			);
 			path = Admin;
 			sourceTree = "<group>";
@@ -583,7 +571,6 @@
 				220010332C12345600000001 /* AdminViewModel.swift in Sources */,
 				220010342C12345600000001 /* UserManagementView.swift in Sources */,
 				220010362C12345600000001 /* DepartmentManagerView.swift in Sources */,
-				220010372C12345600000001 /* UnitRegionManagerView.swift in Sources */,
 				220010592C12345600000001 /* UnitManagerView.swift in Sources */,
 				220010602C12345600000001 /* RegionManagerView.swift in Sources */,
 				220010382C12345600000001 /* PaywallLicenseView.swift in Sources */,
@@ -606,9 +593,6 @@
 				220010712C12345600000001 /* IncomingCallBannerView.swift in Sources */,
 				220010512C12345600000001 /* CallView.swift in Sources */,
 				220010522C12345600000001 /* DeviceDetailView.swift in Sources */,
-				220010532C12345600000001 /* EnterpriseFeatureLockedView.swift in Sources */,
-				220010542C12345600000001 /* AdminSettingsView.swift in Sources */,
-				220010552C12345600000001 /* PhanQuyenAdminView.swift in Sources */,
 				220010562C12345600000001 /* CloudinaryService.swift in Sources */,
 				220010882C12345600000001 /* VoiceNotificationHelper.swift in Sources */,
 				220010892C12345600000001 /* EdgeTtsClient.swift in Sources */,

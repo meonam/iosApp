@@ -17,7 +17,6 @@ public struct HomeScreenView: View {
     @State private var isSavingPhone: Bool = false
     @State private var phoneError: String? = nil
 
-    @State private var showAboutDialog: Bool = false
     @State private var showLogoutConfirmDialog: Bool = false
     @State private var showOverflowMenu: Bool = false
     @State private var accessRestrictedMessage: String? = nil
@@ -295,12 +294,6 @@ public struct HomeScreenView: View {
         }
         .onAppear {
             viewModel.loadDashboardData()
-        }
-        // Sheet Thông tin ứng dụng
-        .alert("Thông tin ứng dụng", isPresented: $showAboutDialog) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("IT Service & Assets\nPhiên bản: v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.8") (Build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "148"))\nSaigon Co.op - Bản quyền thuộc Trung tâm CNTT")
         }
         // Alert Xác nhận đăng xuất
         .alert("Đăng xuất", isPresented: $showLogoutConfirmDialog) {
@@ -917,6 +910,8 @@ public struct HomeScreenView: View {
                     }
                 }
             } else {
+                // Tránh hiển thị 2 thẻ "Hỗ trợ" trùng nhau cho KTV khi hàng trên đã có nút Hỗ trợ
+                let showedSupportInRow1 = (canQrScanShortcut || canAddDeviceShortcut) && !canAddDeviceShortcut
                 if canQrScanShortcut || canAddDeviceShortcut {
                     HStack(spacing: 8) {
                         if canQrScanShortcut {
@@ -952,44 +947,46 @@ public struct HomeScreenView: View {
                     }
                 }
 
-                HStack(spacing: 8) {
-                    if canUseAttendance {
-                        quickAccessCard(
-                            icon: "chart.bar.xaxis",
-                            label: "Chấm công",
-                            iconColor: Color(hex: "#059669"),
-                            bgColor: Color(hex: "#D1FAE5")
-                        ) {
-                            onNavigate(.attendanceReport)
+                if canUseAttendance || canViewDeviceStats || !showedSupportInRow1 {
+                    HStack(spacing: 8) {
+                        if canUseAttendance {
+                            quickAccessCard(
+                                icon: "chart.bar.xaxis",
+                                label: "Chấm công",
+                                iconColor: Color(hex: "#059669"),
+                                bgColor: Color(hex: "#D1FAE5")
+                            ) {
+                                onNavigate(.attendanceReport)
+                            }
+
+                            quickAccessCard(
+                                icon: "calendar",
+                                label: "Phân ca",
+                                iconColor: Color(hex: "#7C3AED"),
+                                bgColor: Color(hex: "#EDE9FE")
+                            ) {
+                                onNavigate(.shiftSchedule)
+                            }
                         }
 
-                        quickAccessCard(
-                            icon: "calendar",
-                            label: "Phân ca",
-                            iconColor: Color(hex: "#7C3AED"),
-                            bgColor: Color(hex: "#EDE9FE")
-                        ) {
-                            onNavigate(.shiftSchedule)
-                        }
-                    }
-
-                    if canViewDeviceStats {
-                        quickAccessCard(
-                            icon: "chart.pie.fill",
-                            label: "Thống kê",
-                            iconColor: Color(hex: "#D97706"),
-                            bgColor: Color(hex: "#FEF3C7")
-                        ) {
-                            activeSheet = .statistics
-                        }
-                    } else {
-                        quickAccessCard(
-                            icon: "headphones",
-                            label: "Hỗ trợ",
-                            iconColor: Color(hex: "#E11D48"),
-                            bgColor: Color(hex: "#FFE4E6")
-                        ) {
-                            onNavigate(.supportHub)
+                        if canViewDeviceStats {
+                            quickAccessCard(
+                                icon: "chart.pie.fill",
+                                label: "Thống kê",
+                                iconColor: Color(hex: "#D97706"),
+                                bgColor: Color(hex: "#FEF3C7")
+                            ) {
+                                activeSheet = .statistics
+                            }
+                        } else if !showedSupportInRow1 {
+                            quickAccessCard(
+                                icon: "headphones",
+                                label: "Hỗ trợ",
+                                iconColor: Color(hex: "#E11D48"),
+                                bgColor: Color(hex: "#FFE4E6")
+                            ) {
+                                onNavigate(.supportHub)
+                            }
                         }
                     }
                 }
