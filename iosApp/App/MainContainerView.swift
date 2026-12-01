@@ -266,6 +266,18 @@ public struct MainContainerView: View {
                             BackgroundKeepAliveService.shared.stop()
                         }
                     }
+                    .onChange(of: homeViewModel.user) { updatedUser in
+                        guard !updatedUser.email.isEmpty else { return }
+                        supportViewModel.user = updatedUser
+                        adminViewModel.currentUser = updatedUser
+                        deviceViewModel.user = updatedUser
+                    }
+                    .onChange(of: homeViewModel.isAccountDisabled) { disabled in
+                        if disabled {
+                            homeViewModel.isAccountDisabled = false
+                            authViewModel.logout()
+                        }
+                    }
                     .onChange(of: scenePhase) { newPhase in
                         guard authViewModel.isAuthenticated, let user = authViewModel.currentUser else { return }
                         switch newPhase {

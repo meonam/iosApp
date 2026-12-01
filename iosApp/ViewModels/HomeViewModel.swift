@@ -32,6 +32,8 @@ public class HomeViewModel: ObservableObject {
     @Published public var maintenanceMessage: String = "Hệ thống đang bảo trì định kỳ. Vui lòng quay lại sau."
     @Published public var lockUserRatingReport: Bool = true
     @Published public var lockUserAttendance: Bool = true
+    @Published public var isAccountDisabled: Bool = false
+    @Published public var disabledReasonMessage: String = ""
     private var isCompanyDeviceEnabled: Bool = UserDefaults.standard.object(forKey: "enableDeviceManagement") as? Bool ?? false
     private var isGlobalDeviceEnabled: Bool = true
     private var isCompanyMaint: Bool = false
@@ -90,8 +92,12 @@ public class HomeViewModel: ObservableObject {
         ) { [weak self] note in
             guard let self = self,
                   let col = note.userInfo?["collectionPath"] as? String else { return }
+            let docId = (note.userInfo?["docId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let lower = col.lowercased()
-            let isRelevant = lower.contains("system_config") ||
+            let myEmailLower = self.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isMyUserDoc = (lower == "users" || lower.hasSuffix("/users")) && (docId.isEmpty || docId == myEmailLower)
+            let isRelevant = isMyUserDoc ||
+                lower.contains("system_config") ||
                 lower.hasSuffix("/config") ||
                 lower == "config" ||
                 lower == "companies" ||
@@ -99,6 +105,10 @@ public class HomeViewModel: ObservableObject {
             guard isRelevant else { return }
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                if isMyUserDoc {
+                    await self.fetchUserProfileRealtime()
+                    return
+                }
                 let now = Date()
                 if now.timeIntervalSince(self.lastSseRefreshAt) < 0.4 { return }
                 self.lastSseRefreshAt = now
@@ -115,6 +125,7 @@ public class HomeViewModel: ObservableObject {
         syncTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                await self.fetchUserProfileRealtime()
                 await self.fetchUnreadNotifications()
                 await self.fetchCompanyBanner()
                 await self.fetchGlobalControls()
@@ -345,6 +356,28 @@ public class HomeViewModel: ObservableObject {
 
             let newToNghiepVu = DatabaseHelper.getString(fields["toNghiepVu"] as? [String: Any])
             if !newToNghiepVu.isEmpty { self.user.toNghiepVu = newToNghiepVu }
+
+            if let isLeaderDict = fields["isClusterLeader"] as? [String: Any] {
+                self.user.isClusterLeader = DatabaseHelper.getBool(isLeaderDict, defaultValue: false)
+            }
+
+            if let permsArr = (fields["permissions"] as? [String: Any])?["arrayValue"] as? [String: Any],
+               let values = permsArr["values"] as? [[String: Any]] {
+                self.user.permissions = values.compactMap { $0["stringValue"] as? String }
+            }
+
+            let newStatus = DatabaseHelper.getString(fields["status"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !newStatus.isEmpty {
+                self.user.status = newStatus.uppercased()
+            }
+            let dReason = DatabaseHelper.getString(fields["disabledReason"] as? [String: Any])
+            self.user.disabledReason = dReason
+
+            let statusUpper = self.user.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !self.user.isSuperAdmin && (statusUpper == "DISABLED" || statusUpper == "LOCKED") {
+                self.disabledReasonMessage = dReason
+                self.isAccountDisabled = true
+            }
 
             break
         }
