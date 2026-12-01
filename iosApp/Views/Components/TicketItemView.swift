@@ -79,8 +79,9 @@ public struct TicketItemView: View {
             return Color(hex: "#F59E0B")
         } else {
             switch ticket.priority.uppercased() {
-            case "URGENT": return Color(hex: "#EF4444")
-            case "HIGH":   return Color(hex: "#F59E0B")
+            case "URGENT", "CRITICAL", "KHAN_CAP": return Color(hex: "#EF4444")
+            case "HIGH", "CAO":   return Color(hex: "#F59E0B")
+            case "LOW", "THAP":   return Color(hex: "#94A3B8")
             default:       return Color(hex: "#10B981")
             }
         }
@@ -98,13 +99,17 @@ public struct TicketItemView: View {
     }
 
     private var priorityInfo: (text: String, bg: Color, fg: Color) {
+        let sla = LiveSlaConfigHolder.current
+        func fmtM(_ m: Int) -> String { m >= 60 ? "\(m / 60)h" : "\(m)p" }
         switch ticket.priority.uppercased() {
-        case "URGENT":
-            return ("🔴 Khẩn cấp (<1h)", Color(hex: "#FEE2E2"), Color(hex: "#DC2626"))
-        case "HIGH":
-            return ("🟡 Cần gấp (4h)", Color(hex: "#FEF3C7"), Color(hex: "#D97706"))
+        case "URGENT", "CRITICAL", "KHAN_CAP":
+            return ("🔴 Khẩn cấp (\(fmtM(sla.resolveMinutesUrgent)))", Color(hex: "#FEE2E2"), Color(hex: "#DC2626"))
+        case "HIGH", "CAO":
+            return ("🟡 Cần gấp (\(fmtM(sla.resolveMinutesHigh)))", Color(hex: "#FEF3C7"), Color(hex: "#D97706"))
+        case "LOW", "THAP":
+            return ("⚪ Thấp (\(fmtM(sla.resolveMinutesLow)))", Color(hex: "#F1F5F9"), Color(hex: "#475569"))
         default:
-            return ("🟢 Bình thường (24h)", Color(hex: "#DCFCE7"), Color(hex: "#16A34A"))
+            return ("🟢 Bình thường (\(fmtM(sla.resolveMinutesNormal)))", Color(hex: "#DCFCE7"), Color(hex: "#16A34A"))
         }
     }
 

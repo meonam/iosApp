@@ -203,7 +203,7 @@ public enum WorkingHoursHelper {
     }
 
     public static func checkBusinessHours(date: Date = Date()) -> BusinessHoursCheckResult {
-        return isHelpdeskOffHours(date: date, slaConfig: nil)
+        return isHelpdeskOffHours(date: date, slaConfig: LiveSlaConfigHolder.current)
     }
 
     /**
@@ -224,19 +224,25 @@ public enum WorkingHoursHelper {
             }
         }
 
-        // Fallback nhận diện theo từ khóa siêu thị/đơn vị
+        // Fallback nhận diện theo từ khóa siêu thị/đơn vị chuẩn hiện hành
         let upper = cleanDonVi.uppercased()
-        if upper.contains("BÌNH TÂN") || upper.contains("HÙNG VƯƠNG") || upper.contains("QUẬN 1") || upper.contains("QUẬN 5") {
-            return "HCM_1"
+        if upper.contains("VĂN PHÒNG LIÊN HIỆP") || upper.contains("VAN PHONG LIEN HIEP") || upper == "VPLH" {
+            return "HO-1"
+        }
+        if upper.contains("HÙNG VƯƠNG") || upper.contains("PHÚ THỌ") || upper.contains("TUY LÝ VƯƠNG") {
+            return "HCM1-3"
+        }
+        if upper.contains("BÌNH TÂN") || upper.contains("QUẬN 1") || upper.contains("QUẬN 5") {
+            return "HCM1"
         }
         if upper.contains("HÒA BÌNH") || upper.contains("TÂN BÌNH") || upper.contains("TÂN PHÚ") || upper.contains("GÒ VẤP") {
-            return "HCM_2"
+            return "HCM2"
         }
         if upper.contains("VĨNH LONG") || upper.contains("CẦN THƠ") || upper.contains("TIỀN GIANG") || upper.contains("BẾN TRE") {
-            return "MIENTAY_1"
+            return "MIENTAY"
         }
-        if upper.contains("BÀ RỊA") || upper.contains("VŨNG TÀU") || upper.contains("ĐỒNG NAI") || upper.contains("BÌNH DƯƠNG") {
-            return "DONGNAI"
+        if upper.contains("BÀ RỊA") || upper.contains("VŨNG TÀU") || upper.contains("CẦN GIỜ") {
+            return "HCM3"
         }
 
         return ""

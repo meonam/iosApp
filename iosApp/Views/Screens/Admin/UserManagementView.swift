@@ -1133,7 +1133,7 @@ public struct UserManagementView: View {
                             Button("Không tìm thấy người dùng phù hợp") {}
                                 .disabled(true)
                         } else {
-                            ForEach(filteredUsersForPerm) { u in
+                            ForEach(Array(filteredUsersForPerm.prefix(50))) { u in
                                 let mnv = u.maNhanVien.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let display = mnv.isEmpty ? "\(u.fullName.isEmpty ? u.email : u.fullName) (\(u.email))" : "[\(mnv)] \(u.fullName.isEmpty ? u.email : u.fullName) (\(u.email))"
                                 Button(display) {
@@ -1782,7 +1782,7 @@ public struct UserManagementView: View {
                             Button("Không tìm thấy người dùng phù hợp") {}
                                 .disabled(true)
                         } else {
-                            ForEach(filteredUsersForReset) { u in
+                            ForEach(Array(filteredUsersForReset.prefix(50))) { u in
                                 let mnv = u.maNhanVien.trimmingCharacters(in: .whitespacesAndNewlines)
                                 let display = mnv.isEmpty ? "\(u.fullName.isEmpty ? u.email : u.fullName) (\(u.email))" : "[\(mnv)] \(u.fullName.isEmpty ? u.email : u.fullName) (\(u.email))"
                                 Button(display) {

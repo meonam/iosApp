@@ -1058,6 +1058,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                             self.refreshLocation()
                         }
                     }
+                } else {
+                    // Fallback nếu system_toggle_config chưa tải được: vẫn tự bật GPS nếu mặc định bật
+                    await MainActor.run {
+                        if self.currentLocation == nil && self.travelConfig.autoCaptureGpsOnOpen {
+                            self.refreshLocation()
+                        }
+                    }
                 }
             }
         }
@@ -1920,12 +1927,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             ]
         ]
         patchReq.httpBody = try? JSONSerialization.data(withJSONObject: patchBody)
-        _ = await DatabaseHelper.executeSafeRequest(patchReq)
+        let resp = await DatabaseHelper.executeSafeRequest(patchReq)
+        let ok = resp != nil && resp!.1.statusCode >= 200 && resp!.1.statusCode < 300
 
         await MainActor.run {
-            self.isOnDuty = isOnDuty
-            self.onDutyShift = shift
-            self.onDutySource = source
+            if ok {
+                self.isOnDuty = isOnDuty
+                self.onDutyShift = shift
+                self.onDutySource = source
+            } else {
+                self.errorMessage = "Không thể cập nhật trạng thái trực ngoài giờ, vui lòng kiểm tra kết nối mạng."
+            }
         }
     }
 

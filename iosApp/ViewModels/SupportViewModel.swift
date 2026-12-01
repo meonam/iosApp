@@ -1610,14 +1610,14 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func updateTicketPriority(ticketId: String, newPriority: String, completion: ((Bool) -> Void)? = nil) {
-        let cleanPriority = newPriority.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanPriority = newPriority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let priorityLabel: String = {
             switch cleanPriority {
-            case "urgent": return "Khẩn cấp"
-            case "high": return "Cần gấp"
-            case "normal": return "Thường"
-            case "low": return "Thấp"
-            default: return cleanPriority.uppercased()
+            case "URGENT", "CRITICAL": return "Khẩn cấp"
+            case "HIGH": return "Cần gấp"
+            case "NORMAL": return "Thường"
+            case "LOW": return "Thấp"
+            default: return cleanPriority
             }
         }()
         // Optimistic UI update
@@ -2381,7 +2381,7 @@ public class SupportViewModel: ObservableObject {
                 "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
                 "tracking", "coTechnicians", "assignedTechnicianEmails"
             ]
-            let cleanNewPriority = (newPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let cleanNewPriority = (newPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             if !cleanNewPriority.isEmpty {
                 maskFields.append("priority")
             }

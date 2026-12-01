@@ -624,7 +624,7 @@ public struct AttendanceCheckInView: View {
                             ProgressView().tint(.white).scaleEffect(1.2)
                         } else {
                             VStack(spacing: 4) {
-                                Image(systemName: isOffDayBlocked ? "calendar.badge.exclamationmark" : (isCheckedOut ? "checkmark.circle.fill" : (isOnDutyNow ? "arrow.right.from.line" : (isReinforcementSelection ? "bolt.fill" : (viewModel.selectedShiftType == "NIGHT" ? "moon.stars.fill" : "arrow.right.to.line")))))
+                                Image(systemName: isOffDayBlocked ? "calendar.badge.exclamationmark" : (isCheckedOut ? "checkmark.circle.fill" : (isOnDutyNow ? "rectangle.portrait.and.arrow.right" : (isReinforcementSelection ? "bolt.fill" : (viewModel.selectedShiftType == "NIGHT" ? "moon.stars.fill" : "arrow.right.to.line")))))
                                     .font(.system(size: 26, weight: .bold))
                                     .foregroundColor(.white)
 
@@ -678,8 +678,18 @@ public struct AttendanceCheckInView: View {
         let switchChecked = isOnDutyNow ? true : viewModel.isOnDuty
         let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting
 
+        let friendlyShift: String = {
+            switch viewModel.selectedShiftType {
+            case "HC": return "Hành chính"
+            case "SHIFT_1": return "Ca 1"
+            case "SHIFT_2": return "Ca 2"
+            case "NIGHT": return "Ca 3"
+            default: return viewModel.selectedShiftType
+            }
+        }()
+
         return HStack(spacing: 8) {
-            Image(systemName: switchChecked ? "headphones" : "headset.slash")
+            Image(systemName: switchChecked ? "headphones" : "headphones.circle")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(switchChecked ? (isOnDutyNow ? Color(hex: "#16A34A") : Color(hex: "#D97706")) : .gray)
 
@@ -689,7 +699,7 @@ public struct AttendanceCheckInView: View {
                     .foregroundColor(Color.appTextPrimary)
                     .lineLimit(1)
                 Text(
-                    isOnDutyNow ? "Tự động bật trong ca \(viewModel.selectedShiftType)" :
+                    isOnDutyNow ? "Tự động bật trong ca \(friendlyShift)" :
                     (viewModel.isOnDuty ? "⚡ Đang mở nhận việc ngoài giờ" : "Gạt bật để nhận điều phối ngoài ca")
                 )
                 .font(.system(size: 10))
@@ -760,6 +770,7 @@ public struct AttendanceCheckInView: View {
                         .foregroundColor(isCheckedIn ? Color(hex: "#15803D") : Color.appTextSecondary)
                         .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
                 .background(Color.appSurface)
@@ -769,6 +780,7 @@ public struct AttendanceCheckInView: View {
                         .stroke(isCheckedIn ? Color(hex: "#16A34A").opacity(0.5) : Color.appCardBorder, lineWidth: 1)
                 )
             }
+            .frame(maxWidth: .infinity)
             .buttonStyle(.plain)
 
             Button(action: { onNavigateToHistory?() }) {
@@ -777,7 +789,7 @@ public struct AttendanceCheckInView: View {
                         HStack(spacing: 5) {
                             ZStack {
                                 Circle().fill(Color(hex: "#2563EB").opacity(0.14)).frame(width: 20, height: 20)
-                                Image(systemName: "arrow.right.from.line")
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
                                     .font(.system(size: 10.5, weight: .bold))
                                     .foregroundColor(Color(hex: "#2563EB"))
                             }
@@ -811,6 +823,7 @@ public struct AttendanceCheckInView: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
                 .background(Color.appSurface)
@@ -820,6 +833,7 @@ public struct AttendanceCheckInView: View {
                         .stroke(isCheckedOut ? Color(hex: "#2563EB").opacity(0.5) : Color.appCardBorder, lineWidth: 1)
                 )
             }
+            .frame(maxWidth: .infinity)
             .buttonStyle(.plain)
         }
     }

@@ -2821,10 +2821,13 @@ public struct TicketChatDetailView: View {
     }
 
     private func priorityBadgeInfo(_ p: String) -> (String, Color, Color) {
+        let sla = LiveSlaConfigHolder.current
+        func fmtM(_ m: Int) -> String { m >= 60 ? "\(m / 60)h" : "\(m)p" }
         switch p.uppercased() {
-        case "URGENT", "CRITICAL": return ("🔴 Gấp (<1h)", Color(hex: "#FEE2E2"), Color(hex: "#DC2626"))
-        case "HIGH": return ("🟡 Cần gấp (4h)", Color(hex: "#FEF3C7"), Color(hex: "#D97706"))
-        default: return ("🟢 Thường (24h)", Color(hex: "#DCFCE7"), Color(hex: "#16A34A"))
+        case "URGENT", "CRITICAL", "KHAN_CAP": return ("🔴 Khẩn cấp (\(fmtM(sla.resolveMinutesUrgent)))", Color(hex: "#FEE2E2"), Color(hex: "#DC2626"))
+        case "HIGH", "CAO": return ("🟡 Cần gấp (\(fmtM(sla.resolveMinutesHigh)))", Color(hex: "#FEF3C7"), Color(hex: "#D97706"))
+        case "LOW", "THAP": return ("⚪ Thấp (\(fmtM(sla.resolveMinutesLow)))", Color(hex: "#F1F5F9"), Color(hex: "#475569"))
+        default: return ("🟢 Thường (\(fmtM(sla.resolveMinutesNormal)))", Color(hex: "#DCFCE7"), Color(hex: "#16A34A"))
         }
     }
 

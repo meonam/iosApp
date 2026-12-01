@@ -32,16 +32,13 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     private var iceServers: [RTCIceServer] = [
         RTCIceServer(urlStrings: [
             ServerConfig.stunServer,
-            "stun:113.161.86.109:3478",
             "stun:stun.l.google.com:19302",
             "stun:stun1.l.google.com:19302"
         ]),
         RTCIceServer(
             urlStrings: [
                 "turn:\(ServerConfig.turnHost):3478?transport=udp",
-                "turn:\(ServerConfig.turnHost):3478?transport=tcp",
-                "turn:113.161.86.109:3478?transport=udp",
-                "turn:113.161.86.109:3478?transport=tcp"
+                "turn:\(ServerConfig.turnHost):3478?transport=tcp"
             ],
             username: ServerConfig.turnUsername,
             credential: ServerConfig.turnPassword
