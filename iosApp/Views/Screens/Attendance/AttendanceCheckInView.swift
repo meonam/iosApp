@@ -766,7 +766,7 @@ public struct AttendanceCheckInView: View {
                             .foregroundColor(Color(hex: "#2563EB"))
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(isCheckedOut ? "Giờ ra • \(viewModel.todayRecord?.workHoursFormatted ?? "")" : "Giờ ra • \(viewModel.totalMonthDays)c/tháng")
+                        Text(isCheckedOut ? "Giờ ra • \(viewModel.todayRecord?.workHoursFormatted ?? "")" : "Giờ ra • \(viewModel.totalMonthDays) công/tháng")
                             .font(.system(size: 10))
                             .foregroundColor(Color.appTextSecondary)
                             .lineLimit(1)
