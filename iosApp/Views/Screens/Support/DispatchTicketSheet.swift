@@ -24,21 +24,28 @@ public struct DispatchTicketSheet: View {
     @State private var selectedSpecialistEmail: String = ""
     @State private var selectedSpecialistName: String = ""
 
-    // Priority state
-    @State private var selectedPriority: String = "normal"
+    // Priority state (chuẩn chữ HOA: URGENT / HIGH / NORMAL / LOW)
+    @State private var selectedPriority: String = "NORMAL"
 
     @State private var note: String = ""
     @State private var isSubmitting: Bool = false
 
-    private let defaultClusters: [String] = ["Tất cả", "HCM_1", "HCM_2", "HCM_3", "HCM_BD", "MIENTAY"]
+    private let defaultParentClusters: [String] = ["HCM1", "HCM2", "HCM3", "HO"]
 
     public init(ticket: SupportTicket, viewModel: SupportViewModel, onDismiss: @escaping () -> Void) {
         self.ticket = ticket
         self.viewModel = viewModel
         self.onDismiss = onDismiss
         
-        let p = ticket.priority.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        _selectedPriority = State(initialValue: p.isEmpty ? "normal" : p)
+        let p = ticket.priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let normalizedP: String
+        switch p {
+        case "CRITICAL", "URGENT", "KHAN_CAP": normalizedP = "URGENT"
+        case "HIGH", "CAO": normalizedP = "HIGH"
+        case "LOW", "THAP": normalizedP = "LOW"
+        default: normalizedP = "NORMAL"
+        }
+        _selectedPriority = State(initialValue: normalizedP)
 
         let initialRole = ticket.isSpecialistAssigned ? "SPECIALIST" : "TECH"
         _targetRole = State(initialValue: initialRole)
@@ -58,15 +65,61 @@ public struct DispatchTicketSheet: View {
         }
     }
 
-    private var availableClusters: [String] {
-        var clusters = defaultClusters
+    private var allKnownClusterCodes: [String] {
+        var set = Set<String>()
         for ktv in viewModel.ktvTechnicians {
-            let k = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !k.isEmpty && !clusters.contains(k) {
-                clusters.append(k)
+            let k = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !k.isEmpty { set.insert(k) }
+        }
+        for unit in viewModel.companyUnits {
+            let k = unit.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !k.isEmpty { set.insert(k) }
+        }
+        if !ticketCluster.isEmpty {
+            set.insert(ticketCluster.uppercased())
+        }
+        if set.isEmpty {
+            return defaultParentClusters
+        }
+        return Array(set).sorted()
+    }
+
+    private var homeParentCluster: String {
+        let tc = ticketCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return tc.components(separatedBy: "-").first ?? ""
+    }
+
+    private var parentClusters: [String] {
+        var parents = Set<String>()
+        for code in allKnownClusterCodes {
+            if let p = code.components(separatedBy: "-").first, !p.isEmpty {
+                parents.insert(p)
             }
         }
-        return clusters
+        if parents.isEmpty {
+            return defaultParentClusters
+        }
+        let homeP = homeParentCluster
+        return Array(parents).sorted { a, b in
+            let aHome = !homeP.isEmpty && a == homeP
+            let bHome = !homeP.isEmpty && b == homeP
+            if aHome != bHome { return aHome }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+    }
+
+    private var activeParentCluster: String {
+        let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if sel.isEmpty || sel == "TẤT CẢ" { return "" }
+        return sel.components(separatedBy: "-").first ?? ""
+    }
+
+    private var subClustersForActiveParent: [String] {
+        let p = activeParentCluster
+        if p.isEmpty { return [] }
+        return allKnownClusterCodes.filter { code in
+            code.contains("-") && (code.components(separatedBy: "-").first == p)
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var ticketCluster: String {
@@ -149,9 +202,20 @@ public struct DispatchTicketSheet: View {
 
     private var filteredTechs: [KtvOnlineLocation] {
         let fieldOnly = viewModel.ktvTechnicians.filter { !$0.isSpecialist }
-        let matched = (selectedCluster.isEmpty || selectedCluster == "Tất cả")
-            ? fieldOnly
-            : fieldOnly.filter { $0.maKhuVuc.localizedCaseInsensitiveContains(selectedCluster) }
+        let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let matched: [KtvOnlineLocation]
+        if sel.isEmpty || sel == "TẤT CẢ" {
+            matched = fieldOnly
+        } else {
+            matched = fieldOnly.filter { tech in
+                let u = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if sel.contains("-") {
+                    return u == sel
+                } else {
+                    return u == sel || u.hasPrefix("\(sel)-")
+                }
+            }
+        }
         return matched.sorted { a, b in
             let aOnline = a.isOnline || a.isOnDuty
             let bOnline = b.isOnline || b.isOnDuty
@@ -279,18 +343,25 @@ public struct DispatchTicketSheet: View {
     }
 
     // MARK: - 0. MỨC ĐỘ ƯU TIÊN (SLA)
+    private func fmtSlaMinutes(_ m: Int) -> String {
+        if m >= 60 && m % 60 == 0 { return "\(m / 60)h" }
+        if m >= 60 { return "\(m / 60)h\(m % 60)p" }
+        return "\(m)p"
+    }
+
     private var prioritySelectionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Mức độ ưu tiên (SLA):")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(Color.appTextPrimary)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                let sla = LiveSlaConfigHolder.current
                 let priorityList: [(String, String, Color)] = [
-                    ("urgent", "Khẩn cấp", Color(hex: "#DC2626")),
-                    ("high", "Cần gấp", Color(hex: "#EA580C")),
-                    ("normal", "Thường", Color(hex: "#2563EB")),
-                    ("low", "Thấp", Color(hex: "#6B7280"))
+                    ("URGENT", "Khẩn (\(fmtSlaMinutes(sla.resolveMinutesUrgent)))", Color(hex: "#DC2626")),
+                    ("HIGH", "Gấp (\(fmtSlaMinutes(sla.resolveMinutesHigh)))", Color(hex: "#EA580C")),
+                    ("NORMAL", "Thường (\(fmtSlaMinutes(sla.resolveMinutesNormal)))", Color(hex: "#16A34A")),
+                    ("LOW", "Thấp (\(fmtSlaMinutes(sla.resolveMinutesLow)))", Color(hex: "#6B7280"))
                 ]
 
                 ForEach(priorityList, id: \.0) { item in
@@ -299,11 +370,14 @@ public struct DispatchTicketSheet: View {
                         selectedPriority = item.0
                     }) {
                         Text(item.1)
-                            .font(.system(size: 12, weight: isSel ? .bold : .medium))
-                            .foregroundColor(isSel ? item.2 : Color.appTextSecondary)
-                            .padding(.horizontal, 10)
+                            .font(.system(size: 11, weight: isSel ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .foregroundColor(isSel ? .white : item.2)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 6)
-                            .background(isSel ? item.2.opacity(0.12) : Color.appSurface)
+                            .background(isSel ? item.2 : Color.appSurface)
                             .cornerRadius(6)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6)
@@ -452,30 +526,85 @@ public struct DispatchTicketSheet: View {
                 )
             }
 
-            // Lọc kỹ thuật viên theo cụm/khu vực
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Lọc kỹ thuật viên theo cụm/khu vực:")
-                    .font(.system(size: 13.5, weight: .semibold))
+            // Lọc kỹ thuật viên theo Cụm 2 tầng (Tầng 1: Cụm cha -> Tầng 2: Nhóm con)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Lọc KTV theo Cụm / Nhóm:")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
 
+                // Tầng 1: Tất cả + Cụm cha (HCM1, HCM2, HCM3, HO...)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(availableClusters, id: \.self) { cl in
-                            let isSel = (selectedCluster == cl) || (cl == "Tất cả" && selectedCluster.isEmpty)
-                            Button(action: {
-                                selectedCluster = (cl == "Tất cả") ? "" : cl
-                            }) {
-                                Text(cl)
-                                    .font(.system(size: 12.5, weight: isSel ? .bold : .medium))
-                                    .foregroundColor(isSel ? (colorScheme == .dark ? Color(hex: "#60A5FA") : Color(hex: "#1D4ED8")) : Color.appTextSecondary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 7)
-                                    .background(isSel ? (colorScheme == .dark ? Color(hex: "#1E3A8A").opacity(0.4) : Color(hex: "#EFF6FF")) : Color.appSurface)
+                    HStack(spacing: 6) {
+                        let isAllSel = selectedCluster.isEmpty || selectedCluster == "Tất cả"
+                        Button(action: { selectedCluster = "" }) {
+                            Text("🌐 Tất cả")
+                                .font(.system(size: 12, weight: isAllSel ? .bold : .medium))
+                                .foregroundColor(isAllSel ? .white : Color.appTextSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(isAllSel ? Color.appSecondaryDarkBlue : Color.appSurface)
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(isAllSel ? Color.appSecondaryDarkBlue : Color.appCardBorder, lineWidth: 1)
+                                )
+                        }
+
+                        ForEach(parentClusters, id: \.self) { parent in
+                            let isParentActive = !isAllSel && activeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
+                            let isHomeP = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
+                            Button(action: { selectedCluster = parent }) {
+                                Text((isHomeP ? "🎯 " : "") + parent)
+                                    .font(.system(size: 12, weight: isParentActive ? .bold : .medium))
+                                    .foregroundColor(isParentActive ? .white : (isHomeP ? Color(hex: "#1D4ED8") : Color.appTextSecondary))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(isParentActive ? (isHomeP ? Color(hex: "#2563EB") : Color(hex: "#D97706")) : (isHomeP ? Color(hex: "#EFF6FF") : Color.appSurface))
                                     .cornerRadius(8)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8)
-                                            .stroke(isSel ? Color.appSecondaryDarkBlue : Color.appCardBorder, lineWidth: 1)
+                                            .stroke(isParentActive ? Color.clear : (isHomeP ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
                                     )
+                            }
+                        }
+                    }
+                }
+
+                // Tầng 2: Nhóm con (chỉ hiện khi Cụm cha đang chọn có nhóm con)
+                if !subClustersForActiveParent.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
+                            Button(action: { selectedCluster = activeParentCluster }) {
+                                Text("Cả \(activeParentCluster)")
+                                    .font(.system(size: 11.5, weight: isWholeParent ? .bold : .medium))
+                                    .foregroundColor(isWholeParent ? .white : Color.appTextSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(isWholeParent ? Color(hex: "#334155") : Color.appSurface)
+                                    .cornerRadius(6)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
+                                    )
+                            }
+
+                            ForEach(subClustersForActiveParent, id: \.self) { sub in
+                                let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
+                                let isHomeSub = !ticketCluster.isEmpty && ticketCluster.caseInsensitiveCompare(sub) == .orderedSame
+                                Button(action: { selectedCluster = sub }) {
+                                    Text((isHomeSub ? "🎯 " : "") + sub)
+                                        .font(.system(size: 11.5, weight: isSubSel ? .bold : .medium))
+                                        .foregroundColor(isSubSel ? .white : (isHomeSub ? Color(hex: "#1D4ED8") : Color.appTextSecondary))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isSubSel ? (isHomeSub ? Color(hex: "#2563EB") : Color(hex: "#D97706")) : (isHomeSub ? Color(hex: "#EFF6FF") : Color.appSurface))
+                                        .cornerRadius(6)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
+                                        )
+                                }
                             }
                         }
                     }
@@ -503,7 +632,7 @@ public struct DispatchTicketSheet: View {
                         .padding(.vertical, 8)
                 } else {
                     VStack(spacing: 8) {
-                        ForEach(filteredTechs, id: \.email) { (tech: KtvOnlineLocation) in
+                        ForEach(Array(filteredTechs.prefix(50)), id: \.email) { (tech: KtvOnlineLocation) in
                             techRow(tech)
                         }
                     }
@@ -782,7 +911,7 @@ public struct DispatchTicketSheet: View {
                             .padding(.vertical, 4)
                     }
 
-                    ForEach(specialistsInTeam, id: \.email) { spec in
+                    ForEach(Array(specialistsInTeam.prefix(50)), id: \.email) { spec in
                         let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
                         let isAppOnline = spec.isOnline && (spec.lastActiveAt > 0) && (Int64(Date().timeIntervalSince1970 * 1000) - spec.lastActiveAt <= 15 * 60 * 1000)
                         let isOnline = isAppOnline || spec.isOnDuty
