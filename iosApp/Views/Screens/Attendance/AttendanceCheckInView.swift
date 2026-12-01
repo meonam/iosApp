@@ -726,28 +726,42 @@ public struct AttendanceCheckInView: View {
     private var compactFooterRow: some View {
         let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
         let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
+        let isLateIn = isCheckedIn && (viewModel.todayRecord?.checkInStatus.uppercased() == "LATE")
 
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Button(action: { onNavigateToHistory?() }) {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle().fill(Color(hex: "#16A34A").opacity(0.12)).frame(width: 30, height: 30)
-                        Image(systemName: "arrow.right.to.line")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(Color(hex: "#16A34A"))
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 4) {
+                        HStack(spacing: 5) {
+                            ZStack {
+                                Circle().fill(Color(hex: "#16A34A").opacity(0.14)).frame(width: 20, height: 20)
+                                Image(systemName: "arrow.right.to.line")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#16A34A"))
+                            }
+                            Text("Giờ vào")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        Text(isLateIn ? "Đi muộn" : (isCheckedIn ? "Đúng giờ" : "Hôm nay"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(isLateIn ? Color(hex: "#B45309") : (isCheckedIn ? Color(hex: "#15803D") : Color.appTextSecondary))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(isLateIn ? Color(hex: "#FEF3C7") : (isCheckedIn ? Color(hex: "#DCFCE7") : Color(hex: "#F1F5F9")))
+                            .cornerRadius(6)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Giờ vào")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(Color.appTextSecondary)
-                        Text(isCheckedIn ? (viewModel.todayRecord?.checkInTimeFormatted ?? "--:--") : "--:--")
-                            .font(.system(size: 15.5, weight: .heavy))
-                            .foregroundColor(isCheckedIn ? Color(hex: "#15803D") : Color.appTextSecondary)
-                    }
-                    Spacer(minLength: 0)
+                    Text(isCheckedIn ? (viewModel.todayRecord?.checkInTimeFormatted ?? "--:--") : "--:--")
+                        .font(.system(size: 16, weight: .heavy))
+                        .foregroundColor(isCheckedIn ? Color(hex: "#15803D") : Color.appTextSecondary)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
                 .background(Color.appSurface)
                 .cornerRadius(14)
                 .overlay(
@@ -758,26 +772,47 @@ public struct AttendanceCheckInView: View {
             .buttonStyle(.plain)
 
             Button(action: { onNavigateToHistory?() }) {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle().fill(Color(hex: "#2563EB").opacity(0.12)).frame(width: 30, height: 30)
-                        Image(systemName: "arrow.right.from.line")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(Color(hex: "#2563EB"))
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(isCheckedOut ? "Giờ ra • \(viewModel.todayRecord?.workHoursFormatted ?? "")" : "Giờ ra • \(viewModel.totalMonthDays) công/tháng")
-                            .font(.system(size: 10))
-                            .foregroundColor(Color.appTextSecondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 4) {
+                        HStack(spacing: 5) {
+                            ZStack {
+                                Circle().fill(Color(hex: "#2563EB").opacity(0.14)).frame(width: 20, height: 20)
+                                Image(systemName: "arrow.right.from.line")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#2563EB"))
+                            }
+                            Text("Giờ ra")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        Text("\(viewModel.totalMonthDays) công/tháng")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(Color(hex: "#1D4ED8"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#EFF6FF"))
+                            .cornerRadius(6)
                             .lineLimit(1)
-                        Text(isCheckedOut ? (viewModel.todayRecord?.checkOutTimeFormatted ?? "--:--") : "--:--")
-                            .font(.system(size: 15.5, weight: .heavy))
-                            .foregroundColor(isCheckedOut ? Color(hex: "#1D4ED8") : Color.appTextSecondary)
+                            .fixedSize()
                     }
-                    Spacer(minLength: 0)
+                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                        Text(isCheckedOut ? (viewModel.todayRecord?.checkOutTimeFormatted ?? "--:--") : "--:--")
+                            .font(.system(size: 16, weight: .heavy))
+                            .foregroundColor(isCheckedOut ? Color(hex: "#1D4ED8") : Color.appTextSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if isCheckedOut, let wh = viewModel.todayRecord?.workHoursFormatted, !wh.isEmpty {
+                            Text(wh)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Color(hex: "#2563EB"))
+                                .lineLimit(1)
+                        }
+                    }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
                 .background(Color.appSurface)
                 .cornerRadius(14)
                 .overlay(
