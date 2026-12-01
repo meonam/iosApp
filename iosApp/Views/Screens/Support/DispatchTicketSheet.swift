@@ -316,26 +316,14 @@ public struct DispatchTicketSheet: View {
                 viewModel.fetchCompanyUnits()
 
                 let detected = ticketCluster
-                if !detected.isEmpty {
-                    if selectedCluster.isEmpty {
-                        selectedCluster = detected
-                    }
-                    if selectedTechEmail.isEmpty, let top = clusterSuggestion {
-                        selectedTechEmail = top.email
-                        selectedTechName = top.name
-                    }
+                if !detected.isEmpty && selectedCluster.isEmpty {
+                    selectedCluster = detected
                 }
             }
             .onChange(of: viewModel.companyUnits) { _ in
                 let detected = ticketCluster
                 if !detected.isEmpty && selectedCluster.isEmpty {
                     selectedCluster = detected
-                }
-            }
-            .onChange(of: viewModel.ktvTechnicians.map { $0.email }) { _ in
-                if selectedTechEmail.isEmpty, let top = clusterSuggestion {
-                    selectedTechEmail = top.email
-                    selectedTechName = top.name
                 }
             }
         }
@@ -463,149 +451,119 @@ public struct DispatchTicketSheet: View {
                 .padding(.vertical, 4)
             }
 
-            // GỢI Ý ĐIỀU PHỐI THEO CỤM (1-CHẠM)
-            if let suggestion = clusterSuggestion {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "sparkles")
-                            .foregroundColor(Color(hex: "#2563EB"))
-                            .font(.system(size: 13, weight: .bold))
-                        Text("GỢI Ý KTV THEO CỤM SỞ TẠI (Đơn vị: \(ticket.donVi.isEmpty ? "Chưa rõ" : ticket.donVi) • Cụm: \(suggestion.cluster))")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#1E40AF"))
-                        Spacer()
-                    }
-
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(suggestion.name)
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundColor(Color.appTextPrimary)
-                                Text(suggestion.isOnline ? "🟢 Online" : "⚪ Gần đây")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(suggestion.isOnline ? Color(hex: "#15803D") : Color(hex: "#64748B"))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(suggestion.isOnline ? Color(hex: "#DCFCE7") : Color(hex: "#F1F5F9"))
-                                    .cornerRadius(4)
-                            }
-                            Text(suggestion.reason)
-                                .font(.system(size: 11))
-                                .foregroundColor(Color.appTextSecondary)
-                        }
-
-                        Spacer()
-
-                        Button(action: {
-                            selectedTechEmail = suggestion.email
-                            selectedTechName = suggestion.name
-                            selectedCluster = suggestion.cluster
-                        }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 12))
-                                Text("Chọn nhanh")
-                                    .font(.system(size: 12, weight: .bold))
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(hex: "#2563EB"))
-                            .cornerRadius(6)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                }
-                .padding(10)
-                .background(Color(hex: "#EFF6FF"))
-                .cornerRadius(10)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(hex: "#BFDBFE"), lineWidth: 1)
-                )
-            }
-
-            // Lọc kỹ thuật viên theo Cụm 2 tầng (Tầng 1: Cụm cha -> Tầng 2: Nhóm con)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Lọc KTV theo Cụm / Nhóm:")
+            // Chọn Cụm cha dạng Dropdown -> hiện Nhóm con dạng thẻ (Card) dễ thao tác
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Chọn Cụm khu vực:")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
 
-                // Tầng 1: Tất cả + Cụm cha (HCM1, HCM2, HCM3, HO...)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        let isAllSel = selectedCluster.isEmpty || selectedCluster == "Tất cả"
-                        Button(action: { selectedCluster = "" }) {
-                            Text("🌐 Tất cả")
-                                .font(.system(size: 12, weight: isAllSel ? .bold : .medium))
-                                .foregroundColor(isAllSel ? .white : Color.appTextSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(isAllSel ? Color.appSecondaryDarkBlue : Color.appSurface)
-                                .cornerRadius(8)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .stroke(isAllSel ? Color.appSecondaryDarkBlue : Color.appCardBorder, lineWidth: 1)
-                                )
-                        }
+                Menu {
+                    Button(action: {
+                        selectedCluster = ""
+                        selectedTechEmail = ""
+                        selectedTechName = ""
+                    }) {
+                        Label("Tất cả Cụm", systemImage: (selectedCluster.isEmpty || selectedCluster == "Tất cả") ? "checkmark" : "globe")
+                    }
 
-                        ForEach(parentClusters, id: \.self) { parent in
-                            let isParentActive = !isAllSel && activeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
-                            let isHomeP = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
-                            Button(action: { selectedCluster = parent }) {
-                                Text((isHomeP ? "🎯 " : "") + parent)
-                                    .font(.system(size: 12, weight: isParentActive ? .bold : .medium))
-                                    .foregroundColor(isParentActive ? .white : (isHomeP ? Color(hex: "#1D4ED8") : Color.appTextSecondary))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(isParentActive ? (isHomeP ? Color(hex: "#2563EB") : Color(hex: "#D97706")) : (isHomeP ? Color(hex: "#EFF6FF") : Color.appSurface))
-                                    .cornerRadius(8)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .stroke(isParentActive ? Color.clear : (isHomeP ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
-                                    )
-                            }
+                    ForEach(parentClusters, id: \.self) { parent in
+                        let isHomeP = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
+                        let isSelP = activeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
+                        Button(action: {
+                            selectedCluster = parent
+                            selectedTechEmail = ""
+                            selectedTechName = ""
+                        }) {
+                            Label((isHomeP ? "🎯 " : "") + parent, systemImage: isSelP ? "checkmark" : "mappin.and.ellipse")
                         }
                     }
+                } label: {
+                    HStack {
+                        let isAllSel = selectedCluster.isEmpty || selectedCluster == "Tất cả"
+                        let isHomeAct = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
+                        Text(isAllSel ? "🌐 Tất cả Cụm" : ((isHomeAct ? "🎯 " : "") + activeParentCluster))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color.appTextPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Color.appTextSecondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color.appSurface)
+                    .cornerRadius(10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.appCardBorder, lineWidth: 1)
+                    )
                 }
 
-                // Tầng 2: Nhóm con (chỉ hiện khi Cụm cha đang chọn có nhóm con)
+                // Thẻ (Card) Nhóm con xuất hiện ngay khi chọn Cụm cha
                 if !subClustersForActiveParent.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
-                            Button(action: { selectedCluster = activeParentCluster }) {
-                                Text("Cả \(activeParentCluster)")
-                                    .font(.system(size: 11.5, weight: isWholeParent ? .bold : .medium))
-                                    .foregroundColor(isWholeParent ? .white : Color.appTextSecondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(isWholeParent ? Color(hex: "#334155") : Color.appSurface)
-                                    .cornerRadius(6)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
-                                    )
-                            }
-
-                            ForEach(subClustersForActiveParent, id: \.self) { sub in
-                                let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
-                                let isHomeSub = !ticketCluster.isEmpty && ticketCluster.caseInsensitiveCompare(sub) == .orderedSame
-                                Button(action: { selectedCluster = sub }) {
-                                    Text((isHomeSub ? "🎯 " : "") + sub)
-                                        .font(.system(size: 11.5, weight: isSubSel ? .bold : .medium))
-                                        .foregroundColor(isSubSel ? .white : (isHomeSub ? Color(hex: "#1D4ED8") : Color.appTextSecondary))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(isSubSel ? (isHomeSub ? Color(hex: "#2563EB") : Color(hex: "#D97706")) : (isHomeSub ? Color(hex: "#EFF6FF") : Color.appSurface))
-                                        .cornerRadius(6)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
-                                        )
+                    let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                    LazyVGrid(columns: cols, spacing: 8) {
+                        let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
+                        Button(action: {
+                            selectedCluster = activeParentCluster
+                            selectedTechEmail = ""
+                            selectedTechName = ""
+                        }) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text("Cả \(activeParentCluster)")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if isWholeParent {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 12))
+                                    }
                                 }
                             }
+                            .foregroundColor(isWholeParent ? .white : Color.appTextPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(isWholeParent ? Color(hex: "#1E293B") : Color.appSurface)
+                            .cornerRadius(9)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        ForEach(subClustersForActiveParent, id: \.self) { sub in
+                            let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
+                            let isHomeSub = !ticketCluster.isEmpty && ticketCluster.caseInsensitiveCompare(sub) == .orderedSame
+                            Button(action: {
+                                selectedCluster = sub
+                                selectedTechEmail = ""
+                                selectedTechName = ""
+                            }) {
+                                HStack {
+                                    Text((isHomeSub ? "🎯 " : "") + sub)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if isSubSel {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 12))
+                                    }
+                                }
+                                .foregroundColor(isSubSel ? .white : (isHomeSub ? Color(hex: "#1D4ED8") : Color.appTextPrimary))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 9)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(isSubSel ? Color(hex: "#2563EB") : (isHomeSub ? Color(hex: "#EFF6FF") : Color.appSurface))
+                                .cornerRadius(9)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9)
+                                        .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(PlainButtonStyle())
                         }
                     }
                 }
