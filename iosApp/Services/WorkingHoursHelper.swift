@@ -238,9 +238,6 @@ public enum WorkingHoursHelper {
         if upper.contains("HÒA BÌNH") || upper.contains("TÂN BÌNH") || upper.contains("TÂN PHÚ") || upper.contains("GÒ VẤP") {
             return "HCM2"
         }
-        if upper.contains("VĨNH LONG") || upper.contains("CẦN THƠ") || upper.contains("TIỀN GIANG") || upper.contains("BẾN TRE") {
-            return "MIENTAY"
-        }
         if upper.contains("BÀ RỊA") || upper.contains("VŨNG TÀU") || upper.contains("CẦN GIỜ") {
             return "HCM3"
         }

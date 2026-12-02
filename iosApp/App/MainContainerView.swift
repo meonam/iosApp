@@ -367,7 +367,7 @@ public struct MainContainerView: View {
                 }
             }
 
-            let isSupportSelected = currentDestination == .supportHub || currentDestination == .staffSupport || currentDestination == .adminTicketList
+            let isSupportSelected = currentDestination == .supportHub || currentDestination == .staffSupport
             let ticketBadge: String? = homeViewModel.openTicketsCount > 0 ? (homeViewModel.openTicketsCount > 99 ? "99+" : "\(homeViewModel.openTicketsCount)") : nil
             bottomNavItem(
                 title: "Hỗ trợ",
@@ -746,28 +746,6 @@ public struct MainContainerView: View {
 
         case .paywallLicense:
             PaywallLicenseView(companyId: compId, token: token, onBack: { currentDestination = .home })
-
-        case .adminTicketList:
-            let adminSupportVM = SupportViewModel(user: user, companyId: compId, idToken: token)
-            AdminTicketListView(
-                viewModel: adminSupportVM,
-                onBack: { currentDestination = .home },
-                onTicketClick: { ticketId, subject in
-                    if let t = adminSupportVM.tickets.first(where: { $0.id == ticketId }) {
-                        selectedTicketForChat = t
-                    }
-                },
-                onOpenRatingReport: {
-                    currentDestination = .supportRating
-                }
-            )
-            .sheet(item: $selectedTicketForChat) { ticket in
-                TicketChatDetailView(
-                    viewModel: adminSupportVM,
-                    ticket: ticket,
-                    onBack: { selectedTicketForChat = nil }
-                )
-            }
 
         case .help:
             HelpView(authViewModel: authViewModel, onBack: { currentDestination = .home })

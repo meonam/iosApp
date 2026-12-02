@@ -88,9 +88,6 @@ public struct ShiftScheduleView: View {
 
                         // 4. THANH CÔNG CỤ QUẢN LÝ CA (ACTION TOOLBAR)
                         if viewModel.canEditShift {
-                            if viewModel.isScopedLeaderEditor {
-                                leaderScopeBanner
-                            }
                             editorToolbar
                         } else {
                             readOnlyBanner
@@ -406,30 +403,13 @@ public struct ShiftScheduleView: View {
         .background(Color.appSurfaceVariant)
     }
 
-    private var leaderScopeBanner: some View {
-        HStack(spacing: 6) {
-            Text("👑")
-                .font(.system(size: 13))
-            Text("Quyền Trưởng Cụm (\(viewModel.managedClusterCodes.joined(separator: ", "))): Bạn có thể thêm KTV, gán ca và lưu lịch trực cho cụm mình quản lý.")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(Color(hex: "#1E3A8A"))
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.dynamic(light: "#EFF6FF", dark: "#1E293B"))
-        .cornerRadius(6)
-        .padding(.horizontal, 8)
-        .padding(.top, 4)
-    }
-
     private var readOnlyBanner: some View {
         HStack(spacing: 6) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 13))
                 .foregroundColor(Color(hex: "#D97706"))
 
-            Text("Chế độ chỉ xem. Chỉ Quản trị viên (Admin), HelpDesk, Quản lý hoặc Trưởng Cụm được phân quyền mới có quyền phân ca trực.")
+            Text("Chế độ chỉ xem. Chỉ Quản trị viên (Admin), HelpDesk, Quản lý hoặc Trưởng Cụm mới có quyền phân ca trực.")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(Color(hex: "#92400E"))
 
@@ -639,9 +619,13 @@ public struct ShiftScheduleView: View {
                                 .frame(width: 72, height: 46, alignment: .center)
                                 .border(Color.appCardBorder, width: 0.5)
 
-                            // Tên KTV
-                            Text(entry.employeeName)
-                                .font(.system(size: 12, weight: .medium))
+                            // Tên KTV (kèm biểu tượng 👑 cho Trưởng cụm)
+                            let rawKvUp = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                            let parentKv = parentClusterOf(rawKvUp)
+                            let emLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            let isLeaderRow = !rawKvUp.isEmpty && (!rawKvUp.contains("-") || (!emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow))
+                            Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
+                                .font(.system(size: 12, weight: isLeaderRow ? .bold : .medium))
                                 .foregroundColor(Color.appTextPrimary)
                                 .lineLimit(1)
                                 .frame(width: 145, height: 46, alignment: .leading)

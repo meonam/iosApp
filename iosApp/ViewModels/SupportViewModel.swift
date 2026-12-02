@@ -3543,15 +3543,12 @@ public class SupportViewModel: ObservableObject {
                     finalLat = cs.lat + jitterLat
                     finalLng = cs.lng + jitterLng
                 } else {
-                    switch maKhuVuc.uppercased() {
-                    case "HCM_1": finalLat = 10.7769 + jitterLat; finalLng = 106.7009 + jitterLng
-                    case "HCM_2": finalLat = 10.7550 + jitterLat; finalLng = 106.6600 + jitterLng
-                    case "HCM_3": finalLat = 10.8000 + jitterLat; finalLng = 106.7200 + jitterLng
-                    case "HCM_BD": finalLat = 10.9450 + jitterLat; finalLng = 106.7020 + jitterLng
-                    case "MIENTAY": finalLat = 10.0333 + jitterLat; finalLng = 105.7833 + jitterLng
-                    case "MIENTRUNG": finalLat = 16.0544 + jitterLat; finalLng = 108.2022 + jitterLng
-                    case "MIENBAC": finalLat = 21.0285 + jitterLat; finalLng = 105.8542 + jitterLng
-                    case "DONGNAI": finalLat = 10.9574 + jitterLat; finalLng = 106.8427 + jitterLng
+                    let parentKv = maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().split(separator: "-").first.map(String.init) ?? ""
+                    switch parentKv {
+                    case "HCM1": finalLat = 10.7769 + jitterLat; finalLng = 106.7009 + jitterLng
+                    case "HCM2": finalLat = 10.7550 + jitterLat; finalLng = 106.6600 + jitterLng
+                    case "HCM3": finalLat = 10.8000 + jitterLat; finalLng = 106.7200 + jitterLng
+                    case "HO": finalLat = 10.7829 + jitterLat; finalLng = 106.6959 + jitterLng
                     default: finalLat = 10.7769 + jitterLat; finalLng = 106.7009 + jitterLng
                     }
                 }

@@ -13,8 +13,8 @@ public class ShiftViewModel: ObservableObject {
     @Published public var isSaving: Bool = false
     @Published public var errorMessage: String? = nil
     @Published public var successMessage: String? = nil
-    @Published public var allowManagerShiftEditing: Bool = false
     @Published public var managedClusterCodes: [String] = []
+    @Published public var parentLeaderByCluster: [String: String] = [:]
     @Published public var allTechUsers: [ShiftEntry] = []
     private var weekDocExistsOnServer: Bool = false
 
@@ -77,20 +77,8 @@ public class ShiftViewModel: ObservableObject {
         guard !comp.isEmpty else { return }
 
         Task {
-            // 1. Đọc system_toggle_config.allowManagerShiftEditing
-            if let cfgUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/system_config/system_toggle_config") {
-                var req = URLRequest(url: cfgUrl)
-                if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
-                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
-                   resp.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let fields = json["fields"] as? [String: Any] {
-                    self.allowManagerShiftEditing = DatabaseHelper.getBool(fields["allowManagerShiftEditing"] as? [String: Any])
-                }
-            }
-
-            // 2. Đọc khu_vuc để xác định Cụm cha mà user đang làm Trưởng Cụm
-            if !myEmail.isEmpty, let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
+            // 1. Đọc khu_vuc để xác định Cụm cha và Trưởng Cụm
+            if let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
                 var req = URLRequest(url: kvUrl)
                 if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
@@ -98,26 +86,54 @@ public class ShiftViewModel: ObservableObject {
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let docs = json["documents"] as? [[String: Any]] {
                     var codes = Set<String>()
+                    var leaderMap: [String: String] = [:]
                     for d in docs {
                         guard let f = d["fields"] as? [String: Any] else { continue }
                         let mgr = DatabaseHelper.getString(f["nguoiPhuTrachEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let code = DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                         let parentId = DatabaseHelper.getString(f["parentId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
                         let isParentCluster = !code.isEmpty && !code.contains("-") && parentId.isEmpty
-                        if isParentCluster && !mgr.isEmpty && mgr == myEmail {
-                            codes.insert(code)
+                        if isParentCluster && !mgr.isEmpty {
+                            leaderMap[code] = mgr
+                            if !myEmail.isEmpty && mgr == myEmail {
+                                codes.insert(code)
+                            }
                         }
                     }
+                    self.parentLeaderByCluster = leaderMap
                     self.managedClusterCodes = Array(codes).sorted()
                 }
             }
 
-            // 3. Tải sẵn danh sách KTV chuẩn công ty để phục vụ nút + Thêm KTV và tự nạp tuần chưa lưu
+            // 2. Tải sẵn danh sách KTV chuẩn công ty để phục vụ nút + Thêm KTV, tự nạp tuần chưa lưu & đồng bộ maKhuVuc mới nhất
             let pool = await self.fetchCompanyKtvPool()
             if !pool.isEmpty {
                 self.allTechUsers = pool
                 if !self.weekDocExistsOnServer && (self.currentWeekSchedule?.entries.isEmpty ?? true) {
                     self.currentWeekSchedule?.entries = pool
+                } else if var curEntries = self.currentWeekSchedule?.entries, !curEntries.isEmpty {
+                    var liveByEmail: [String: String] = [:]
+                    var liveById: [String: String] = [:]
+                    for u in pool {
+                        let kv = u.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if kv.isEmpty { continue }
+                        let em = u.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let id = u.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !em.isEmpty { liveByEmail[em] = kv }
+                        if !id.isEmpty { liveById[id] = kv }
+                    }
+                    var changed = false
+                    for i in curEntries.indices {
+                        let em = curEntries[i].employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let id = curEntries[i].employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if let liveKv = liveByEmail[em] ?? liveById[id], liveKv != curEntries[i].maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines) {
+                            curEntries[i].maKhuVuc = liveKv
+                            changed = true
+                        }
+                    }
+                    if changed {
+                        self.currentWeekSchedule?.entries = curEntries
+                    }
                 }
             }
         }
@@ -743,23 +759,3 @@ public class ShiftViewModel: ObservableObject {
         return csv
     }
 }
-
-// MARK: - DEFAULT KTV TEMPLATE (CHUẨN ANDROID)
-public let DEFAULT_KTVS: [ShiftEntry] = [
-    ShiftEntry(employeeId: "26063", employeeName: "Dam Huu Phuc", days: [:], maKhuVuc: "HCM_1", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "33430", employeeName: "Dinh Quoc Huy", days: [:], maKhuVuc: "HCM_3", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "NVDUCHN", employeeName: "Huỳnh Nguyễn Anh Đức", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "35713", employeeName: "Hồ Thân Khánh", days: [:], maKhuVuc: "HCM_BD", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "43144", employeeName: "Ngo Duy Linh", days: [:], maKhuVuc: "HCM_3", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "20972", employeeName: "Nguyen Minh Nhat", days: [:], maKhuVuc: "HCM_1", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "19842", employeeName: "Nguyen Thanh Sang", days: [:], maKhuVuc: "HCM_3", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "02104", employeeName: "Nguyễn Hữu Tín", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "NVHUNGN", employeeName: "Nguyễn Phước Hưng", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "24979", employeeName: "Nguyễn Trung Hiếu", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "31290", employeeName: "Pham Dinh Trong", days: [:], maKhuVuc: "HCM_3", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "NVHAPH", employeeName: "Phạm Hải Hà", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "28105", employeeName: "Tran Ba Tien", days: [:], maKhuVuc: "HCM_3", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "NVMINH", employeeName: "Tran Huy Minh", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "8564", employeeName: "Trần Minh Trình", days: [:], maKhuVuc: "HCM_1", donVi: "IT TẬP TRUNG"),
-    ShiftEntry(employeeId: "00289", employeeName: "Trần Tiến Dũng", days: [:], maKhuVuc: "HCM_2", donVi: "IT TẬP TRUNG")
-]

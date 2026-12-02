@@ -342,7 +342,6 @@ public struct OnlineKtvMonitorView: View {
     @State private var selectedTechForMap: KtvOnlineLocation? = nil
     @State private var techToAssignShift: KtvOnlineLocation? = nil
     @State private var isAssigningShift: Bool = false
-    @State private var allowManagerShiftEditing: Bool = false
     @State private var managedClusterCodes: [String] = []
 
     public init(supportVM: SupportViewModel, onBack: @escaping () -> Void) {
@@ -355,10 +354,6 @@ public struct OnlineKtvMonitorView: View {
         supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isHelpDesk || supportVM.user.isManager || supportVM.user.isClusterLeader || !managedClusterCodes.isEmpty
     }
 
-    private var isScopedLeaderEditor: Bool {
-        false
-    }
-
     private func canAssignShift(for ktv: KtvOnlineLocation) -> Bool {
         hasGlobalShiftEdit
     }
@@ -367,22 +362,10 @@ public struct OnlineKtvMonitorView: View {
         let comp = supportVM.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let myEmail = supportVM.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let token = supportVM.idToken
-        guard !comp.isEmpty else { return }
+        guard !comp.isEmpty, !myEmail.isEmpty else { return }
 
         Task {
-            if let cfgUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/system_config/system_toggle_config") {
-                var req = URLRequest(url: cfgUrl)
-                if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
-                   resp.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let fields = json["fields"] as? [String: Any] {
-                    let allowed = DatabaseHelper.getBool(fields["allowManagerShiftEditing"] as? [String: Any])
-                    await MainActor.run { self.allowManagerShiftEditing = allowed }
-                }
-            }
-
-            if !myEmail.isEmpty, let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
+            if let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
                 var req = URLRequest(url: kvUrl)
                 if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),

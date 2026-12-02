@@ -27,7 +27,6 @@ public enum DrawerDestination: Identifiable {
     case appInfo
     case peripherals
     case staffSupport
-    case adminTicketList
     case help
     case lichSu
     case superAdmin
@@ -59,7 +58,6 @@ public enum DrawerDestination: Identifiable {
         case .appInfo: return "appInfo"
         case .peripherals: return "peripherals"
         case .staffSupport: return "staffSupport"
-        case .adminTicketList: return "adminTicketList"
         case .help: return "help"
         case .lichSu: return "lichSu"
         case .superAdmin: return "superAdmin"
@@ -295,7 +293,7 @@ public struct AppSidebarDrawer: View {
                             icon: "headphones",
                             color: Color(hex: "#EC4899"),
                             badge: openTicketsCount > 0 ? "\(openTicketsCount)" : nil,
-                            isSelected: currentDestination == .supportHub || currentDestination == .staffSupport || currentDestination == .adminTicketList
+                            isSelected: currentDestination == .supportHub || currentDestination == .staffSupport
                         ) {
                             onSelect(.supportHub)
                         }

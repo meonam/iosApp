@@ -61,7 +61,6 @@
 		220010462C12345600000001 /* InfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000462C12345600000001 /* InfoView.swift */; };
 		220010472C12345600000001 /* AttendanceReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000472C12345600000001 /* AttendanceReportView.swift */; };
 		2200109F2C12345600000001 /* EmployeeKpiReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2200009F2C12345600000001 /* EmployeeKpiReportView.swift */; };
-		220010482C12345600000001 /* AdminTicketListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000482C12345600000001 /* AdminTicketListView.swift */; };
 		220010492C12345600000001 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000492C12345600000001 /* HelpView.swift */; };
 		2200104A2C12345600000001 /* LichSuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2200004A2C12345600000001 /* LichSuView.swift */; };
 		2200104B2C12345600000001 /* SuperAdminPortalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2200004B2C12345600000001 /* SuperAdminPortalView.swift */; };
@@ -145,7 +144,6 @@
 		220000462C12345600000001 /* InfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InfoView.swift; sourceTree = "<group>"; };
 		220000472C12345600000001 /* AttendanceReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceReportView.swift; sourceTree = "<group>"; };
 		2200009F2C12345600000001 /* EmployeeKpiReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmployeeKpiReportView.swift; sourceTree = "<group>"; };
-		220000482C12345600000001 /* AdminTicketListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminTicketListView.swift; sourceTree = "<group>"; };
 		220000492C12345600000001 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
 		2200004A2C12345600000001 /* LichSuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LichSuView.swift; sourceTree = "<group>"; };
 		2200004B2C12345600000001 /* SuperAdminPortalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperAdminPortalView.swift; sourceTree = "<group>"; };
@@ -441,7 +439,6 @@
 				220000592C12345600000001 /* UnitManagerView.swift */,
 				220000602C12345600000001 /* RegionManagerView.swift */,
 				220000382C12345600000001 /* PaywallLicenseView.swift */,
-				220000482C12345600000001 /* AdminTicketListView.swift */,
 				2200004B2C12345600000001 /* SuperAdminPortalView.swift */,
 			);
 			path = Admin;
@@ -583,7 +580,6 @@
 				220010462C12345600000001 /* InfoView.swift in Sources */,
 				220010472C12345600000001 /* AttendanceReportView.swift in Sources */,
 				2200109F2C12345600000001 /* EmployeeKpiReportView.swift in Sources */,
-				220010482C12345600000001 /* AdminTicketListView.swift in Sources */,
 				220010492C12345600000001 /* HelpView.swift in Sources */,
 				2200104A2C12345600000001 /* LichSuView.swift in Sources */,
 				2200104B2C12345600000001 /* SuperAdminPortalView.swift in Sources */,
