@@ -333,6 +333,7 @@ public struct OnlineKtvMonitorView: View {
     // Search & Filter state
     @State private var searchQuery: String = ""
     @State private var selectedCluster: String = "TẤT CẢ"
+    @State private var selectedSubCluster: String = "TẤT CẢ"
     @State private var selectedStatusFilter: String = "ALL"
     @State private var isMapVisible: Bool = true
 
@@ -435,8 +436,27 @@ public struct OnlineKtvMonitorView: View {
         return ["TẤT CẢ"] + sorted
     }
 
+    private var activeSubClusters: [(code: String, count: Int, isLeader: Bool)] {
+        if selectedCluster == "TẤT CẢ" || selectedCluster == "Khác" { return [] }
+        let selUp = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        var subCounts: [String: Int] = [:]
+        for k in supportVM.ktvTechnicians {
+            let r = k.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if r == selUp || r.hasPrefix("\(selUp)-") {
+                subCounts[r, default: 0] += 1
+            }
+        }
+        return subCounts.keys.sorted { a, b in
+            let aLead = a == selUp ? 0 : 1
+            let bLead = b == selUp ? 0 : 1
+            if aLead != bLead { return aLead < bLead }
+            return a < b
+        }.map { (code: $0, count: subCounts[$0] ?? 0, isLeader: $0 == selUp) }
+    }
+
     private var filteredList: [KtvOnlineLocation] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let subUp = selectedSubCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return supportVM.ktvTechnicians.filter { t in
             let rawUp = t.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let matchSearch = q.isEmpty ||
@@ -446,15 +466,17 @@ public struct OnlineKtvMonitorView: View {
                 t.phone.lowercased().contains(q) ||
                 rawUp.lowercased().contains(q)
 
-            let matchCluster: Bool
+            let matchParent: Bool
             if selectedCluster == "TẤT CẢ" {
-                matchCluster = true
+                matchParent = true
             } else if selectedCluster == "Khác" {
-                matchCluster = rawUp.isEmpty
+                matchParent = rawUp.isEmpty
             } else {
                 let selUp = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                matchCluster = rawUp == selUp || rawUp.hasPrefix("\(selUp)-")
+                matchParent = rawUp == selUp || rawUp.hasPrefix("\(selUp)-")
             }
+
+            let matchSub = selectedSubCluster == "TẤT CẢ" || rawUp == subUp
 
             let matchStatus: Bool
             switch selectedStatusFilter {
@@ -476,7 +498,7 @@ public struct OnlineKtvMonitorView: View {
                 matchStatus = true
             }
 
-            return matchSearch && matchCluster && matchStatus
+            return matchSearch && matchParent && matchSub && matchStatus
         }.sorted { a, b in
             let pA = parentClusterOf(a.maKhuVuc)
             let pB = parentClusterOf(b.maKhuVuc)
@@ -853,7 +875,7 @@ public struct OnlineKtvMonitorView: View {
             .cornerRadius(8)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 0.8))
 
-            // Cluster filter chips
+            // Cluster filter chips (Tầng 1: Cụm cha)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     Text("Cụm:")
@@ -864,8 +886,38 @@ public struct OnlineKtvMonitorView: View {
                         chipButton(
                             title: cl,
                             isSelected: selectedCluster == cl,
-                            onTap: { selectedCluster = cl }
+                            onTap: {
+                                selectedCluster = cl
+                                selectedSubCluster = "TẤT CẢ"
+                            }
                         )
+                    }
+                }
+            }
+
+            // Tier 2: Sub-Cluster chips (hiển thị ngay bên dưới khi nhấp vào Cụm cha)
+            let subs = activeSubClusters
+            if !subs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("↳ Nhóm con:")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Color(hex: "#0E7490"))
+
+                        chipButton(
+                            title: "Tất cả \(selectedCluster)",
+                            isSelected: selectedSubCluster == "TẤT CẢ",
+                            onTap: { selectedSubCluster = "TẤT CẢ" }
+                        )
+
+                        ForEach(subs, id: \.code) { sub in
+                            let lbl = sub.isLeader ? "👑 Trưởng cụm (\(sub.code)) (\(sub.count))" : "\(sub.code) (\(sub.count))"
+                            chipButton(
+                                title: lbl,
+                                isSelected: selectedSubCluster == sub.code,
+                                onTap: { selectedSubCluster = sub.code }
+                            )
+                        }
                     }
                 }
             }

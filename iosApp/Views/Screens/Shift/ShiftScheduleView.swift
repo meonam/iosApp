@@ -25,6 +25,7 @@ public struct ShiftScheduleView: View {
     @State private var selectedCandidateForAdd: ShiftEntry? = nil
     @State private var addKtvSearchQuery: String = ""
     @State private var selectedParentCluster: String = "TẤT CẢ"
+    @State private var selectedSubCluster: String = "TẤT CẢ"
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -447,42 +448,123 @@ public struct ShiftScheduleView: View {
         return clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
     }
 
-    private var parentClusterOptions: [String] {
+    private var parentClusterStats: [(code: String, count: Int, subs: [(code: String, count: Int, isLeader: Bool)])] {
         let allEntries = viewModel.currentWeekSchedule?.entries ?? []
-        var set = Set<String>()
-        var hasOther = false
+        var grouped: [String: [ShiftEntry]] = [:]
         for e in allEntries {
             let p = parentClusterOf(e.maKhuVuc)
-            if p == "Khác" { hasOther = true } else { set.insert(p) }
+            grouped[p, default: []].append(e)
         }
-        var sorted = set.sorted()
-        if hasOther { sorted.append("Khác") }
-        return ["TẤT CẢ"] + sorted
+        var sortedKeys = grouped.keys.filter { $0 != "Khác" }.sorted()
+        if grouped["Khác"] != nil { sortedKeys.append("Khác") }
+        return sortedKeys.map { parent in
+            let list = grouped[parent] ?? []
+            var subCounts: [String: Int] = [:]
+            for e in list {
+                let raw = e.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let key = raw.isEmpty ? "Khác" : raw
+                subCounts[key, default: 0] += 1
+            }
+            let subs = subCounts.keys.sorted { a, b in
+                let aLead = a == parent ? 0 : 1
+                let bLead = b == parent ? 0 : 1
+                if aLead != bLead { return aLead < bLead }
+                return a < b
+            }.map { (code: $0, count: subCounts[$0] ?? 0, isLeader: $0 == parent) }
+            return (code: parent, count: list.count, subs: subs)
+        }
+    }
+
+    private var activeSubClusters: [(code: String, count: Int, isLeader: Bool)] {
+        if selectedParentCluster == "TẤT CẢ" || selectedParentCluster == "Khác" { return [] }
+        return parentClusterStats.first(where: { $0.code == selectedParentCluster })?.subs ?? []
     }
 
     private var parentClusterFilterBar: some View {
-        let opts = parentClusterOptions
+        let stats = parentClusterStats
+        let allCount = viewModel.currentWeekSchedule?.entries.count ?? 0
+        let subs = activeSubClusters
         return Group {
-            if opts.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(opts, id: \.self) { cl in
-                            let isSel = selectedParentCluster == cl
-                            Button(action: { selectedParentCluster = cl }) {
-                                Text(cl == "TẤT CẢ" || cl == "Khác" ? cl : "Cụm \(cl)")
-                                    .font(.system(size: 11.5, weight: isSel ? .bold : .medium))
-                                    .foregroundColor(isSel ? .white : Color.appTextPrimary)
+            if !stats.isEmpty {
+                VStack(spacing: 0) {
+                    // Tầng 1: Cụm cha
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let isAllSel = selectedParentCluster == "TẤT CẢ"
+                            Button(action: {
+                                selectedParentCluster = "TẤT CẢ"
+                                selectedSubCluster = "TẤT CẢ"
+                            }) {
+                                Text("TẤT CẢ (\(allCount))")
+                                    .font(.system(size: 11.5, weight: isAllSel ? .bold : .medium))
+                                    .foregroundColor(isAllSel ? .white : Color.appTextPrimary)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(isSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
+                                    .background(isAllSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
                                     .cornerRadius(14)
                             }
+                            ForEach(stats, id: \.code) { item in
+                                let isSel = selectedParentCluster == item.code
+                                Button(action: {
+                                    selectedParentCluster = item.code
+                                    selectedSubCluster = "TẤT CẢ"
+                                }) {
+                                    Text(item.code == "Khác" ? "Khác (\(item.count))" : "Cụm \(item.code) (\(item.count))")
+                                        .font(.system(size: 11.5, weight: isSel ? .bold : .medium))
+                                        .foregroundColor(isSel ? .white : Color.appTextPrimary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
+                                        .cornerRadius(14)
+                                }
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .background(Color.appSurface)
+
+                    // Tầng 2: Nhóm con (hiển thị ngay bên dưới khi nhấp vào Cụm cha)
+                    if !subs.isEmpty {
+                        Divider().background(Color(hex: "#E2E8F0"))
+                        let parentTotal = stats.first(where: { $0.code == selectedParentCluster })?.count ?? 0
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Text("↳ Nhóm con:")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(Color(hex: "#0E7490"))
+
+                                let isSubAll = selectedSubCluster == "TẤT CẢ"
+                                Button(action: { selectedSubCluster = "TẤT CẢ" }) {
+                                    Text("Tất cả \(selectedParentCluster) (\(parentTotal))")
+                                        .font(.system(size: 11, weight: isSubAll ? .bold : .medium))
+                                        .foregroundColor(isSubAll ? .white : Color(hex: "#155E75"))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(isSubAll ? Color(hex: "#0891B2") : Color(hex: "#ECFEFF"))
+                                        .cornerRadius(12)
+                                }
+
+                                ForEach(subs, id: \.code) { sub in
+                                    let isSubSel = selectedSubCluster == sub.code
+                                    let lbl = sub.isLeader ? "👑 Trưởng cụm (\(sub.code)) (\(sub.count))" : "\(sub.code) (\(sub.count))"
+                                    Button(action: { selectedSubCluster = sub.code }) {
+                                        Text(lbl)
+                                            .font(.system(size: 11, weight: isSubSel ? .bold : .medium))
+                                            .foregroundColor(isSubSel ? .white : (sub.isLeader ? Color(hex: "#92400E") : Color(hex: "#155E75")))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .background(isSubSel ? Color(hex: "#0891B2") : (sub.isLeader ? Color(hex: "#FFFBEB") : Color(hex: "#ECFEFF")))
+                                            .cornerRadius(12)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                        }
+                        .background(Color.dynamic(light: "#F0F9FF", dark: "#0F172A"))
+                    }
                 }
-                .background(Color.appSurface)
             }
         }
     }
@@ -491,11 +573,15 @@ public struct ShiftScheduleView: View {
     private var scheduleMatrixGrid: some View {
         let rawEntries = viewModel.currentWeekSchedule?.entries ?? []
         let selUp = selectedParentCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let subUp = selectedSubCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let entries = rawEntries.filter { e in
             let rawUp = e.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if selectedParentCluster == "TẤT CẢ" { return true }
-            if selectedParentCluster == "Khác" { return rawUp.isEmpty }
-            return rawUp == selUp || rawUp.hasPrefix("\(selUp)-")
+            let matchParent: Bool
+            if selectedParentCluster == "TẤT CẢ" { matchParent = true }
+            else if selectedParentCluster == "Khác" { matchParent = rawUp.isEmpty }
+            else { matchParent = rawUp == selUp || rawUp.hasPrefix("\(selUp)-") }
+            let matchSub = selectedSubCluster == "TẤT CẢ" || rawUp == subUp
+            return matchParent && matchSub
         }.sorted { a, b in
             let pA = parentClusterOf(a.maKhuVuc)
             let pB = parentClusterOf(b.maKhuVuc)
