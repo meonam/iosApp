@@ -28,12 +28,10 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     private var localAudioTrack: RTCAudioTrack?
     private var remoteAudioTrack: RTCAudioTrack?
     
-    // Mặc định nạp sẵn STUN/TURN Multi-WAN Saigon Co.op + Google STUN (và tự đồng bộ từ /api/webrtc/config)
+    // Mặc định nạp sẵn STUN/TURN nội bộ Saigon Co.op (và tự đồng bộ từ /api/webrtc/config)
     private var iceServers: [RTCIceServer] = [
         RTCIceServer(urlStrings: [
-            ServerConfig.stunServer,
-            "stun:stun.l.google.com:19302",
-            "stun:stun1.l.google.com:19302"
+            ServerConfig.stunServer
         ]),
         RTCIceServer(
             urlStrings: [
