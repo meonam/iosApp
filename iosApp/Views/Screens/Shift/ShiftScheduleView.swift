@@ -24,6 +24,7 @@ public struct ShiftScheduleView: View {
     // Add KTV States
     @State private var selectedCandidateForAdd: ShiftEntry? = nil
     @State private var addKtvSearchQuery: String = ""
+    @State private var selectedParentCluster: String = "TẤT CẢ"
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -94,13 +95,14 @@ public struct ShiftScheduleView: View {
                             readOnlyBanner
                         }
 
-                        // 5. BẢNG PHÂN CA MA TRẬN (MAIN SCHEDULE MATRIX GRID)
+                        // 5. THANH LỌC GOM THEO CỤM CHA + BẢNG PHÂN CA MA TRẬN
                         if viewModel.isLoading && (viewModel.currentWeekSchedule?.entries.isEmpty ?? true) {
                             Spacer()
                             ProgressView("Đang tải dữ liệu phân ca...")
                                 .tint(Color.appPrimaryPink)
                             Spacer()
                         } else {
+                            parentClusterFilterBar
                             scheduleMatrixGrid
                         }
                     }
@@ -439,9 +441,77 @@ public struct ShiftScheduleView: View {
         .padding(8)
     }
 
+    private func parentClusterOf(_ raw: String) -> String {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if clean.isEmpty { return "Khác" }
+        return clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
+    }
+
+    private var parentClusterOptions: [String] {
+        let allEntries = viewModel.currentWeekSchedule?.entries ?? []
+        var set = Set<String>()
+        var hasOther = false
+        for e in allEntries {
+            let p = parentClusterOf(e.maKhuVuc)
+            if p == "Khác" { hasOther = true } else { set.insert(p) }
+        }
+        var sorted = set.sorted()
+        if hasOther { sorted.append("Khác") }
+        return ["TẤT CẢ"] + sorted
+    }
+
+    private var parentClusterFilterBar: some View {
+        let opts = parentClusterOptions
+        return Group {
+            if opts.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(opts, id: \.self) { cl in
+                            let isSel = selectedParentCluster == cl
+                            Button(action: { selectedParentCluster = cl }) {
+                                Text(cl == "TẤT CẢ" || cl == "Khác" ? cl : "Cụm \(cl)")
+                                    .font(.system(size: 11.5, weight: isSel ? .bold : .medium))
+                                    .foregroundColor(isSel ? .white : Color.appTextPrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(isSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
+                                    .cornerRadius(14)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                }
+                .background(Color.appSurface)
+            }
+        }
+    }
+
     // MARK: - 5. SCHEDULE MATRIX GRID
     private var scheduleMatrixGrid: some View {
-        let entries = viewModel.currentWeekSchedule?.entries ?? []
+        let rawEntries = viewModel.currentWeekSchedule?.entries ?? []
+        let selUp = selectedParentCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let entries = rawEntries.filter { e in
+            let rawUp = e.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if selectedParentCluster == "TẤT CẢ" { return true }
+            if selectedParentCluster == "Khác" { return rawUp.isEmpty }
+            return rawUp == selUp || rawUp.hasPrefix("\(selUp)-")
+        }.sorted { a, b in
+            let pA = parentClusterOf(a.maKhuVuc)
+            let pB = parentClusterOf(b.maKhuVuc)
+            if pA != pB {
+                if pA == "Khác" { return false }
+                if pB == "Khác" { return true }
+                return pA < pB
+            }
+            let rA = a.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let rB = b.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let lA = (!rA.isEmpty && !rA.contains("-")) ? 0 : 1
+            let lB = (!rB.isEmpty && !rB.contains("-")) ? 0 : 1
+            if lA != lB { return lA < lB }
+            if rA != rB { return rA < rB }
+            return a.employeeName.localizedCaseInsensitiveCompare(b.employeeName) == .orderedAscending
+        }
         let labels = viewModel.shortDateLabels
 
         return ScrollView([.horizontal, .vertical]) {

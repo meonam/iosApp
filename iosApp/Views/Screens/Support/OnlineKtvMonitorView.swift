@@ -417,31 +417,43 @@ public struct OnlineKtvMonitorView: View {
         supportVM.ktvTechnicians.filter { ($0.violationsThisMonth > 0 || $0.isBlacklisted) && !$0.isScheduledOff }
     }
 
+    private func parentClusterOf(_ raw: String) -> String {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if clean.isEmpty { return "Khác" }
+        return clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
+    }
+
     private var clusters: [String] {
         var set = Set<String>()
+        var hasOther = false
         for k in supportVM.ktvTechnicians {
-            let kv = k.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines)
-            set.insert(kv.isEmpty ? "Khác" : kv)
+            let p = parentClusterOf(k.maKhuVuc)
+            if p == "Khác" { hasOther = true } else { set.insert(p) }
         }
-        return ["TẤT CẢ"] + set.sorted()
+        var sorted = set.sorted()
+        if hasOther { sorted.append("Khác") }
+        return ["TẤT CẢ"] + sorted
     }
 
     private var filteredList: [KtvOnlineLocation] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return supportVM.ktvTechnicians.filter { t in
+            let rawUp = t.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let matchSearch = q.isEmpty ||
                 t.name.lowercased().contains(q) ||
                 t.email.lowercased().contains(q) ||
                 t.mnvDisplay.lowercased().contains(q) ||
-                t.phone.lowercased().contains(q)
+                t.phone.lowercased().contains(q) ||
+                rawUp.lowercased().contains(q)
 
             let matchCluster: Bool
             if selectedCluster == "TẤT CẢ" {
                 matchCluster = true
             } else if selectedCluster == "Khác" {
-                matchCluster = t.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                matchCluster = rawUp.isEmpty
             } else {
-                matchCluster = t.maKhuVuc.caseInsensitiveCompare(selectedCluster) == .orderedSame
+                let selUp = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                matchCluster = rawUp == selUp || rawUp.hasPrefix("\(selUp)-")
             }
 
             let matchStatus: Bool
@@ -465,6 +477,21 @@ public struct OnlineKtvMonitorView: View {
             }
 
             return matchSearch && matchCluster && matchStatus
+        }.sorted { a, b in
+            let pA = parentClusterOf(a.maKhuVuc)
+            let pB = parentClusterOf(b.maKhuVuc)
+            if pA != pB {
+                if pA == "Khác" { return false }
+                if pB == "Khác" { return true }
+                return pA < pB
+            }
+            let rA = a.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let rB = b.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let lA = (!rA.isEmpty && !rA.contains("-")) ? 0 : 1
+            let lB = (!rB.isEmpty && !rB.contains("-")) ? 0 : 1
+            if lA != lB { return lA < lB }
+            if rA != rB { return rA < rB }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
     }
 
