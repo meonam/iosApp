@@ -351,21 +351,15 @@ public struct OnlineKtvMonitorView: View {
 
     // MARK: - COMPUTED PROPERTIES
     private var hasGlobalShiftEdit: Bool {
-        supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isHelpDesk || (allowManagerShiftEditing && supportVM.user.isManager)
+        supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isHelpDesk || supportVM.user.isManager || supportVM.user.isClusterLeader || !managedClusterCodes.isEmpty
     }
 
     private var isScopedLeaderEditor: Bool {
-        !hasGlobalShiftEdit && allowManagerShiftEditing && !managedClusterCodes.isEmpty
+        false
     }
 
     private func canAssignShift(for ktv: KtvOnlineLocation) -> Bool {
-        if hasGlobalShiftEdit { return true }
-        if !isScopedLeaderEditor { return false }
-        let target = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if target.isEmpty { return false }
-        return managedClusterCodes.contains { code in
-            target == code || target.hasPrefix("\(code)-")
-        }
+        hasGlobalShiftEdit
     }
 
     private func loadLeaderShiftPermissions() {

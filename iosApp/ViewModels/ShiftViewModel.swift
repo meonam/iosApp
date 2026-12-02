@@ -43,30 +43,28 @@ public class ShiftViewModel: ObservableObject {
         )
     }
 
-    // Phân quyền chuẩn Web/Desktop/Android:
-    // - Admin / HelpDesk luôn có toàn quyền
-    // - CHỈ Manager hoặc Trưởng Cụm (nguoiPhuTrachEmail trên Cụm cha VD HCM1, HCM2, HCM3, HO)
-    //   được sắp ca trong phạm vi Cụm mình quản lý khi allowManagerShiftEditing = true
+    // Phân quyền đồng nhất:
+    // - Admin, HelpDesk, Quản lý và Trưởng Cụm (isClusterLeader hoặc nguoiPhuTrachEmail trên Cụm cha)
+    //   đều có quyền sắp ca toàn bảng như nhau (không bị khóa bởi toggle Admin).
+    // - KTV bình thường giữ nguyên chế độ Chỉ xem, không được sửa.
+    public var isClusterLeaderUser: Bool {
+        user.isClusterLeader || !managedClusterCodes.isEmpty
+    }
+
     public var hasGlobalShiftEdit: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || (allowManagerShiftEditing && user.isManager)
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || isClusterLeaderUser
     }
 
     public var isScopedLeaderEditor: Bool {
-        !hasGlobalShiftEdit && allowManagerShiftEditing && !managedClusterCodes.isEmpty
+        false
     }
 
     public var canEditShift: Bool {
-        hasGlobalShiftEdit || isScopedLeaderEditor
+        hasGlobalShiftEdit
     }
 
     public func canEditEntry(_ entry: ShiftEntry) -> Bool {
-        if hasGlobalShiftEdit { return true }
-        if !isScopedLeaderEditor { return false }
-        let target = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if target.isEmpty { return false }
-        return managedClusterCodes.contains { code in
-            target == code || target.hasPrefix("\(code)-")
-        }
+        hasGlobalShiftEdit
     }
 
     public var canAccessSchedule: Bool {
