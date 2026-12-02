@@ -1024,6 +1024,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
                 cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
                 cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
+                cfg.rateHistoryJson = DatabaseHelper.getString(fields["rateHistoryJson"] as? [String: Any])
+                cfg.applyRateToWholeMonth = (fields["applyRateToWholeMonth"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                cfg.retroactiveMonth = DatabaseHelper.getString(fields["retroactiveMonth"] as? [String: Any])
+                cfg.preRetroactiveRateHistoryJson = DatabaseHelper.getString(fields["preRetroactiveRateHistoryJson"] as? [String: Any])
+                cfg.preRetroactiveRatesJson = DatabaseHelper.getString(fields["preRetroactiveRatesJson"] as? [String: Any])
                 cfg.strictGeofenceBlocking = (fields["strictGeofenceBlocking"] as? [String: Any])?["booleanValue"] as? Bool ?? self.travelConfig.strictGeofenceBlocking
                 cfg.autoCaptureGpsOnOpen = (fields["autoCaptureGpsOnOpen"] as? [String: Any])?["booleanValue"] as? Bool ?? self.travelConfig.autoCaptureGpsOnOpen
 
@@ -2583,34 +2588,39 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             var autoReason = ""
             var customTripAllowance: Double? = nil
 
+            let tripTs = trackingUpdatedAt > 0 ? trackingUpdatedAt : (assignedAt > 0 ? assignedAt : createdAt)
+            let effRate = cfg.resolveRateForTimestamp(tripTs)
+            let effPKm = effRate.pricePerKm
+            let effTAllow = effRate.tripBaseAllowance
+
             if isCancelled {
-                let thresholdPct = min(max(cfg.cancellationThresholdPercent, 10), 90)
+                let thresholdPct = min(max(effRate.cancellationThresholdPercent, 10), 90)
                 let thresholdRatio = Double(thresholdPct) / 100.0
                 if rawDistKm > 0.0 {
                     let progressRatio = traveledKm / rawDistKm
                     if progressRatio < thresholdRatio {
-                        switch cfg.underThresholdPolicy.uppercased() {
+                        switch effRate.underThresholdPolicy.uppercased() {
                         case "FULL_TRIP":
                             effectiveDistKm = rawDistKm
-                            customTripAllowance = tAllow
+                            customTripAllowance = effTAllow
                             noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán hoàn thành cả đoạn (100%)"
                         case "ACTUAL_KM":
                             effectiveDistKm = traveledKm * 2.0
-                            customTripAllowance = tAllow * 0.5
+                            customTripAllowance = effTAllow * 0.5
                             noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km) ➔ Tính Km thực tế × 2 (\(String(format: "%.1f", effectiveDistKm))km)"
                         case "FLAT_FEE":
                             effectiveDistKm = 0.0
-                            customTripAllowance = cfg.underThresholdFlatFee
-                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường ➔ Phụ cấp hủy cố định \(Int(cfg.underThresholdFlatFee))đ"
+                            customTripAllowance = effRate.underThresholdFlatFee
+                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường ➔ Phụ cấp hủy cố định \(Int(effRate.underThresholdFlatFee))đ"
                         default:
                             effectiveDistKm = rawDistKm * 0.5
-                            customTripAllowance = tAllow * 0.5
+                            customTripAllowance = effTAllow * 0.5
                             noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán 1/2 đoạn đường"
                         }
                         autoStatus = "PENDING"
                     } else {
                         effectiveDistKm = rawDistKm
-                        customTripAllowance = tAllow
+                        customTripAllowance = effTAllow
                         noteStr = "⚠️ Hủy khi đã đi >= \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán trọn gói 100%"
                         autoStatus = "PENDING"
                     }
@@ -2629,9 +2639,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 }
             }
 
-            let kmAmount = effectiveDistKm * pKm
+            let kmAmount = effectiveDistKm * effPKm
             var isOvertime = false
-            let tripTs = trackingUpdatedAt > 0 ? trackingUpdatedAt : (assignedAt > 0 ? assignedAt : createdAt)
             if tripTs > 0 {
                 let dateObj = Date(timeIntervalSince1970: Double(tripTs) / 1000.0)
                 var cal = Calendar(identifier: .gregorian)
@@ -2645,8 +2654,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 isOvertime = isWknd || isAfterHrs
             }
 
-            let rawBaseAllowance = customTripAllowance ?? ((effectiveDistKm > 0.5 || (!donVi.isEmpty && !isCancelled)) ? tAllow : 0.0)
-            let mult = (isOvertime && cfg.overtimeMultiplier > 1.0) ? cfg.overtimeMultiplier : 1.0
+            let rawBaseAllowance = customTripAllowance ?? ((effectiveDistKm > 0.5 || (!donVi.isEmpty && !isCancelled)) ? effTAllow : 0.0)
+            let mult = (isOvertime && effRate.overtimeMultiplier > 1.0) ? effRate.overtimeMultiplier : 1.0
             let tripAllowance = rawBaseAllowance * mult
             let total = kmAmount + tripAllowance
 
@@ -2752,6 +2761,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             cfg.underThresholdFlatFee = flatFee > 0 ? flatFee : 30000.0
             let abovePol = DatabaseHelper.getString(fields["aboveThresholdPolicy"] as? [String: Any])
             cfg.aboveThresholdPolicy = !abovePol.isEmpty ? abovePol : "FULL_TRIP"
+            cfg.rateHistoryJson = DatabaseHelper.getString(fields["rateHistoryJson"] as? [String: Any])
+            cfg.applyRateToWholeMonth = (fields["applyRateToWholeMonth"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+            cfg.retroactiveMonth = DatabaseHelper.getString(fields["retroactiveMonth"] as? [String: Any])
+            cfg.preRetroactiveRateHistoryJson = DatabaseHelper.getString(fields["preRetroactiveRateHistoryJson"] as? [String: Any])
+            cfg.preRetroactiveRatesJson = DatabaseHelper.getString(fields["preRetroactiveRatesJson"] as? [String: Any])
 
             await MainActor.run {
                 self.travelConfig = cfg

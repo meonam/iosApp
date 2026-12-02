@@ -46,6 +46,11 @@ public struct TravelExpenseConfig: Codable {
     public var underThresholdPolicy: String = "HALF_TRIP"
     public var underThresholdFlatFee: Double = 30000.0
     public var aboveThresholdPolicy: String = "FULL_TRIP"
+    public var rateHistoryJson: String = ""
+    public var applyRateToWholeMonth: Bool = false
+    public var retroactiveMonth: String = ""
+    public var preRetroactiveRateHistoryJson: String = ""
+    public var preRetroactiveRatesJson: String = ""
 
     public init(
         standardCheckInTime: String = "08:00",
@@ -71,7 +76,12 @@ public struct TravelExpenseConfig: Codable {
         cancellationThresholdPercent: Int = 50,
         underThresholdPolicy: String = "HALF_TRIP",
         underThresholdFlatFee: Double = 30000.0,
-        aboveThresholdPolicy: String = "FULL_TRIP"
+        aboveThresholdPolicy: String = "FULL_TRIP",
+        rateHistoryJson: String = "",
+        applyRateToWholeMonth: Bool = false,
+        retroactiveMonth: String = "",
+        preRetroactiveRateHistoryJson: String = "",
+        preRetroactiveRatesJson: String = ""
     ) {
         self.standardCheckInTime = standardCheckInTime
         self.standardCheckOutTime = standardCheckOutTime
@@ -97,6 +107,81 @@ public struct TravelExpenseConfig: Codable {
         self.underThresholdPolicy = underThresholdPolicy
         self.underThresholdFlatFee = underThresholdFlatFee
         self.aboveThresholdPolicy = aboveThresholdPolicy
+        self.rateHistoryJson = rateHistoryJson
+        self.applyRateToWholeMonth = applyRateToWholeMonth
+        self.retroactiveMonth = retroactiveMonth
+        self.preRetroactiveRateHistoryJson = preRetroactiveRateHistoryJson
+        self.preRetroactiveRatesJson = preRetroactiveRatesJson
+    }
+
+    public struct EffectiveTravelRate {
+        public let pricePerKm: Double
+        public let tripBaseAllowance: Double
+        public let overtimeMultiplier: Double
+        public let cancellationThresholdPercent: Int
+        public let underThresholdPolicy: String
+        public let underThresholdFlatFee: Double
+        public let aboveThresholdPolicy: String
+    }
+
+    /// Tra cứu bộ đơn giá công tác phí có hiệu lực tại thời điểm chuyến đi (tripTs ms).
+    public func resolveRateForTimestamp(_ tripTs: Int64) -> EffectiveTravelRate {
+        let fallback = EffectiveTravelRate(
+            pricePerKm: pricePerKm,
+            tripBaseAllowance: tripBaseAllowance,
+            overtimeMultiplier: overtimeMultiplier,
+            cancellationThresholdPercent: cancellationThresholdPercent,
+            underThresholdPolicy: underThresholdPolicy,
+            underThresholdFlatFee: underThresholdFlatFee,
+            aboveThresholdPolicy: aboveThresholdPolicy
+        )
+        let trimmed = rateHistoryJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("["),
+              let data = trimmed.data(using: .utf8),
+              let rawArr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              !rawArr.isEmpty else {
+            return fallback
+        }
+        func numDouble(_ v: Any?, _ def: Double) -> Double {
+            if let d = v as? Double { return d }
+            if let n = v as? NSNumber { return n.doubleValue }
+            if let s = v as? String, let d = Double(s) { return d }
+            return def
+        }
+        func numInt64(_ v: Any?, _ def: Int64) -> Int64 {
+            if let i = v as? Int64 { return i }
+            if let n = v as? NSNumber { return n.int64Value }
+            if let s = v as? String, let i = Int64(s) { return i }
+            return def
+        }
+        let sorted = rawArr
+            .compactMap { item -> (Int64, EffectiveTravelRate)? in
+                let eff = numInt64(item["effectiveFrom"], -1)
+                guard eff >= 0 else { return nil }
+                let uPol = (item["underThresholdPolicy"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let aPol = (item["aboveThresholdPolicy"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rate = EffectiveTravelRate(
+                    pricePerKm: numDouble(item["pricePerKm"], pricePerKm),
+                    tripBaseAllowance: numDouble(item["tripBaseAllowance"], tripBaseAllowance),
+                    overtimeMultiplier: numDouble(item["overtimeMultiplier"], overtimeMultiplier),
+                    cancellationThresholdPercent: Int(numInt64(item["cancellationThresholdPercent"], Int64(cancellationThresholdPercent))),
+                    underThresholdPolicy: (uPol?.isEmpty == false) ? uPol! : underThresholdPolicy,
+                    underThresholdFlatFee: numDouble(item["underThresholdFlatFee"], underThresholdFlatFee),
+                    aboveThresholdPolicy: (aPol?.isEmpty == false) ? aPol! : aboveThresholdPolicy
+                )
+                return (eff, rate)
+            }
+            .sorted { $0.0 < $1.0 }
+        guard let first = sorted.first else { return fallback }
+        var chosen = first.1
+        for (eff, rate) in sorted {
+            if eff <= tripTs {
+                chosen = rate
+            } else {
+                break
+            }
+        }
+        return chosen
     }
 
     /// Trả về danh sách điểm check-in áp dụng cho 1 KTV cụ thể:
