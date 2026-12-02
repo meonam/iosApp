@@ -181,14 +181,6 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     ) {
         let cleanCallerEmail = callerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanTargetEmail = targetEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        // Phân quyền gọi In-App: Chỉ HelpDesk mới được gọi cho Admin, không ai được gọi trực tiếp cho Admin
-        let isTargetAdmin = cleanTargetEmail.contains("admin@") || targetName.localizedCaseInsensitiveContains("Admin")
-        let isCallerHelpDesk = callerRole.localizedCaseInsensitiveContains("HELPDESK") || cleanCallerEmail.contains("helpdesk@")
-        if isTargetAdmin && !isCallerHelpDesk {
-            print("[WebRtcCallManager] Blocked: Chỉ nhân viên HelpDesk mới có quyền gọi cho Quản trị viên (Admin).")
-            return
-        }
         
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
@@ -263,23 +255,27 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         }
     }
     
-    // MARK: - SMART QUEUE CALL (ĐỒNG BỘ 1:1 ANDROID startSmartQueueCall)
+    // MARK: - SMART QUEUE CALL (ĐỒNG BỘ 1:1 ANDROID startSmartQueueCall — Hỗ trợ cả HelpDesk & Admin)
     public func startSmartQueueCall(
         companyId: String,
         callerEmail: String,
         callerName: String,
         callerRole: String = "KTV",
-        ticketId: String = ""
+        ticketId: String = "",
+        targetGroup: String = "ALL"
     ) {
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let safeComp = cleanComp.isEmpty ? "SGCOOP" : cleanComp
         let cleanCallerEmail = callerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let groupUpper = targetGroup.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let fallbackEmail = groupUpper == "ADMIN" ? "admin" : (groupUpper == "HELPDESK" ? "helpdesk" : "hotline")
+        let fallbackName = groupUpper == "ADMIN" ? "Quản trị viên (Admin)" : (groupUpper == "HELPDESK" ? "Trực ban HelpDesk" : "Tổng đài HelpDesk & Admin")
         
         self.companyId = safeComp
         
         let urlStr = "\(documentsBaseUrl)/companies/\(safeComp):runQuery"
         guard let url = URL(string: urlStr) else {
-            self.startCall(targetEmail: "helpdesk", targetName: "Trực ban HelpDesk", callerName: callerName, callerEmail: cleanCallerEmail, callerRole: callerRole, ticketId: ticketId)
+            self.startCall(targetEmail: fallbackEmail, targetName: fallbackName, callerName: callerName, callerEmail: cleanCallerEmail, callerRole: callerRole, ticketId: ticketId)
             return
         }
         
@@ -308,8 +304,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
             guard let self = self else { return }
-            var targetAgentEmail = "helpdesk"
-            var targetAgentName = "Trực ban HelpDesk"
+            var targetAgentEmail = fallbackEmail
+            var targetAgentName = fallbackName
             
             if let data = data,
                let jsonArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
@@ -329,11 +325,19 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                     if now - lastHb < 65_000 {
                         let email = (fields["email"] as? [String: Any])?["stringValue"] as? String ?? ""
                         let name = (fields["name"] as? [String: Any])?["stringValue"] as? String ?? email
+                        let role = ((fields["role"] as? [String: Any])?["stringValue"] as? String ?? "HELPDESK").uppercased()
                         var lastFinished: Int64 = 0
                         if let finObj = fields["lastCallFinishedAt"] as? [String: Any] {
                             if let s = finObj["integerValue"] as? String, let v = Int64(s) { lastFinished = v }
                         }
-                        if !email.isEmpty {
+                        let emailLower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let isAdminAgent = role.contains("ADMIN") || emailLower.contains("admin@")
+                        let matchesGroup: Bool = {
+                            if groupUpper == "ADMIN" { return isAdminAgent }
+                            if groupUpper == "HELPDESK" { return role.contains("HELPDESK") || !isAdminAgent }
+                            return true
+                        }()
+                        if !emailLower.isEmpty && emailLower != cleanCallerEmail && matchesGroup {
                             availableAgents.append((email: email, name: name, lastFinished: lastFinished))
                         }
                     }

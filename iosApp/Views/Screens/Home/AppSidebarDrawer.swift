@@ -447,7 +447,7 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.shiftSchedule)
                                     }
-                                    if isManagerOrAdmin {
+                                    if isManagerOrAdmin || user.isClusterLeader || user.hasPermission("ACCESS_PERSONNEL") {
                                         drawerItemRow(
                                             title: "Theo dõi KTV Online (Bản đồ)",
                                             icon: "map.fill",

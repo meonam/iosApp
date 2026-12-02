@@ -109,19 +109,13 @@ public class IncomingCallManager: NSObject, ObservableObject {
         let isTargetToMe = (targetEmail == currentUserEmail) ||
                            (!targetEmail.isEmpty && currentUserEmail.contains(targetEmail)) ||
                            (!currentUserEmail.isEmpty && targetEmail.contains(currentUserEmail))
-        let isHelpdeskCall = isUserHelpDesk && (
+        let isAdminQueueCall = isUserAdmin && (targetEmail == "admin" || targetRole == "ADMIN")
+        let isHelpdeskCall = (isUserHelpDesk || isUserAdmin) && (
             ["helpdesk", "hotline", "support", ""].contains(targetEmail) ||
             ["HELPDESK", "HOTLINE"].contains(targetRole)
         )
 
-        if isTargetToMe || isHelpdeskCall {
-            if isUserAdmin {
-                let isCallerHelpDesk = callerEmail.contains("helpdesk@") || callerRole.localizedCaseInsensitiveContains("helpdesk")
-                if !isCallerHelpDesk {
-                    print("[IncomingCallManager] Bỏ qua cuộc gọi đến Admin vì người gọi (\(callerRole) - \(callerEmail)) không phải là HelpDesk.")
-                    return
-                }
-            }
+        if isTargetToMe || isHelpdeskCall || isAdminQueueCall {
             DispatchQueue.main.async {
                 guard !self.handledCallIds.contains(callId),
                       !self.isCallPresented,
@@ -226,18 +220,13 @@ public class IncomingCallManager: NSObject, ObservableObject {
                 let isTargetToMe = (targetEmail == self.currentUserEmail) ||
                                    (!targetEmail.isEmpty && self.currentUserEmail.contains(targetEmail)) ||
                                    (!self.currentUserEmail.isEmpty && targetEmail.contains(self.currentUserEmail))
-                let isHelpdeskCall = self.isUserHelpDesk && (
+                let isAdminQueueCall = self.isUserAdmin && (targetEmail == "admin" || targetRole == "ADMIN")
+                let isHelpdeskCall = (self.isUserHelpDesk || self.isUserAdmin) && (
                     ["helpdesk", "hotline", "support", ""].contains(targetEmail) ||
                     ["HELPDESK", "HOTLINE"].contains(targetRole)
                 )
 
-                if isTargetToMe || isHelpdeskCall {
-                    if self.isUserAdmin {
-                        let isCallerHelpDesk = callerEmail.contains("helpdesk@") || callerRole.localizedCaseInsensitiveContains("helpdesk")
-                        if !isCallerHelpDesk {
-                            continue
-                        }
-                    }
+                if isTargetToMe || isHelpdeskCall || isAdminQueueCall {
                     var offerSdp = ""
                     if let offer = fields["offer"] as? [String: Any],
                        let mapValue = offer["mapValue"] as? [String: Any],

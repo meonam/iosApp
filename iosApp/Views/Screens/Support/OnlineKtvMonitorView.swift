@@ -341,6 +341,8 @@ public struct OnlineKtvMonitorView: View {
     @State private var selectedTechForMap: KtvOnlineLocation? = nil
     @State private var techToAssignShift: KtvOnlineLocation? = nil
     @State private var isAssigningShift: Bool = false
+    @State private var allowManagerShiftEditing: Bool = false
+    @State private var managedClusterCodes: [String] = []
 
     public init(supportVM: SupportViewModel, onBack: @escaping () -> Void) {
         self.supportVM = supportVM
@@ -348,8 +350,65 @@ public struct OnlineKtvMonitorView: View {
     }
 
     // MARK: - COMPUTED PROPERTIES
-    private var canAssignShift: Bool {
-        supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isHelpDesk
+    private var hasGlobalShiftEdit: Bool {
+        supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isHelpDesk || (allowManagerShiftEditing && supportVM.user.isManager)
+    }
+
+    private var isScopedLeaderEditor: Bool {
+        !hasGlobalShiftEdit && allowManagerShiftEditing && !managedClusterCodes.isEmpty
+    }
+
+    private func canAssignShift(for ktv: KtvOnlineLocation) -> Bool {
+        if hasGlobalShiftEdit { return true }
+        if !isScopedLeaderEditor { return false }
+        let target = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if target.isEmpty { return false }
+        return managedClusterCodes.contains { code in
+            target == code || target.hasPrefix("\(code)-")
+        }
+    }
+
+    private func loadLeaderShiftPermissions() {
+        let comp = supportVM.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let myEmail = supportVM.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let token = supportVM.idToken
+        guard !comp.isEmpty else { return }
+
+        Task {
+            if let cfgUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/system_config/system_toggle_config") {
+                var req = URLRequest(url: cfgUrl)
+                if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let fields = json["fields"] as? [String: Any] {
+                    let allowed = DatabaseHelper.getBool(fields["allowManagerShiftEditing"] as? [String: Any])
+                    await MainActor.run { self.allowManagerShiftEditing = allowed }
+                }
+            }
+
+            if !myEmail.isEmpty, let kvUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?pageSize=200") {
+                var req = URLRequest(url: kvUrl)
+                if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let docs = json["documents"] as? [[String: Any]] {
+                    var codes = Set<String>()
+                    for d in docs {
+                        guard let f = d["fields"] as? [String: Any] else { continue }
+                        let mgr = DatabaseHelper.getString(f["nguoiPhuTrachEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let code = DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        let parentId = DatabaseHelper.getString(f["parentId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let isParentCluster = !code.isEmpty && !code.contains("-") && parentId.isEmpty
+                        if isParentCluster && !mgr.isEmpty && mgr == myEmail {
+                            codes.insert(code)
+                        }
+                    }
+                    await MainActor.run { self.managedClusterCodes = Array(codes).sorted() }
+                }
+            }
+        }
     }
 
     private var onlineCount: Int {
@@ -600,6 +659,7 @@ public struct OnlineKtvMonitorView: View {
             .ignoresSafeArea(edges: .top)
         }
         .onAppear {
+            loadLeaderShiftPermissions()
             supportVM.fetchKtvTechnicians()
             fitAllTechnicians()
         }
@@ -939,6 +999,7 @@ public struct OnlineKtvMonitorView: View {
                 Divider()
 
                 // ROW 2: Shift badge & Last active time
+                let rowCanAssignShift = canAssignShift(for: ktv)
                 HStack {
                     HStack(spacing: 6) {
                         Text("📅 \(shiftInfo.desc)")
@@ -951,12 +1012,12 @@ public struct OnlineKtvMonitorView: View {
                             .background(shiftInfo.bg)
                             .cornerRadius(4)
                             .onTapGesture {
-                                if canAssignShift {
+                                if rowCanAssignShift {
                                     techToAssignShift = ktv
                                 }
                             }
 
-                        if canAssignShift {
+                        if rowCanAssignShift {
                             Button(action: {
                                 techToAssignShift = ktv
                             }) {

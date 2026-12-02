@@ -3336,7 +3336,7 @@ public class SupportViewModel: ObservableObject {
     public func fetchKtvTechnicians() {
         isLoadingKtvs = true
         Task {
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=200"
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=5000"
             guard let url = URL(string: urlStr) else {
                 self.isLoadingKtvs = false
                 return

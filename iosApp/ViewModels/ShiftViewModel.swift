@@ -15,6 +15,8 @@ public class ShiftViewModel: ObservableObject {
     @Published public var successMessage: String? = nil
     @Published public var allowManagerShiftEditing: Bool = false
     @Published public var managedClusterCodes: [String] = []
+    @Published public var allTechUsers: [ShiftEntry] = []
+    private var weekDocExistsOnServer: Bool = false
 
     public init(user: User, companyId: String, idToken: String) {
         self.user = user
@@ -109,6 +111,15 @@ public class ShiftViewModel: ObservableObject {
                         }
                     }
                     self.managedClusterCodes = Array(codes).sorted()
+                }
+            }
+
+            // 3. Tải sẵn danh sách KTV chuẩn công ty để phục vụ nút + Thêm KTV và tự nạp tuần chưa lưu
+            let pool = await self.fetchCompanyKtvPool()
+            if !pool.isEmpty {
+                self.allTechUsers = pool
+                if !self.weekDocExistsOnServer && (self.currentWeekSchedule?.entries.isEmpty ?? true) {
+                    self.currentWeekSchedule?.entries = pool
                 }
             }
         }
@@ -229,12 +240,12 @@ public class ShiftViewModel: ObservableObject {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let fields = json["fields"] as? [String: Any] else {
                 self.isLoading = false
-                // Template mặc định nếu tuần chưa được tạo: để trống entries (không chèn KTV mẫu giả)
+                self.weekDocExistsOnServer = false
                 self.currentWeekSchedule = ShiftSchedule(
                     id: currentWeekId,
                     companyId: companyId,
                     weekStart: Int64(currentMondayDate.timeIntervalSince1970 * 1000),
-                    entries: []
+                    entries: self.allTechUsers
                 )
                 return
             }
@@ -339,13 +350,15 @@ public class ShiftViewModel: ObservableObject {
                 }
             }
 
-            // Không gán DEFAULT_KTVS mẫu giả nếu parsedEntries rỗng
+            // Không gán DEFAULT_KTVS mẫu giả nếu parsedEntries rỗng; nếu tuần chưa có entries trên server thì nạp allTechUsers
+            self.weekDocExistsOnServer = !parsedEntries.isEmpty
+            let finalEntries = parsedEntries.isEmpty ? self.allTechUsers : parsedEntries
 
             self.currentWeekSchedule = ShiftSchedule(
                 id: currentWeekId,
                 companyId: companyId,
                 weekStart: Int64(currentMondayDate.timeIntervalSince1970 * 1000),
-                entries: parsedEntries
+                entries: finalEntries
             )
             self.isLoading = false
         }
@@ -392,54 +405,76 @@ public class ShiftViewModel: ObservableObject {
         }
     }
 
-    // MARK: - THÊM KTV MỚI VÀO BẢNG PHÂN CA
-    public func addEmployee(employeeId: String, employeeName: String, maKhuVuc: String = "", donVi: String = "") {
+    // MARK: - THÊM KTV MỚI VÀO BẢNG PHÂN CA (KHÓA ĐÚNG PHẠM VI TRƯỞNG CỤM)
+    public func addEmployee(employeeId: String, employeeName: String, maKhuVuc: String = "", donVi: String = "", employeeEmail: String = "") {
         guard var currentEntries = self.currentWeekSchedule?.entries else { return }
         let cleanId = employeeId.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanName = employeeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKv = maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanEmail = employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !cleanId.isEmpty || !cleanName.isEmpty else { return }
 
-        guard !currentEntries.contains(where: { $0.employeeId.lowercased() == cleanId.lowercased() }) else { return }
-
-        currentEntries.append(ShiftEntry(
+        let candidate = ShiftEntry(
             employeeId: cleanId,
             employeeName: cleanName.isEmpty ? cleanId : cleanName,
             days: [:],
-            maKhuVuc: maKhuVuc,
-            donVi: donVi
-        ))
+            maKhuVuc: cleanKv,
+            donVi: donVi,
+            employeeEmail: cleanEmail
+        )
+        guard canEditEntry(candidate) else {
+            self.errorMessage = "Bạn chỉ có quyền thêm KTV thuộc cụm mình quản lý."
+            return
+        }
+        guard !currentEntries.contains(where: { $0.employeeId.lowercased() == cleanId.lowercased() }) else { return }
 
+        currentEntries.append(candidate)
         self.currentWeekSchedule?.entries = currentEntries
+        self.successMessage = "Đã thêm KTV \(candidate.employeeName) vào bảng tuần này!"
     }
 
     // MARK: - XÓA KTV KHỎI PHÂN CA
     public func deleteEmployee(employeeId: String) {
         guard var currentEntries = self.currentWeekSchedule?.entries else { return }
+        if let target = currentEntries.first(where: { $0.employeeId == employeeId }), !canEditEntry(target) {
+            return
+        }
         currentEntries.removeAll { $0.employeeId == employeeId }
         self.currentWeekSchedule?.entries = currentEntries
     }
 
-    // MARK: - GÁN CA NHANH (QUICK ASSIGN)
+    // MARK: - GÁN CA NHANH (QUICK ASSIGN - KHÓA PHẠM VI CỤM & GHI ĐỦ KEY NGÀY)
     public func quickAssign(targetEmployeeId: String?, shiftCode: String, days: [String]) {
         guard var currentEntries = self.currentWeekSchedule?.entries else { return }
+        let shortKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        let fKeys = self.fullDateKeys
+        var updatedCount = 0
 
         for idx in 0..<currentEntries.count {
+            if !canEditEntry(currentEntries[idx]) { continue }
             if targetEmployeeId == nil || currentEntries[idx].employeeId == targetEmployeeId {
                 for d in days {
-                    currentEntries[idx].days[d.lowercased()] = shiftCode
+                    let sk = d.lowercased()
+                    currentEntries[idx].days[sk] = shiftCode
+                    if let dIdx = shortKeys.firstIndex(of: sk), fKeys.indices.contains(dIdx) {
+                        currentEntries[idx].days[fKeys[dIdx]] = shiftCode
+                    }
                 }
+                updatedCount += 1
             }
         }
 
         self.currentWeekSchedule?.entries = currentEntries
+        if updatedCount > 0 {
+            self.successMessage = "Đã gán nhanh ca \(shiftCode) cho \(updatedCount) KTV!"
+        }
     }
 
-    // MARK: - ĐỒNG BỘ DANH SÁCH KTV TỪ USER COLLECTION (GIỮ NGUYÊN CA ĐÃ GÁN)
-    public func syncKtvUsers() async {
-        guard !companyId.isEmpty else { return }
-        isLoading = true
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=100"
-        guard let url = URL(string: urlStr) else { isLoading = false; return }
+    // MARK: - TẢI DANH SÁCH KTV CHÍNH THỨC TỪ COLLECTION USERS (HỖ TRỢ >1.141 USER)
+    public func fetchCompanyKtvPool() async -> [ShiftEntry] {
+        guard !companyId.isEmpty else { return [] }
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=5000"
+        guard let url = URL(string: urlStr) else { return [] }
 
         var request = URLRequest(url: url)
         if !idToken.isEmpty {
@@ -450,65 +485,95 @@ public class ShiftViewModel: ObservableObject {
               httpResponse.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let documents = json["documents"] as? [[String: Any]] else {
-            isLoading = false
-            return
+            return []
         }
 
         var fetchedKtvs: [ShiftEntry] = []
         for doc in documents {
             guard let fields = doc["fields"] as? [String: Any] else { continue }
+            let status = DatabaseHelper.getString(fields["status"] as? [String: Any]).uppercased()
+            if status == "DISABLED" || status == "LOCKED" { continue }
+
             let role = DatabaseHelper.getString(fields["role"] as? [String: Any]).uppercased()
-            let dept = DatabaseHelper.getString(fields["departmentId"] as? [String: Any]).uppercased()
-            let dv = DatabaseHelper.getString(fields["donVi"] as? [String: Any]).uppercased()
-            let toNv = DatabaseHelper.getString(fields["toNghiepVu"] as? [String: Any]).uppercased()
-            let fullName = DatabaseHelper.getString(fields["fullName"] as? [String: Any])
-            let mnv = DatabaseHelper.getString(fields["maNhanVien"] as? [String: Any])
-            let maKhuVuc = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any])
+            if role.contains("ADMIN") || role.contains("HELPDESK") || role == "STAFF" || role == "USER" || role == "NHANVIEN" { continue }
 
-            let isTech = role.contains("KTV") || role.contains("KYTHUAT") || role.contains("TECH") ||
-                         role.contains("CHUYENVIEN") || role.contains("SPECIALIST") ||
-                         dept.contains("SỰ CỐ") || dept.contains("KỸ THUẬT") || dept.contains("IT") ||
-                         dv.contains("KỸ THUẬT") || !toNv.isEmpty
+            let fullName = DatabaseHelper.getString(fields["fullName"] as? [String: Any]).isEmpty
+                ? DatabaseHelper.getString(fields["hoTen"] as? [String: Any])
+                : DatabaseHelper.getString(fields["fullName"] as? [String: Any])
+            let email = DatabaseHelper.getString(fields["email"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let mnv = DatabaseHelper.getString(fields["maNhanVien"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let maKhuVuc = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let dv = DatabaseHelper.getString(fields["donVi"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            if isTech {
-                let id = mnv.isEmpty ? String(fullName.prefix(6)) : mnv
+            let isKtv = role == "KYTHUAT" || role == "KTV" || role == "TECHNICIAN" ||
+                        role.contains("KYTHUAT") || role.contains("KTV") || role.contains("TECHNICIAN")
+
+            if isKtv {
+                let id = mnv.isEmpty ? (lookupStandardKtvMnv(email: email, fullName: fullName).isEmpty ? String(fullName.prefix(6)).uppercased() : lookupStandardKtvMnv(email: email, fullName: fullName)) : mnv
                 fetchedKtvs.append(ShiftEntry(
                     employeeId: id,
-                    employeeName: fullName.isEmpty ? id : fullName,
+                    employeeName: fullName.isEmpty ? id : fullName.uppercased(),
                     days: [:],
                     maKhuVuc: maKhuVuc,
-                    donVi: dv
+                    donVi: dv.isEmpty ? "IT TẬP TRUNG" : dv,
+                    employeeEmail: email
                 ))
             }
         }
+        return fetchedKtvs.sorted { $0.employeeName.localizedCompare($1.employeeName) == .orderedAscending }
+    }
+
+    // MARK: - ĐỒNG BỘ DANH SÁCH KTV TỪ USER COLLECTION (GIỮ NGUYÊN CA ĐÃ GÁN)
+    public func syncKtvUsers() async {
+        guard !companyId.isEmpty else { return }
+        isLoading = true
+        let fetchedKtvs = await fetchCompanyKtvPool()
+        self.allTechUsers = fetchedKtvs
 
         if !fetchedKtvs.isEmpty {
-            var existingEntries = self.currentWeekSchedule?.entries ?? []
+            let existingEntries = self.currentWeekSchedule?.entries ?? []
+            var merged: [ShiftEntry] = []
             for ktv in fetchedKtvs {
-                if let existing = existingEntries.first(where: { $0.employeeId == ktv.employeeId || $0.employeeName == ktv.employeeName }) {
-                    // Giữ nguyên ca đã gán
-                    continue
-                } else {
-                    existingEntries.append(ktv)
+                let existing = existingEntries.first { e in
+                    (!ktv.employeeEmail.isEmpty && !e.employeeEmail.isEmpty && e.employeeEmail.lowercased() == ktv.employeeEmail.lowercased()) ||
+                    (!ktv.employeeId.isEmpty && e.employeeId.lowercased() == ktv.employeeId.lowercased()) ||
+                    (!ktv.employeeName.isEmpty && e.employeeName.lowercased() == ktv.employeeName.lowercased())
                 }
+                merged.append(ShiftEntry(
+                    employeeId: ktv.employeeId,
+                    employeeName: ktv.employeeName,
+                    days: existing?.days ?? [:],
+                    maKhuVuc: ktv.maKhuVuc.isEmpty ? (existing?.maKhuVuc ?? "") : ktv.maKhuVuc,
+                    donVi: ktv.donVi.isEmpty ? (existing?.donVi ?? "") : ktv.donVi,
+                    employeeEmail: ktv.employeeEmail.isEmpty ? (existing?.employeeEmail ?? "") : ktv.employeeEmail
+                ))
             }
-            self.currentWeekSchedule?.entries = existingEntries
-            self.successMessage = "Đã đồng bộ \(fetchedKtvs.count) nhân sự kỹ thuật!"
+            self.currentWeekSchedule?.entries = merged
+            self.successMessage = "Đã đồng bộ \(merged.count) KTV phòng ban (giữ nguyên ca đã sắp)!"
         }
         isLoading = false
     }
 
-    // MARK: - SAO CHÉP PHÂN CA TỪ TUẦN TRƯỚC
+    // MARK: - SAO CHÉP PHÂN CA TỪ TUẦN TRƯỚC (GIỮ NGUYÊN CÁC CỤM KHÁC VỚI TRƯỞNG CỤM)
     public func copyPreviousWeekSchedule() async {
         guard !companyId.isEmpty else { return }
         isLoading = true
 
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
+        cal.minimumDaysInFirstWeek = 4
         let prevTarget = cal.date(byAdding: .weekOfYear, value: currentWeekOffset - 1, to: currentMondayDate) ?? currentMondayDate
         let prevYear = cal.component(.yearForWeekOfYear, from: prevTarget)
         let prevWeek = cal.component(.weekOfYear, from: prevTarget)
         let prevWeekId = String(format: "%04d-W%02d", prevYear, prevWeek)
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let prevFullDateKeys: [String] = (0..<7).compactMap { offset in
+            cal.date(byAdding: .day, value: offset, to: prevTarget).map { fmt.string(from: $0) }
+        }
+        let shortKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        let curFullDateKeys = self.fullDateKeys
 
         let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/shift_schedules/\(prevWeekId)"
         guard let url = URL(string: urlStr) else { isLoading = false; return }
@@ -534,30 +599,61 @@ public class ShiftViewModel: ObservableObject {
             for item in values {
                 if let mapVal = item["mapValue"] as? [String: Any],
                    let subFields = mapVal["fields"] as? [String: Any] {
-                    let empId = DatabaseHelper.getString(subFields["employeeId"] as? [String: Any])
-                    let empName = DatabaseHelper.getString(subFields["employeeName"] as? [String: Any])
+                    let empId = DatabaseHelper.getString(subFields["employeeId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let empName = DatabaseHelper.getString(subFields["employeeName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let empEmail = (DatabaseHelper.getString(subFields["employeeEmail"] as? [String: Any]).isEmpty
+                        ? DatabaseHelper.getString(subFields["email"] as? [String: Any])
+                        : DatabaseHelper.getString(subFields["employeeEmail"] as? [String: Any])).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     let maKhuVuc = DatabaseHelper.getString(subFields["maKhuVuc"] as? [String: Any])
                     let donVi = DatabaseHelper.getString(subFields["donVi"] as? [String: Any])
-                    
-                    var daysMap: [String: String] = [:]
+
+                    var rawDays: [String: String] = [:]
                     if let daysObj = subFields["days"] as? [String: Any],
                        let daysMapVal = daysObj["mapValue"] as? [String: Any],
                        let dayFields = daysMapVal["fields"] as? [String: Any] {
                         for (dayKey, dayCodeVal) in dayFields {
-                            let code = DatabaseHelper.getString(dayCodeVal as? [String: Any])
+                            let code = DatabaseHelper.getString(dayCodeVal as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
                             if !code.isEmpty {
-                                daysMap[dayKey.lowercased()] = code
+                                rawDays[dayKey.lowercased()] = code
                             }
                         }
                     }
-                    prevEntries.append(ShiftEntry(employeeId: empId, employeeName: empName, days: daysMap, maKhuVuc: maKhuVuc, donVi: donVi))
+
+                    var mappedDays: [String: String] = [:]
+                    for (dIdx, sk) in shortKeys.enumerated() {
+                        let prevFk = prevFullDateKeys.indices.contains(dIdx) ? prevFullDateKeys[dIdx] : ""
+                        let code = (!prevFk.isEmpty ? rawDays[prevFk] : nil) ?? rawDays[sk] ?? ""
+                        if !code.isEmpty {
+                            mappedDays[sk] = code
+                            if curFullDateKeys.indices.contains(dIdx) {
+                                mappedDays[curFullDateKeys[dIdx]] = code
+                            }
+                        }
+                    }
+                    prevEntries.append(ShiftEntry(employeeId: empId, employeeName: empName, days: mappedDays, maKhuVuc: maKhuVuc, donVi: donVi, employeeEmail: empEmail))
                 }
             }
         }
 
         if !prevEntries.isEmpty {
-            self.currentWeekSchedule?.entries = prevEntries
-            self.successMessage = "Đã sao chép phân ca từ tuần trước (\(prevWeekId))!"
+            if isScopedLeaderEditor {
+                var currentEntries = self.currentWeekSchedule?.entries ?? []
+                for idx in 0..<currentEntries.count {
+                    if !canEditEntry(currentEntries[idx]) { continue }
+                    let cur = currentEntries[idx]
+                    if let pe = prevEntries.first(where: {
+                        (!cur.employeeEmail.isEmpty && $0.employeeEmail == cur.employeeEmail.lowercased()) ||
+                        $0.employeeId.lowercased() == cur.employeeId.lowercased()
+                    }) {
+                        currentEntries[idx].days = pe.days
+                    }
+                }
+                self.currentWeekSchedule?.entries = currentEntries
+                self.successMessage = "Đã sao chép lịch từ tuần trước (\(prevWeekId)) cho phạm vi \(managedClusterCodes.joined(separator: ", "))!"
+            } else {
+                self.currentWeekSchedule?.entries = prevEntries
+                self.successMessage = "Đã sao chép phân ca từ tuần trước (\(prevWeekId))!"
+            }
         }
         isLoading = false
     }

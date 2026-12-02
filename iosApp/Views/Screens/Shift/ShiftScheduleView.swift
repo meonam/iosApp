@@ -22,9 +22,8 @@ public struct ShiftScheduleView: View {
     @State private var quickAssignSelectedDays: Set<String> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
     // Add KTV States
-    @State private var newMnv: String = ""
-    @State private var newName: String = ""
-    @State private var newKhuVuc: String = ""
+    @State private var selectedCandidateForAdd: ShiftEntry? = nil
+    @State private var addKtvSearchQuery: String = ""
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -87,6 +86,9 @@ public struct ShiftScheduleView: View {
 
                         // 4. THANH CÔNG CỤ QUẢN LÝ CA (ACTION TOOLBAR)
                         if viewModel.canEditShift {
+                            if viewModel.isScopedLeaderEditor {
+                                leaderScopeBanner
+                            }
                             editorToolbar
                         } else {
                             readOnlyBanner
@@ -401,13 +403,30 @@ public struct ShiftScheduleView: View {
         .background(Color.appSurfaceVariant)
     }
 
+    private var leaderScopeBanner: some View {
+        HStack(spacing: 6) {
+            Text("👑")
+                .font(.system(size: 13))
+            Text("Quyền Trưởng Cụm (\(viewModel.managedClusterCodes.joined(separator: ", "))): Bạn có thể thêm KTV, gán ca và lưu lịch trực cho cụm mình quản lý.")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(Color(hex: "#1E3A8A"))
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.dynamic(light: "#EFF6FF", dark: "#1E293B"))
+        .cornerRadius(6)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+    }
+
     private var readOnlyBanner: some View {
         HStack(spacing: 6) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 13))
                 .foregroundColor(Color(hex: "#D97706"))
 
-            Text("Chế độ chỉ xem. Chỉ Quản trị viên (Admin) và HelpDesk mới có quyền phân ca trực.")
+            Text("Chế độ chỉ xem. Chỉ Quản trị viên (Admin), HelpDesk, Quản lý hoặc Trưởng Cụm được phân quyền mới có quyền phân ca trực.")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(Color(hex: "#92400E"))
 
@@ -659,11 +678,24 @@ public struct ShiftScheduleView: View {
         }
     }
 
-    // MARK: - SHEET: THÊM KTV MỚI
+    // MARK: - SHEET: THÊM KTV VÀO BẢNG (CHỌN TỪ HỒ SƠ KTV THEO PHẠM VI CỤM)
     private var addKtvSheetView: some View {
-        VStack(spacing: 16) {
+        let existingIds = Set((viewModel.currentWeekSchedule?.entries ?? []).map { $0.employeeId.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+        let scopedPool = viewModel.isScopedLeaderEditor
+            ? viewModel.allTechUsers.filter { viewModel.canEditEntry($0) }
+            : viewModel.allTechUsers
+        let candidates = scopedPool.filter { !existingIds.contains($0.employeeId.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let q = addKtvSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filteredPool = q.isEmpty ? scopedPool : scopedPool.filter { u in
+            u.employeeName.lowercased().contains(q) ||
+            u.employeeId.lowercased().contains(q) ||
+            u.maKhuVuc.lowercased().contains(q) ||
+            u.employeeEmail.lowercased().contains(q)
+        }
+
+        return VStack(spacing: 12) {
             HStack {
-                Text("Thêm Kỹ Thuật Viên")
+                Text("Thêm KTV Vào Bảng")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                 Spacer()
@@ -678,54 +710,116 @@ public struct ShiftScheduleView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Mã nhân viên (MNV):")
-                        .font(.system(size: 13, weight: .semibold))
-                    TextField("VD: 26063 hoặc NV01", text: $newMnv)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Chọn Kỹ thuật viên thuộc phạm vi:")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text("Còn \(candidates.count)/\(scopedPool.count) KTV")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(candidates.isEmpty ? Color(hex: "#16A34A") : Color.appSecondaryDarkBlue)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Họ và tên KTV:")
-                        .font(.system(size: 13, weight: .semibold))
-                    TextField("VD: Nguyễn Văn A", text: $newName)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                }
+                TextField("Tìm theo tên, MNV, cụm...", text: $addKtvSearchQuery)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Cụm / Khu vực phụ trách:")
-                        .font(.system(size: 13, weight: .semibold))
-                    TextField("VD: HCM_1 hoặc BD", text: $newKhuVuc)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        if filteredPool.isEmpty {
+                            Text("Không tìm thấy KTV phù hợp trong phạm vi quản lý.")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(.gray)
+                                .padding(.vertical, 20)
+                        } else {
+                            ForEach(filteredPool, id: \.employeeId) { u in
+                                let isAlreadyInShift = existingIds.contains(u.employeeId.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
+                                let isSelected = selectedCandidateForAdd?.employeeId == u.employeeId
+                                Button(action: {
+                                    if !isAlreadyInShift {
+                                        selectedCandidateForAdd = u
+                                    }
+                                }) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(u.employeeName) (MNV: \(u.employeeId))")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundColor(isAlreadyInShift ? .gray : Color.appTextPrimary)
+                                            Text("\(u.maKhuVuc.isEmpty ? "Chưa gán cụm" : "Cụm \(u.maKhuVuc)") • \(u.donVi)")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.gray)
+                                        }
+                                        Spacer()
+                                        if isAlreadyInShift {
+                                            Text("✓ Đã có")
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(.gray)
+                                        } else if isSelected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundColor(Color.appSecondaryDarkBlue)
+                                        } else {
+                                            Text("+ Chọn")
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(Color.appSecondaryDarkBlue)
+                                        }
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(isSelected ? Color(hex: "#EFF6FF") : Color.appSurface)
+                                    .cornerRadius(8)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color.appSecondaryDarkBlue : Color.appCardBorder, lineWidth: 1))
+                                }
+                                .disabled(isAlreadyInShift)
+                            }
+                        }
+                    }
                 }
+                .frame(maxHeight: 240)
 
-                Spacer()
+                if let picked = selectedCandidateForAdd {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("🔒 Hồ sơ đã chọn: \(picked.employeeName) • MNV \(picked.employeeId) • \(picked.maKhuVuc.isEmpty ? picked.donVi : "Cụm \(picked.maKhuVuc)")")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(Color(hex: "#1E3A8A"))
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(hex: "#EFF6FF"))
+                    .cornerRadius(8)
+                }
 
                 Button(action: {
-                    viewModel.addEmployee(employeeId: newMnv, employeeName: newName, maKhuVuc: newKhuVuc)
-                    newMnv = ""
-                    newName = ""
-                    newKhuVuc = ""
-                    showingAddKtvSheet = false
+                    if let picked = selectedCandidateForAdd {
+                        viewModel.addEmployee(
+                            employeeId: picked.employeeId,
+                            employeeName: picked.employeeName,
+                            maKhuVuc: picked.maKhuVuc,
+                            donVi: picked.donVi,
+                            employeeEmail: picked.employeeEmail
+                        )
+                        selectedCandidateForAdd = nil
+                        addKtvSearchQuery = ""
+                        showingAddKtvSheet = false
+                    }
                 }) {
-                    Text("Thêm Vào Phân Ca")
+                    Text("+ Thêm KTV Vào Bảng")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(newName.isEmpty ? Color.gray : Color.appDarkButtonBackground)
+                        .background(selectedCandidateForAdd == nil ? Color.gray : Color.appDarkButtonBackground)
                         .cornerRadius(10)
                 }
-                .disabled(newName.isEmpty)
+                .disabled(selectedCandidateForAdd == nil)
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
         }
     }
 
     // MARK: - SHEET: GÁN CA NHANH (QUICK ASSIGN)
     private var quickAssignSheetView: some View {
-        VStack(spacing: 16) {
+        let editableEntries = (viewModel.currentWeekSchedule?.entries ?? []).filter { viewModel.canEditEntry($0) }
+        return VStack(spacing: 16) {
             HStack {
                 Text("⚡ Gán Ca Nhanh Hàng Loạt")
                     .font(.system(size: 18, weight: .bold))
@@ -744,14 +838,14 @@ public struct ShiftScheduleView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // Chọn nhân viên
+                    // Chọn nhân viên (khóa theo phạm vi cụm của Trưởng Cụm)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Áp dụng cho nhân viên:")
                             .font(.system(size: 13, weight: .semibold))
 
                         Picker("Nhân viên", selection: $quickAssignTargetId) {
-                            Text("Tất cả nhân viên").tag("ALL")
-                            ForEach(viewModel.currentWeekSchedule?.entries ?? [], id: \.employeeId) { e in
+                            Text("Tất cả KTV trong phạm vi (\(editableEntries.count))").tag("ALL")
+                            ForEach(editableEntries, id: \.employeeId) { e in
                                 Text("\(e.employeeName) (\(e.employeeId))").tag(e.employeeId)
                             }
                         }

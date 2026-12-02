@@ -521,20 +521,57 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                // 3. Nút Gọi thoại Hàng đợi Trực ban HelpDesk
+                // 3. Nút Gọi thoại Trực ban HelpDesk hoặc Quản trị viên (Admin)
                 if !isClosed {
-                    Button(action: {
-                        WebRtcCallManager.shared.companyId = viewModel.companyId
-                        WebRtcCallManager.shared.idToken = viewModel.idToken
-                        WebRtcCallManager.shared.startSmartQueueCall(
-                            companyId: viewModel.companyId,
-                            callerEmail: viewModel.user.email,
-                            callerName: viewModel.user.fullName,
-                            callerRole: viewModel.user.role,
-                            ticketId: ticket.id
-                        )
-                        showCallView = true
-                    }) {
+                    Menu {
+                        Button(action: {
+                            WebRtcCallManager.shared.companyId = viewModel.companyId
+                            WebRtcCallManager.shared.idToken = viewModel.idToken
+                            WebRtcCallManager.shared.startSmartQueueCall(
+                                companyId: viewModel.companyId,
+                                callerEmail: viewModel.user.email,
+                                callerName: viewModel.user.fullName,
+                                callerRole: viewModel.user.role,
+                                ticketId: ticket.id,
+                                targetGroup: "HELPDESK"
+                            )
+                            showCallView = true
+                        }) {
+                            Label("Gọi Trực ban HelpDesk", systemImage: "headphones")
+                        }
+
+                        Button(action: {
+                            WebRtcCallManager.shared.companyId = viewModel.companyId
+                            WebRtcCallManager.shared.idToken = viewModel.idToken
+                            WebRtcCallManager.shared.startSmartQueueCall(
+                                companyId: viewModel.companyId,
+                                callerEmail: viewModel.user.email,
+                                callerName: viewModel.user.fullName,
+                                callerRole: viewModel.user.role,
+                                ticketId: ticket.id,
+                                targetGroup: "ADMIN"
+                            )
+                            showCallView = true
+                        }) {
+                            Label("Gọi Quản trị viên (Admin)", systemImage: "shield.lefthalf.filled")
+                        }
+
+                        Button(action: {
+                            WebRtcCallManager.shared.companyId = viewModel.companyId
+                            WebRtcCallManager.shared.idToken = viewModel.idToken
+                            WebRtcCallManager.shared.startSmartQueueCall(
+                                companyId: viewModel.companyId,
+                                callerEmail: viewModel.user.email,
+                                callerName: viewModel.user.fullName,
+                                callerRole: viewModel.user.role,
+                                ticketId: ticket.id,
+                                targetGroup: "ALL"
+                            )
+                            showCallView = true
+                        }) {
+                            Label("Gọi Tổng đài chung (HelpDesk & Admin)", systemImage: "phone.connection")
+                        }
+                    } label: {
                         Image(systemName: "headphones")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(.white)
@@ -1665,23 +1702,17 @@ public struct TicketChatDetailView: View {
         let isAdminId: (String, String, String) -> Bool = { em, rl, nm in
             em.contains("admin@") || rl.uppercased().contains("ADMIN") || nm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "admin"
         }
-        let isCallerHd = isAdminOrHelpDesk || viewModel.user.role.uppercased().contains("HELPDESK") || me.contains("helpdesk@")
-        let (rawCbEmail, rawCbName, rawCbRole): (String, String, String) = {
+        let (rawCbEmail, rawCbName, _): (String, String, String) = {
             if isMeCaller { return (tEmail, tName, msg.calleeRole) }
             if isMeCallee { return (cEmail, cName, msg.callerRole) }
-            let calleeAdm = isAdminId(tEmail, msg.calleeRole, tName)
-            let callerAdm = isAdminId(cEmail, msg.callerRole, cName)
-            let calleeQueue = tEmail == "helpdesk" || msg.isSmartQueue
-            if calleeQueue && !cEmail.isEmpty && !callerAdm { return (cEmail, cName, msg.callerRole) }
-            if !tEmail.isEmpty && !calleeAdm && !calleeQueue { return (tEmail, tName, msg.calleeRole) }
-            if !cEmail.isEmpty && !callerAdm { return (cEmail, cName, msg.callerRole) }
-            if isCallerHd { return (!calleeQueue && !tEmail.isEmpty) ? (tEmail, tName, msg.calleeRole) : (cEmail, cName, msg.callerRole) }
+            let calleeQueue = ["helpdesk", "hotline", "support", "admin"].contains(tEmail) || msg.isSmartQueue
+            if calleeQueue && !cEmail.isEmpty { return (cEmail, cName, msg.callerRole) }
+            if !tEmail.isEmpty && !calleeQueue { return (tEmail, tName, msg.calleeRole) }
+            if !cEmail.isEmpty { return (cEmail, cName, msg.callerRole) }
             return ("", "", "")
         }()
-        let isTargetAdmin = isAdminId(rawCbEmail, rawCbRole, rawCbName)
-        let rerouteHd = isTargetAdmin && !isCallerHd
-        let cbEmail = rerouteHd ? "helpdesk" : rawCbEmail
-        let cbName = rerouteHd ? "Trực ban HelpDesk" : rawCbName
+        let cbEmail = rawCbEmail
+        let cbName = rawCbName
         let canCallBack = !isClosed && (!cbEmail.isEmpty || msg.isSmartQueue)
         let timeStr = msg.timestamp > 0 ? formatMessageTime(msg.timestamp) : ""
 
@@ -1727,13 +1758,16 @@ public struct TicketChatDetailView: View {
                         Button(action: {
                             WebRtcCallManager.shared.companyId = viewModel.companyId
                             WebRtcCallManager.shared.idToken = viewModel.idToken
-                            if rerouteHd || (msg.isSmartQueue && isMeCaller) {
+                            let isQueueTargetCb = ["helpdesk", "hotline", "support", "admin"].contains(cbEmail)
+                            if isQueueTargetCb || (msg.isSmartQueue && isMeCaller) {
+                                let groupCb = cbEmail == "admin" ? "ADMIN" : (cbEmail == "helpdesk" ? "HELPDESK" : "ALL")
                                 WebRtcCallManager.shared.startSmartQueueCall(
                                     companyId: viewModel.companyId,
                                     callerEmail: viewModel.user.email,
                                     callerName: viewModel.user.fullName,
                                     callerRole: viewModel.user.role,
-                                    ticketId: currentTicket.id
+                                    ticketId: currentTicket.id,
+                                    targetGroup: groupCb
                                 )
                             } else if !cbEmail.isEmpty {
                                 WebRtcCallManager.shared.startCall(
@@ -1747,7 +1781,7 @@ public struct TicketChatDetailView: View {
                             }
                             showCallView = true
                         }) {
-                            Text(rerouteHd ? "Gọi lại HelpDesk" : "Gọi lại")
+                            Text("Gọi lại")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundColor(Color(hex: "#1D6CE0"))
                                 .frame(maxWidth: .infinity)
