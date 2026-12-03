@@ -3590,7 +3590,8 @@ public class SupportViewModel: ObservableObject {
                     violationsThisMonth: violCount,
                     isBlacklisted: isBlacklisted,
                     isOnDuty: isOnDuty,
-                    onDutyShift: DatabaseHelper.getString(fields["onDutyShift"] as? [String: Any])
+                    onDutyShift: DatabaseHelper.getString(fields["onDutyShift"] as? [String: Any]),
+                    isClusterLeader: (fields["isClusterLeader"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 ))
             }
 

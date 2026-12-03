@@ -25,6 +25,7 @@ public struct KtvOnlineLocation: Identifiable {
     public var isBlacklisted: Bool
     public var isOnDuty: Bool
     public var onDutyShift: String
+    public var isClusterLeader: Bool
 
     public init(
         name: String,
@@ -47,7 +48,8 @@ public struct KtvOnlineLocation: Identifiable {
         violationsThisMonth: Int = 0,
         isBlacklisted: Bool = false,
         isOnDuty: Bool = false,
-        onDutyShift: String = ""
+        onDutyShift: String = "",
+        isClusterLeader: Bool = false
     ) {
         self.name = name
         self.email = email
@@ -70,6 +72,7 @@ public struct KtvOnlineLocation: Identifiable {
         self.isBlacklisted = isBlacklisted
         self.isOnDuty = isOnDuty
         self.onDutyShift = onDutyShift
+        self.isClusterLeader = isClusterLeader
     }
 
     public var coordinate: CLLocationCoordinate2D {

@@ -18,26 +18,85 @@ public struct HandoverTicketSheetView: View {
         viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var myRoleLower: String {
+        viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var isClusterLeaderUser: Bool {
+        viewModel.user.isClusterLeader || (viewModel.ktvTechnicians.first(where: { $0.email.lowercased() == myEmail })?.isClusterLeader ?? false)
+    }
+
+    private var isFieldKtvUser: Bool {
+        let r = myRoleLower
+        let isK = r.contains("ktv") || r.contains("kythuat") || r.contains("technician") || r.contains("tech") || r.contains("kỹ thuật")
+        let isS = r.contains("chuyenvien") || r.contains("specialist") || r.contains("chuyên viên")
+        return isK && !isS
+    }
+
+    private var isRegularKtvUser: Bool {
+        isFieldKtvUser && !isClusterLeaderUser
+    }
+
+    private var canReturnToHelpdesk: Bool {
+        !isRegularKtvUser
+    }
+
+    private var myParentCluster: String {
+        let raw = (viewModel.user.maKhuVuc.isEmpty ? ticket.assignedCluster : viewModel.user.maKhuVuc)
+            .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return raw.components(separatedBy: "-").first ?? ""
+    }
+
+    private var isSpecialistFlow: Bool {
+        if isFieldKtvUser { return false }
+        let r = myRoleLower
+        return ticket.isSpecialistAssigned ||
+            ticket.assignedRole.uppercased() == "SPECIALIST" ||
+            ticket.assignedDepartmentId.uppercased().hasPrefix("TO_") ||
+            r.contains("chuyenvien") || r.contains("specialist") || !viewModel.user.toNghiepVu.isEmpty
+    }
+
     private var availableTechs: [KtvOnlineLocation] {
         let cleanMy = myEmail
-        return viewModel.ktvTechnicians.filter { tech in
+        let baseCandidates = viewModel.ktvTechnicians.filter { tech in
             let em = tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if em.isEmpty || em == cleanMy { return false }
-            if em.contains("@") && cleanMy.contains("@") && em.components(separatedBy: "@").first == cleanMy.components(separatedBy: "@").first {
-                return false
-            }
-            // Strict filter: only KTV or Specialist, reject excluded roles
             let role = tech.role.lowercased()
             let isExcluded = role == "user" || role == "admin" || role == "superadmin" || role == "super_admin" || role == "helpdesk" || role == "hd" ||
                 role.contains("admin") || role.contains("helpdesk") || role.contains("nhan vien") || role.contains("nhanvien") || role.contains("nhân viên")
+            if isExcluded { return false }
+
             let isKtv = role == "ktv" || role == "tech" || role == "technician" || role == "kythuat" || role == "ky_thuat" || role == "incident_handler" ||
                 role.contains("ktv") || role.contains("tech") || role.contains("kythuat") || role.contains("kỹ thuật")
             let isSpec = tech.isSpecialist || role == "specialist" || role == "chuyenvien" || role.contains("specialist") || role.contains("chuyenvien") || role.contains("chuyên viên")
-            if isExcluded || (!isKtv && !isSpec) {
+
+            // 1. Chuyên viên chỉ bàn giao cho Chuyên viên
+            if isSpecialistFlow {
+                return isSpec && !isKtv
+            }
+            // KTV & Trưởng cụm TUYỆT ĐỐI KHÔNG bàn giao trực tiếp cho Chuyên viên
+            if isSpec || !isKtv {
                 return false
+            }
+            // 2. KTV thường chỉ bàn giao lại cho Trưởng cụm của mình
+            if isRegularKtvUser {
+                guard tech.isClusterLeader else { return false }
+                let tParent = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+                return myParentCluster.isEmpty || tParent == myParentCluster
+            }
+            // 3. Trưởng cụm chỉ bàn giao cho KTV trong cùng Cụm cha & nhóm con của mình
+            if isClusterLeaderUser && !myParentCluster.isEmpty {
+                let tParent = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+                return tParent == myParentCluster
             }
             return true
         }
+
+        // Fallback dự phòng: nếu KTV thường chưa tìm thấy Trưởng cụm cùng mã cụm thì hiện các Trưởng cụm hiện có
+        if isRegularKtvUser && baseCandidates.isEmpty {
+            return viewModel.ktvTechnicians.filter { $0.isClusterLeader && !$0.isSpecialist && $0.email.lowercased() != cleanMy }
+        }
+        return baseCandidates
     }
 
     private var filteredTechList: [KtvOnlineLocation] {
@@ -95,6 +154,11 @@ public struct HandoverTicketSheetView: View {
         .onAppear {
             viewModel.fetchKtvTechnicians()
         }
+        .onChange(of: viewModel.ktvTechnicians.count) { _ in
+            if isRegularKtvUser && availableTechs.count == 1 && selectedTechEmail == nil {
+                selectedTechEmail = availableTechs.first?.email
+            }
+        }
     }
 
     private var headerBar: some View {
@@ -137,7 +201,7 @@ public struct HandoverTicketSheetView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .font(.system(size: 13))
-                    Text("Bàn giao KTV khác")
+                    Text(isSpecialistFlow ? "Bàn giao Chuyên viên" : (isRegularKtvUser ? "Bàn giao về Trưởng cụm" : "Bàn giao KTV trong Cụm"))
                         .font(.system(size: 12, weight: selectedTab == 0 ? .bold : .medium))
                 }
                 .foregroundColor(selectedTab == 0 ? (colorScheme == .dark ? Color(hex: "#818CF8") : Color(hex: "#4F46E5")) : Color.appTextSecondary)
@@ -151,25 +215,27 @@ public struct HandoverTicketSheetView: View {
                 )
             }
 
-            Button(action: {
-                selectedTab = 1
-                errorMessage = ""
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "headphones")
-                        .font(.system(size: 13))
-                    Text("Chuyển về HelpDesk")
-                        .font(.system(size: 12, weight: selectedTab == 1 ? .bold : .medium))
+            if canReturnToHelpdesk {
+                Button(action: {
+                    selectedTab = 1
+                    errorMessage = ""
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "headphones")
+                            .font(.system(size: 13))
+                        Text("Chuyển về HelpDesk")
+                            .font(.system(size: 12, weight: selectedTab == 1 ? .bold : .medium))
+                    }
+                    .foregroundColor(selectedTab == 1 ? (colorScheme == .dark ? Color(hex: "#F87171") : Color(hex: "#DC2626")) : Color.appTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(selectedTab == 1 ? Color.appSurface : Color.clear)
+                    .cornerRadius(8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(selectedTab == 1 ? (colorScheme == .dark ? Color(hex: "#EF4444") : Color(hex: "#CBD5E1")) : Color.clear, lineWidth: 1)
+                    )
                 }
-                .foregroundColor(selectedTab == 1 ? (colorScheme == .dark ? Color(hex: "#F87171") : Color(hex: "#DC2626")) : Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(selectedTab == 1 ? Color.appSurface : Color.clear)
-                .cornerRadius(8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(selectedTab == 1 ? (colorScheme == .dark ? Color(hex: "#EF4444") : Color(hex: "#CBD5E1")) : Color.clear, lineWidth: 1)
-                )
             }
         }
         .padding(3)
