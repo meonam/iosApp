@@ -173,6 +173,10 @@ public struct User: Identifiable, Codable, Hashable {
     public var isSpecialist: Bool {
         if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse { return false }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if ["NHANVIEN", "NHAN_VIEN", "NHAN VIEN", "NHÂN VIÊN", "STAFF", "USER", "EMPLOYEE", "PHONGBAN", "MANAGER", "QUANLY"].contains(r) ||
+            r.contains("NHANVIEN") || r.contains("STAFF") || r.contains("USER") {
+            return false
+        }
         let t = toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines)
         let dept = departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         return ["CHUYENVIEN", "CHUYEN_VIEN", "SPECIALIST", "CHUYÊN VIÊN"].contains(r) ||

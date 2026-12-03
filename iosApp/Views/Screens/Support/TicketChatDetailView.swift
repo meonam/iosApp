@@ -138,13 +138,18 @@ public struct TicketChatDetailView: View {
         return (!myEmail.isEmpty && cEmail == myEmail) || (!myId.isEmpty && cUser == myId)
     }
 
+    private var isEndUserOrStaffRole: Bool {
+        !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && !viewModel.user.isHelpDesk &&
+        !viewModel.user.isTechnician && !viewModel.user.isSpecialist
+    }
+
     private var isAssignedTech: Bool {
-        if isCreator { return false }
+        if isCreator || isEndUserOrStaffRole { return false }
         return currentTicket.isUserAssigned(email: myEmail)
     }
 
     private var isAssignedDept: Bool {
-        if isCreator { return false }
+        if isCreator || isEndUserOrStaffRole { return false }
         let deptId = currentTicket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines)
         let deptName = currentTicket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines)
         if deptId.isEmpty && deptName.isEmpty { return false }
@@ -179,7 +184,7 @@ public struct TicketChatDetailView: View {
     }
 
     private var isAssignedOrAckTech: Bool {
-        if isCreator { return false }
+        if isCreator || isEndUserOrStaffRole || isAdminOrHelpDesk { return false }
         if isAssignedTech { return true }
         let hasExplicitAssignedTech = !currentTicket.assignedToEmail.isEmpty || !currentTicket.assignedTo.isEmpty
         if !hasExplicitAssignedTech {
@@ -201,6 +206,7 @@ public struct TicketChatDetailView: View {
     }
 
     private var canDispatch: Bool {
+        if isCreator || isEndUserOrStaffRole { return false }
         let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let grpLeader = currentTicket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return isAdminOrHelpDesk || viewModel.user.isClusterLeader || (!grpLeader.isEmpty && grpLeader == myEmail)

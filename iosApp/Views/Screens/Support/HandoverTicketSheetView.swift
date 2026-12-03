@@ -23,10 +23,20 @@ public struct HandoverTicketSheetView: View {
     }
 
     private var isClusterLeaderUser: Bool {
-        viewModel.user.isClusterLeader || (viewModel.ktvTechnicians.first(where: { $0.email.lowercased() == myEmail })?.isClusterLeader ?? false)
+        if isEndUserRole { return false }
+        return viewModel.user.isClusterLeader || (viewModel.ktvTechnicians.first(where: { $0.email.lowercased() == myEmail })?.isClusterLeader ?? false)
+    }
+
+    private var isEndUserRole: Bool {
+        let r = myRoleLower
+        let isAdmHd = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+        if isAdmHd { return false }
+        return ["nhanvien", "nhan_vien", "nhan vien", "nhân viên", "staff", "user", "employee", "dept_staff", "nhanvien_phongban", "phongban", "manager", "quanly", "warehouse", "kho", "thukho"].contains(r) ||
+            r.contains("nhanvien") || r.contains("staff") || r.contains("user")
     }
 
     private var isFieldKtvUser: Bool {
+        if isEndUserRole { return false }
         let r = myRoleLower
         let isK = r.contains("ktv") || r.contains("kythuat") || r.contains("technician") || r.contains("tech") || r.contains("kỹ thuật")
         let isS = r.contains("chuyenvien") || r.contains("specialist") || r.contains("chuyên viên")
@@ -37,8 +47,12 @@ public struct HandoverTicketSheetView: View {
         isFieldKtvUser && !isClusterLeaderUser
     }
 
+    private var isAdminOrHelpdeskUser: Bool {
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+    }
+
     private var canReturnToHelpdesk: Bool {
-        !isRegularKtvUser
+        !isEndUserRole && !isRegularKtvUser && (isClusterLeaderUser || isSpecialistFlow || isAdminOrHelpdeskUser)
     }
 
     private var myClusterExact: String {
@@ -51,7 +65,7 @@ public struct HandoverTicketSheetView: View {
     }
 
     private var isSpecialistFlow: Bool {
-        if isFieldKtvUser { return false }
+        if isEndUserRole || isFieldKtvUser { return false }
         let r = myRoleLower
         return ticket.isSpecialistAssigned ||
             ticket.assignedRole.uppercased() == "SPECIALIST" ||
@@ -59,7 +73,12 @@ public struct HandoverTicketSheetView: View {
             r.contains("chuyenvien") || r.contains("specialist") || !viewModel.user.toNghiepVu.isEmpty
     }
 
+    private var canHandoverTicket: Bool {
+        !isEndUserRole && (isFieldKtvUser || isClusterLeaderUser || isSpecialistFlow || isAdminOrHelpdeskUser)
+    }
+
     private var availableTechs: [KtvOnlineLocation] {
+        guard canHandoverTicket else { return [] }
         let cleanMy = myEmail
         let baseCandidates = viewModel.ktvTechnicians.filter { tech in
             let em = tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -204,14 +223,17 @@ public struct HandoverTicketSheetView: View {
                 selectedTab = 0
                 errorMessage = ""
             }) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Image(systemName: "person.2.fill")
-                        .font(.system(size: 13))
-                    Text(isSpecialistFlow ? "Bàn giao Chuyên viên" : (isRegularKtvUser ? "Bàn giao Nhóm / Trưởng cụm" : "Bàn giao KTV trong Cụm"))
-                        .font(.system(size: 12, weight: selectedTab == 0 ? .bold : .medium))
+                        .font(.system(size: 12))
+                    Text(isSpecialistFlow ? "Chuyên viên" : (isRegularKtvUser ? "Nhóm / Trưởng cụm" : "KTV trong Cụm"))
+                        .font(.system(size: 11.5, weight: selectedTab == 0 ? .bold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
                 .foregroundColor(selectedTab == 0 ? (colorScheme == .dark ? Color(hex: "#818CF8") : Color(hex: "#4F46E5")) : Color.appTextSecondary)
                 .frame(maxWidth: .infinity)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 8)
                 .background(selectedTab == 0 ? Color.appSurface : Color.clear)
                 .cornerRadius(8)
@@ -226,14 +248,17 @@ public struct HandoverTicketSheetView: View {
                     selectedTab = 1
                     errorMessage = ""
                 }) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         Image(systemName: "headphones")
-                            .font(.system(size: 13))
-                        Text("Chuyển về HelpDesk")
-                            .font(.system(size: 12, weight: selectedTab == 1 ? .bold : .medium))
+                            .font(.system(size: 12))
+                        Text("Chuyển HelpDesk")
+                            .font(.system(size: 11.5, weight: selectedTab == 1 ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundColor(selectedTab == 1 ? (colorScheme == .dark ? Color(hex: "#F87171") : Color(hex: "#DC2626")) : Color.appTextSecondary)
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 8)
                     .background(selectedTab == 1 ? Color.appSurface : Color.clear)
                     .cornerRadius(8)
@@ -349,47 +374,46 @@ public struct HandoverTicketSheetView: View {
                         .foregroundColor(isSelected ? .white : Color.appTextSecondary)
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
                         Text(tech.name)
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundColor(isSelected ? (colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#312E81")) : Color.appTextPrimary)
                             .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if tech.isClusterLeader {
-                            Text("👑 Trưởng cụm")
+                        HStack(spacing: 4) {
+                            Text(tech.isOnDuty ? "Đang trực" : (isOnline ? "Online" : "Offline"))
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(Color(hex: "#B45309"))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Color(hex: "#FEF3C7"))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundColor(tech.isOnDuty ? Color(hex: "#1D4ED8") : (isOnline ? Color(hex: "#15803D") : Color(hex: "#64748B")))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(tech.isOnDuty ? Color(hex: "#EFF6FF") : (isOnline ? Color(hex: "#DCFCE7") : Color(hex: "#F1F5F9")))
                                 .cornerRadius(8)
-                        }
 
-                        Text(tech.isOnDuty ? "Đang trực" : (isOnline ? "Online" : "Offline"))
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(tech.isOnDuty ? Color(hex: "#1D4ED8") : (isOnline ? Color(hex: "#15803D") : Color(hex: "#64748B")))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(tech.isOnDuty ? Color(hex: "#EFF6FF") : (isOnline ? Color(hex: "#DCFCE7") : Color(hex: "#F1F5F9")))
-                            .cornerRadius(8)
-
-                        if isOnline {
-                            Text(activeLoad == 0 ? "Rảnh (0)" : "\(activeLoad) việc")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(activeLoad == 0 ? Color(hex: "#15803D") : Color(hex: "#B91C1C"))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(activeLoad == 0 ? Color(hex: "#DCFCE7") : Color(hex: "#FEE2E2"))
-                                .cornerRadius(8)
-                        } else if activeLoad > 0 {
-                            Text("Dở dang \(activeLoad)")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundColor(Color(hex: "#B45309"))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Color(hex: "#FEF3C7"))
-                                .cornerRadius(8)
+                            if isOnline {
+                                Text(activeLoad == 0 ? "Rảnh (0)" : "\(activeLoad) việc")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(activeLoad == 0 ? Color(hex: "#15803D") : Color(hex: "#B91C1C"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(activeLoad == 0 ? Color(hex: "#DCFCE7") : Color(hex: "#FEE2E2"))
+                                    .cornerRadius(8)
+                            } else if activeLoad > 0 {
+                                Text("Dở dang \(activeLoad)")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(Color(hex: "#B45309"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: "#FEF3C7"))
+                                    .cornerRadius(8)
+                            }
                         }
                     }
 
@@ -397,25 +421,46 @@ public struct HandoverTicketSheetView: View {
                         Text(tech.email)
                             .font(.system(size: 11))
                             .foregroundColor(Color.appTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if tech.isSpecialist {
-                            let teamName = TicketChatDetailView.formatClusterOrTeamName(tech.departmentName.isEmpty ? tech.maKhuVuc : tech.departmentName)
-                            Text(teamName.isEmpty ? "Chuyên viên" : teamName)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(colorScheme == .dark ? Color(hex: "#D8B4FE") : Color(hex: "#7E22CE"))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(colorScheme == .dark ? Color(hex: "#3B0764") : Color(hex: "#F3E8FF"))
-                                .cornerRadius(4)
-                        } else {
-                            let clusterLabel = TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc)
-                            Text(clusterLabel.isEmpty ? "Kỹ thuật viên" : clusterLabel)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#3730A3"))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(colorScheme == .dark ? Color(hex: "#1E1B4B") : Color(hex: "#E0E7FF"))
-                                .cornerRadius(4)
+                        HStack(spacing: 4) {
+                            if tech.isClusterLeader {
+                                Text("👑 Trưởng cụm")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(Color(hex: "#B45309"))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color(hex: "#FEF3C7"))
+                                    .cornerRadius(6)
+                            }
+
+                            if tech.isSpecialist {
+                                let teamName = TicketChatDetailView.formatClusterOrTeamName(tech.departmentName.isEmpty ? tech.maKhuVuc : tech.departmentName)
+                                Text(teamName.isEmpty ? "Chuyên viên" : teamName)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(colorScheme == .dark ? Color(hex: "#D8B4FE") : Color(hex: "#7E22CE"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(colorScheme == .dark ? Color(hex: "#3B0764") : Color(hex: "#F3E8FF"))
+                                    .cornerRadius(4)
+                            } else {
+                                let clusterLabel = TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc)
+                                Text(clusterLabel.isEmpty ? "Kỹ thuật viên" : clusterLabel)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundColor(colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#3730A3"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(colorScheme == .dark ? Color(hex: "#1E1B4B") : Color(hex: "#E0E7FF"))
+                                    .cornerRadius(4)
+                            }
                         }
                     }
                 }
