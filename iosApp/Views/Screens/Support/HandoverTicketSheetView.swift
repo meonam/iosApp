@@ -100,12 +100,12 @@ public struct HandoverTicketSheetView: View {
             if isSpec || !isKtv {
                 return false
             }
-            // 2. KTV thường: CHỈ bàn giao trong đúng nhóm con của mình (==) HOẶC cho Trưởng cụm của Cụm cha (TUYỆT ĐỐI KHÔNG sang nhóm con khác)
+            // 2. KTV thường: CHỈ bàn giao trong đúng nhóm con của mình (==) HOẶC cho Trưởng cụm của ĐÚNG Cụm cha (TUYỆT ĐỐI KHÔNG sang nhóm con hay Trưởng cụm khác)
             if isRegularKtvUser {
                 let tExact = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 let tParent = tExact.components(separatedBy: "-").first ?? ""
                 if tech.isClusterLeader {
-                    return myParentCluster.isEmpty || tParent == myParentCluster
+                    return !myParentCluster.isEmpty && tParent == myParentCluster
                 }
                 return !myClusterExact.isEmpty && tExact == myClusterExact
             }
@@ -117,9 +117,12 @@ public struct HandoverTicketSheetView: View {
             return true
         }
 
-        // Fallback dự phòng: nếu KTV thường chưa tìm thấy Trưởng cụm cùng mã cụm thì hiện các Trưởng cụm hiện có
-        if isRegularKtvUser && baseCandidates.isEmpty {
-            return viewModel.ktvTechnicians.filter { $0.isClusterLeader && !$0.isSpecialist && $0.email.lowercased() != cleanMy }
+        // Chỉ giữ Trưởng cụm thuộc ĐÚNG Cụm cha (tuyệt đối không fallback sang Trưởng cụm Cụm khác)
+        if isRegularKtvUser && baseCandidates.isEmpty && !myParentCluster.isEmpty {
+            return viewModel.ktvTechnicians.filter { tech in
+                let tParent = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+                return tech.isClusterLeader && !tech.isSpecialist && tech.email.lowercased() != cleanMy && tParent == myParentCluster
+            }
         }
         return baseCandidates
     }

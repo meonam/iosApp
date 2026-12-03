@@ -65,6 +65,14 @@ public struct DispatchTicketSheet: View {
         }
     }
 
+    private var isLeaderScoped: Bool {
+        !viewModel.user.isAdmin && !viewModel.user.isHelpDesk && viewModel.user.isClusterLeader
+    }
+
+    private var leaderParentCluster: String {
+        viewModel.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+    }
+
     private var allKnownClusterCodes: [String] {
         var set = Set<String>()
         for ktv in viewModel.ktvTechnicians {
@@ -78,10 +86,16 @@ public struct DispatchTicketSheet: View {
         if !ticketCluster.isEmpty {
             set.insert(ticketCluster.uppercased())
         }
-        if set.isEmpty {
+        let scoped = isLeaderScoped && !leaderParentCluster.isEmpty
+            ? set.filter { $0.components(separatedBy: "-").first == leaderParentCluster }
+            : set
+        if scoped.isEmpty {
+            if isLeaderScoped && !leaderParentCluster.isEmpty {
+                return [leaderParentCluster]
+            }
             return defaultParentClusters
         }
-        return Array(set).sorted()
+        return Array(scoped).sorted()
     }
 
     private var homeParentCluster: String {
@@ -90,6 +104,9 @@ public struct DispatchTicketSheet: View {
     }
 
     private var parentClusters: [String] {
+        if isLeaderScoped && !leaderParentCluster.isEmpty {
+            return [leaderParentCluster]
+        }
         var parents = Set<String>()
         for code in allKnownClusterCodes {
             if let p = code.components(separatedBy: "-").first, !p.isEmpty {
