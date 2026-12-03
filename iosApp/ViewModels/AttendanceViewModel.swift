@@ -117,6 +117,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var cfgShift2CheckOut: String = "22:00"
     @Published public var cfgNightCheckIn: String = "22:00"
     @Published public var cfgNightCheckOut: String = "06:00"
+    @Published public var satStartTime: String = "08:00"
+    @Published public var satEndTime: String = "12:00"
     @Published public var cfgMaxLateMinutes: String = "15"
     @Published public var cfgGeofenceRadius: String = "250"
     @Published public var cfgTargetAddress: String = ""
@@ -1054,6 +1056,21 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             }
 
             let toggleUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/system_toggle_config"
+            if let slaUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/sla_config") {
+                var slaReq = URLRequest(url: slaUrl)
+                if !idToken.isEmpty { slaReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (sData, sHttp) = await DatabaseHelper.executeSafeRequest(slaReq),
+                   sHttp.statusCode == 200,
+                   let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                   let sFields = sJson["fields"] as? [String: Any] {
+                    let satS = DatabaseHelper.getString(sFields["helpdeskSaturdayStart"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let satE = DatabaseHelper.getString(sFields["helpdeskSaturdayEnd"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    await MainActor.run {
+                        if !satS.isEmpty { self.satStartTime = satS }
+                        if !satE.isEmpty { self.satEndTime = satE }
+                    }
+                }
+            }
             if let toggleUrl = URL(string: toggleUrlStr) {
                 var tReq = URLRequest(url: toggleUrl)
                 if !idToken.isEmpty { tReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
@@ -1216,6 +1233,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         case ShiftCode.HANH_CHANH, ShiftCode.CONG_TAC, ShiftCode.HOP:
                             self.selectedShiftType = "HC"
                             self.isScheduledOffDay = false
+                        case ShiftCode.SANG_T7:
+                            self.selectedShiftType = "T7"
+                            self.isScheduledOffDay = false
                         case ShiftCode.TRUC:
                             self.selectedShiftType = "NIGHT"
                             self.isScheduledOffDay = false
@@ -1280,7 +1300,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_DAY")
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)")
             }
-            for altShift in ["HC", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
+            for altShift in ["HC", "T7", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_\(altShift)")
             }
 
@@ -1562,6 +1582,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             case "SHIFT_1": return travelConfig.shift1CheckInTime
             case "SHIFT_2": return travelConfig.shift2CheckInTime
             case "NIGHT", "SHIFT_3": return travelConfig.nightCheckInTime
+            case "T7": return satStartTime
             default: return travelConfig.standardCheckInTime
             }
         }()
@@ -1591,6 +1612,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "CA1"].contains(upperScheduled)
             case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CA2"].contains(upperScheduled)
             case "NIGHT", "SHIFT_3": return !upperScheduled.isEmpty && !["TR", "T", "CA3"].contains(upperScheduled)
+            case "T7": return !upperScheduled.isEmpty && !["T7", "SANG_T7", "SAT"].contains(upperScheduled)
             case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "CT", "H", "HOP"].contains(upperScheduled)
             default: return false
             }
@@ -1730,6 +1752,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             case "SHIFT_1": return travelConfig.shift1CheckOutTime
             case "SHIFT_2": return travelConfig.shift2CheckOutTime
             case "NIGHT", "SHIFT_3": return travelConfig.nightCheckOutTime
+            case "T7": return satEndTime
             default: return travelConfig.standardCheckOutTime
             }
         }()

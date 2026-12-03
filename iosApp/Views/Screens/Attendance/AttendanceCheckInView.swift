@@ -219,6 +219,7 @@ public struct AttendanceCheckInView: View {
         case "SHIFT_1": return (viewModel.travelConfig.shift1CheckInTime, viewModel.travelConfig.shift1CheckOutTime)
         case "SHIFT_2": return (viewModel.travelConfig.shift2CheckInTime, viewModel.travelConfig.shift2CheckOutTime)
         case "NIGHT", "SHIFT_3": return (viewModel.travelConfig.nightCheckInTime, viewModel.travelConfig.nightCheckOutTime)
+        case "T7": return (viewModel.satStartTime, viewModel.satEndTime)
         default: return (viewModel.travelConfig.standardCheckInTime, viewModel.travelConfig.standardCheckOutTime)
         }
     }
@@ -228,6 +229,7 @@ public struct AttendanceCheckInView: View {
         case "SHIFT_1": return "Ca 1 (Sáng)"
         case "SHIFT_2": return "Ca 2 (Chiều)"
         case "NIGHT", "SHIFT_3": return "Ca 3 (Đêm)"
+        case "T7": return "Sáng T7"
         default: return "Hành chính"
         }
     }
@@ -235,6 +237,7 @@ public struct AttendanceCheckInView: View {
     private var scheduledPrimaryShift: String? {
         switch viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
         case "HC", "CT": return "HC"
+        case "T7": return "T7"
         case "S": return "SHIFT_1"
         case "C": return "SHIFT_2"
         case "TR": return "NIGHT"
@@ -272,7 +275,7 @@ public struct AttendanceCheckInView: View {
         case "SHIFT_1": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
         case "SHIFT_2": return targetCode == "SHIFT_1" || targetCode == "NIGHT"
         case "NIGHT": return targetCode == "SHIFT_1" || targetCode == "SHIFT_2"
-        case "HC": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
+        case "HC", "T7": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
         default: return true
         }
     }
@@ -288,6 +291,7 @@ public struct AttendanceCheckInView: View {
             case "SHIFT_1": return "Ca 1 (Sáng)"
             case "SHIFT_2": return "Ca 2 (Chiều)"
             case "NIGHT": return "Ca 3 (Đêm)"
+            case "T7": return "Sáng T7"
             case "HC": return "Hành chính"
             default: return ""
             }
@@ -298,8 +302,8 @@ public struct AttendanceCheckInView: View {
         if scheduledPrimaryShift == "SHIFT_1" && targetCode == "SHIFT_2" {
             return "Lịch Ca 1 (Sáng) không thể chuyển ngang sang Ca 2 khi chưa hoàn tất Ca 1 (chỉ tăng cường Ca 3 Đêm hoặc sau khi tan Ca 1)."
         }
-        if scheduledPrimaryShift == "HC" && targetCode == "SHIFT_2" {
-            return "Lịch Hành chính chỉ được tăng cường Ca 3 (Đêm) hoặc Ca 2 sau khi đã tan ca Hành chính."
+        if (scheduledPrimaryShift == "HC" || scheduledPrimaryShift == "T7") && targetCode == "SHIFT_2" {
+            return "Lịch \(primaryName) chỉ được tăng cường Ca 3 (Đêm) hoặc Ca 2 sau khi đã tan ca \(primaryName)."
         }
         return "Ca này không khả dụng cho chế độ tăng cường của \(primaryName)."
     }
@@ -520,8 +524,9 @@ public struct AttendanceCheckInView: View {
     }
 
     private var compactShiftBar: some View {
+        let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
         let pills: [(code: String, label: String, color: Color)] = [
-            ("HC", "Hành chính", Color(hex: "#059669")),
+            isSatHalfDay ? ("T7", "Sáng T7", Color(hex: "#EC4899")) : ("HC", "Hành chính", Color(hex: "#059669")),
             ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
             ("SHIFT_2", "Ca 2", Color(hex: "#2563EB")),
             ("NIGHT", "Ca 3", Color(hex: "#7C3AED"))
@@ -573,12 +578,14 @@ public struct AttendanceCheckInView: View {
             (isCheckedOut ? Color(hex: "#16A34A") :
                 (isOnDutyNow ? Color(hex: "#2563EB") :
                     (isReinforcementSelection ? Color(hex: "#EA580C") :
-                        (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981")))))
+                        (viewModel.selectedShiftType == "T7" ? Color(hex: "#EC4899") :
+                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981"))))))
         let secondaryColor: Color = isOffDayBlocked ? Color(hex: "#64748B") :
             (isCheckedOut ? Color(hex: "#15803D") :
                 (isOnDutyNow ? Color(hex: "#1D4ED8") :
                     (isReinforcementSelection ? Color(hex: "#C2410C") :
-                        (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669")))))
+                        (viewModel.selectedShiftType == "T7" ? Color(hex: "#DB2777") :
+                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669"))))))
         let (inTime, outTime) = activeShiftTimes
 
         return VStack(spacing: 8) {

@@ -8,6 +8,7 @@ public struct ShiftCode {
     public static let congTac = "CT"      // Công tác / Kiểm kê
     public static let phep = "P"          // Nghỉ phép
     public static let hanhChanh = "HC"    // Hành chánh
+    public static let sangT7 = "T7"       // Sáng Thứ 7 (tới 12h trưa)
     public static let truc = "TR"         // Trực hỗ trợ
     public static let hop = "H"           // Hội họp / Đào tạo
     public static let nghiMat = "NM"      // Nghỉ mát
@@ -20,13 +21,14 @@ public struct ShiftCode {
     public static let CONG_TAC = congTac
     public static let PHEP = phep
     public static let HANH_CHANH = hanhChanh
+    public static let SANG_T7 = sangT7
     public static let TRUC = truc
     public static let HOP = hop
     public static let NGHI_MAT = nghiMat
     public static let NGHI_LE = nghiLe
 
     public static let allCodes: [String] = [
-        sang, chieu, nghiCa, congTac, phep, hanhChanh, truc, hop, nghiMat, nghiLe
+        sang, chieu, nghiCa, congTac, phep, hanhChanh, sangT7, truc, hop, nghiMat, nghiLe
     ]
 
     public static func label(_ code: String) -> String {
@@ -41,6 +43,7 @@ public struct ShiftCode {
         case congTac: return "Công tác"
         case phep: return "Nghỉ phép"
         case hanhChanh: return "Hành chính"
+        case sangT7: return "Sáng T7"
         case truc: return "Ca 3 (Trực đêm)"
         case hop: return "Hội họp"
         case nghiMat: return "Nghỉ mát"

@@ -56,6 +56,7 @@ public struct ShiftScheduleView: View {
         case "S": return Color(hex: "#1565C0")        // Sáng - Blue
         case "C": return Color(hex: "#E65100")        // Chiều - Orange
         case "HC": return Color(hex: "#00695C")       // Hành chính - Teal
+        case "T7": return Color(hex: "#EC4899")       // Sáng T7 - Hồng cánh sen
         case "TR": return Color(hex: "#C62828")       // Trực - Red
         case "NC": return Color(hex: "#757575")       // Nghỉ ca - Gray
         case "P": return Color(hex: "#2E7D32")        // Phép - Green
