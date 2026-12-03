@@ -563,13 +563,56 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         enqueueNotification(ticketId: ticketId, speechText: speechText, fallbackBundledName: fallback, type: "NEW_TICKET")
     }
 
-    // MARK: - 1.1 PHIẾU CHUYỂN TRẢ VỀ HELPDESK (Cho TẤT CẢ User HelpDesk)
-    public func notifyHandoverToHelpDesk(ticketId: String, donViName: String, subject: String = "", reason: String = "") {
+    private func sanitizePersonNameForSpeech(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        s = s.replacingOccurrences(of: "(?i)^(Trưởng cụm|Kỹ thuật viên|Chuyên viên|KTV|CV)\\s*(HCM\\s*\\d+|HO)?\\s*[:-]?\\s*", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "@[a-zA-Z0-9.-]+$", with: "", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func formatParentClusterForSpeech(_ rawCluster: String) -> String {
+        let parent = rawCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+        if parent.isEmpty { return "" }
+        if parent == "HO" || parent == "VPLH" { return "Văn phòng Liên hiệp" }
+        if parent.hasPrefix("HCM"), parent.count > 3 {
+            let suffix = parent.dropFirst(3).trimmingCharacters(in: .whitespaces)
+            if !suffix.isEmpty { return "HCM \(suffix)" }
+        }
+        return parent
+    }
+
+    // MARK: - 1.1 PHIẾU CHUYỂN TRẢ VỀ HELPDESK (Cho TẤT CẢ User HelpDesk & Admin)
+    public func notifyHandoverToHelpDesk(
+        ticketId: String,
+        donViName: String,
+        subject: String = "",
+        reason: String = "",
+        fromName: String = "",
+        fromCluster: String = "",
+        fromIsLeader: Bool = false,
+        fromIsSpecialist: Bool = false
+    ) {
         let dv = cleanDonViName(donViName)
         let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanFrom = sanitizePersonNameForSpeech(fromName)
+        let parentSpeech = formatParentClusterForSpeech(fromCluster)
+
+        let actorSpeech: String
+        if fromIsSpecialist {
+            actorSpeech = cleanFrom.isEmpty ? "Chuyên viên" : "Chuyên viên \(cleanFrom)"
+        } else if fromIsLeader || !parentSpeech.isEmpty {
+            let pPart = parentSpeech.isEmpty ? "" : " \(parentSpeech)"
+            let nPart = cleanFrom.isEmpty ? "" : " \(cleanFrom)"
+            actorSpeech = "Trưởng cụm\(pPart)\(nPart)"
+        } else if !cleanFrom.isEmpty {
+            actorSpeech = "Kỹ thuật viên \(cleanFrom)"
+        } else {
+            actorSpeech = "Trưởng cụm"
+        }
+
         let title = "↩️ PHIẾU CHUYỂN TRẢ VỀ HELPDESK!"
-        let message = "📍 \(dv): \(cleanReason.isEmpty ? (subject.isEmpty ? "Cần tiếp nhận lại" : subject) : cleanReason)"
-        let text = "Kỹ thuật viên đã chuyển trả yêu cầu hỗ trợ từ \(dv) về HelpDesk tiếp nhận lại."
+        let message = "📍 \(dv) — \(actorSpeech) chuyển trả: \(cleanReason.isEmpty ? (subject.isEmpty ? "Cần tiếp nhận lại" : subject) : cleanReason)"
+        let text = "\(actorSpeech) chuyển trả yêu cầu từ \(dv) về Bộ phận hỗ trợ điều phối lại."
 
         showHeadsUpNotification(
             title: title,
@@ -582,14 +625,45 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         enqueueNotification(ticketId: ticketId, speechText: text, fallbackBundledName: "voice_new_ticket", type: "HANDOVER")
     }
 
-    // MARK: - 2. ĐIỀU PHỐI KTV / CHUYÊN VIÊN (ĐỒNG BỘ 1:1 VỚI ANDROID & DESKTOP & WEB)
-    public func notifyTechnicianDispatched(ticketId: String, donViName: String, subject: String = "", isSpecialist: Bool) {
+    // MARK: - 2. ĐIỀU PHỐI / BÀN GIAO KTV / CHUYÊN VIÊN (ĐỒNG BỘ 1:1 VỚI ANDROID & DESKTOP & WEB)
+    public func notifyTechnicianDispatched(
+        ticketId: String,
+        donViName: String,
+        subject: String = "",
+        isSpecialist: Bool,
+        handoverType: String = "",
+        handoverFromName: String = "",
+        handoverFromCluster: String = "",
+        handoverFromIsLeader: Bool = false
+    ) {
         let cleanDonVi = cleanDonViName(donViName)
-        let title = isSpecialist ? "📢 LỆNH PHÂN CÔNG CHUYÊN VIÊN!" : "📢 YÊU CẦU HỖ TRỢ MỚI!"
-        let message = "📍 Đơn vị: \(cleanDonVi) (Bấm để nhận ca)"
-        let text = isSpecialist ?
-            "Chuyên viên, bạn có yêu cầu hỗ trợ mới từ \(cleanDonVi)! Xin vui lòng bấm tiếp nhận ca!" :
-            "Bạn có yêu cầu hỗ trợ mới từ \(cleanDonVi)! Xin vui lòng bấm tiếp nhận ca!"
+        let hoUpper = handoverType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanFrom = sanitizePersonNameForSpeech(handoverFromName)
+        let parentSpeech = formatParentClusterForSpeech(handoverFromCluster)
+
+        let title: String
+        let message: String
+        let text: String
+
+        if hoUpper == "TO_LEADER" {
+            let sender = cleanFrom.isEmpty ? "Kỹ thuật viên cùng cụm" : "Kỹ thuật viên \(cleanFrom)"
+            let pPart = parentSpeech.isEmpty ? "" : " \(parentSpeech)"
+            title = "🔄 BÀN GIAO LÊN TRƯỞNG CỤM!"
+            message = "📍 \(cleanDonVi) — KTV \(cleanFrom) bàn giao (Bấm nhận ca)"
+            text = "\(sender) bàn giao sự cố tại \(cleanDonVi) lên Trưởng cụm\(pPart) xem xét xử lý!"
+        } else if hoUpper == "PEER_TECH" {
+            let rolePrefix = handoverFromIsLeader ? "Trưởng cụm" : (isSpecialist ? "Chuyên viên" : "Kỹ thuật viên")
+            let sender = cleanFrom.isEmpty ? rolePrefix : "\(rolePrefix) \(cleanFrom)"
+            title = "🔄 ĐỒNG NGHIỆP BÀN GIAO CA!"
+            message = "📍 \(cleanDonVi) — \(sender) bàn giao (Bấm nhận ca)"
+            text = "\(sender) bàn giao \(isSpecialist ? "yêu cầu" : "sự cố") tại \(cleanDonVi), vui lòng tiếp nhận ngay!"
+        } else {
+            title = isSpecialist ? "📢 LỆNH PHÂN CÔNG CHUYÊN VIÊN!" : "📢 YÊU CẦU HỖ TRỢ MỚI!"
+            message = "📍 Đơn vị: \(cleanDonVi) (Bấm để nhận ca)"
+            text = isSpecialist
+                ? "Chuyên viên có lệnh điều phối xử lý tại \(cleanDonVi), hãy tiếp nhận ngay!"
+                : "Bạn có lệnh điều phối sự cố tại \(cleanDonVi), hãy tiếp nhận ngay!"
+        }
 
         showHeadsUpNotification(
             title: title,
@@ -743,11 +817,30 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 )
             }
 
+        case "HANDOVER_HELPDESK":
+            if !isSelf && (user.isHelpDesk || user.isAdmin) {
+                let reason = extractString("reason").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromName = extractString("handoverFromName").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromCluster = extractString("handoverFromCluster").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromIsLeader = extractString("handoverFromIsLeader").lowercased() == "true"
+                let hoFromIsSpec = extractString("handoverFromIsSpecialist").lowercased() == "true"
+                notifyHandoverToHelpDesk(
+                    ticketId: ticketId,
+                    donViName: donViName,
+                    subject: subject,
+                    reason: reason,
+                    fromName: hoFromName,
+                    fromCluster: hoFromCluster,
+                    fromIsLeader: hoFromIsLeader,
+                    fromIsSpecialist: hoFromIsSpec
+                )
+            }
+
         case "DISPATCHED":
             let isFieldWorker = user.isTechnician || user.isSpecialist
             let isNotManagerOrAdmin = !user.isAdmin && !user.isHelpDesk && !user.isManager
             let canReceive = isAssignedToMe || (!isAssigner && isFieldWorker && isNotManagerOrAdmin)
-            if canReceive && !isSelf {
+            if canReceive && !isSelf && !isAssigner {
                 // Nếu lệnh gán đích danh KTV khác thì bỏ qua
                 if !assignedToEmail.isEmpty && !isAssignedToMe {
                     print("[VoiceNotificationHelper] Bỏ qua DISPATCH vì được gán cho \(assignedToEmail), không phải \(myEmail)")
@@ -758,11 +851,19 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                                    isSpecialistStr.lowercased() == "true" ||
                                    extractString("assignedRole").uppercased() == "SPECIALIST" ||
                                    extractString("role").uppercased() == "SPECIALIST"
+                let hoType = extractString("handoverType").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromName = extractString("handoverFromName").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromCluster = extractString("handoverFromCluster").trimmingCharacters(in: .whitespacesAndNewlines)
+                let hoFromIsLeader = extractString("handoverFromIsLeader").lowercased() == "true"
                 notifyTechnicianDispatched(
                     ticketId: ticketId,
                     donViName: donViName,
                     subject: subject,
-                    isSpecialist: isSpecialist
+                    isSpecialist: isSpecialist,
+                    handoverType: hoType,
+                    handoverFromName: hoFromName,
+                    handoverFromCluster: hoFromCluster,
+                    handoverFromIsLeader: hoFromIsLeader
                 )
             }
 
@@ -889,7 +990,23 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 let isFreshHandoff = (now - effHandoffAt) <= 300_000 // Trong vòng 5 phút
                 if effHandoffAt > lastSeenHandoff && (isFreshHandoff || effHandoffAt >= appStartTime) {
                     seenHandoffs[t.id] = effHandoffAt
-                    notifyHandoverToHelpDesk(ticketId: t.id, donViName: effectiveDonVi, subject: t.subject, reason: t.dispatchNote)
+                    let lmHd = t.lastMessage
+                    var clusterFromLm = ""
+                    if let rng = lmHd.range(of: "(?i)Trưởng cụm\\s+([A-Za-z0-9-]+)", options: .regularExpression) {
+                        let matched = String(lmHd[rng])
+                        let parts = matched.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+                        if parts.count >= 3 { clusterFromLm = parts[2] }
+                    }
+                    notifyHandoverToHelpDesk(
+                        ticketId: t.id,
+                        donViName: effectiveDonVi,
+                        subject: t.subject,
+                        reason: t.dispatchNote,
+                        fromName: t.assignedByName,
+                        fromCluster: clusterFromLm,
+                        fromIsLeader: lmHd.localizedCaseInsensitiveContains("Trưởng cụm"),
+                        fromIsSpecialist: lmHd.localizedCaseInsensitiveContains("Chuyên viên")
+                    )
                 } else if lastSeenHandoff == 0 {
                     seenHandoffs[t.id] = effHandoffAt
                 }
@@ -967,7 +1084,19 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 if isNewDispatch {
                     seenDispatches[t.id] = effectiveAssignedAt
                     let isSpecialist = t.isSpecialistAssigned || t.assignedRole.uppercased() == "SPECIALIST" || isSpecialistMatch
-                    notifyTechnicianDispatched(ticketId: t.id, donViName: effectiveDonVi, subject: t.subject, isSpecialist: isSpecialist)
+                    let lmDisp = t.lastMessage
+                    let isHoDisp = lmDisp.contains("[Bàn giao ca]")
+                    let hoTypeDisp = !isHoDisp ? "" : ((currentUser.isClusterLeader || lmDisp.contains("cho Trưởng cụm")) ? "TO_LEADER" : "PEER_TECH")
+                    notifyTechnicianDispatched(
+                        ticketId: t.id,
+                        donViName: effectiveDonVi,
+                        subject: t.subject,
+                        isSpecialist: isSpecialist,
+                        handoverType: hoTypeDisp,
+                        handoverFromName: t.assignedByName,
+                        handoverFromCluster: currentUser.maKhuVuc,
+                        handoverFromIsLeader: lmDisp.contains("[Bàn giao ca] Trưởng cụm")
+                    )
                 } else if lastSeenAssign == 0 || !isFreshDispatch || isUserAck {
                     seenDispatches[t.id] = effectiveAssignedAt
                 }

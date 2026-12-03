@@ -2516,6 +2516,7 @@ public class SupportViewModel: ObservableObject {
         targetDeptId: String = "",
         targetDeptName: String = "",
         targetIsSpecialist: Bool = false,
+        targetIsLeader: Bool = false,
         reason: String,
         completion: ((Bool) -> Void)? = nil
     ) {
@@ -2536,8 +2537,13 @@ public class SupportViewModel: ObservableObject {
                 user.departmentId.uppercased().contains("NGHIEP VU") ||
                 user.donVi.uppercased().contains("NGHIỆP VỤ") ||
                 user.donVi.uppercased().contains("NGHIEP VU")
-            let fromTitle = isFromSpecialist ? "Chuyên viên" : "KTV"
-            let targetTitle = targetIsSpecialist ? "Chuyên viên" : "KTV"
+            let fromIsLeader = user.isClusterLeader || (self.ktvTechnicians.first(where: { $0.email.lowercased() == user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })?.isClusterLeader ?? false)
+            let fromClusterClean = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let fromParentCluster = fromClusterClean.components(separatedBy: "-").first ?? ""
+            let fromTitle = isFromSpecialist ? "Chuyên viên" : (fromIsLeader ? "Trưởng cụm" : "KTV")
+            let targetTitle = targetIsSpecialist ? "Chuyên viên" : (targetIsLeader ? "Trưởng cụm" : "KTV")
+            let isTechHandoverPre = toType.uppercased() == "TECHNICIAN" || toType.uppercased() == "TECH"
+            let hoType = isTechHandoverPre ? (targetIsLeader ? "TO_LEADER" : "PEER_TECH") : "TO_HELPDESK"
 
             let handoverId = "ho_\(now)_\(Int.random(in: 1000...9999))"
             let currentTicket = self.rawTickets.first(where: { $0.id == ticketId })
@@ -2545,6 +2551,8 @@ public class SupportViewModel: ObservableObject {
             var maskFields = [
                 "assignedByEmail", "assignedByName", "assignedAt",
                 "dispatchNote", "lastMessage", "lastMessageAt",
+                "lastHandoverType", "lastHandoverFromName", "lastHandoverFromCluster",
+                "lastHandoverFromIsLeader", "lastHandoverFromIsSpecialist", "lastHandoverToIsLeader", "lastHandoverAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt",
                 "acknowledgedBy", "acknowledgedByName", "handlingMethod",
                 "assignedTechnicianEmails", "coTechnicians", "tracking", "handoverHistory",
@@ -2555,6 +2563,13 @@ public class SupportViewModel: ObservableObject {
                 "assignedByEmail": ["stringValue": user.email],
                 "assignedByName": ["stringValue": fromName],
                 "dispatchNote": ["stringValue": cleanReason],
+                "lastHandoverType": ["stringValue": hoType],
+                "lastHandoverFromName": ["stringValue": fromName],
+                "lastHandoverFromCluster": ["stringValue": fromClusterClean],
+                "lastHandoverFromIsLeader": ["booleanValue": fromIsLeader],
+                "lastHandoverFromIsSpecialist": ["booleanValue": isFromSpecialist],
+                "lastHandoverToIsLeader": ["booleanValue": isTechHandoverPre ? targetIsLeader : false],
+                "lastHandoverAt": ["integerValue": String(now)],
                 "isAcknowledged": ["booleanValue": false],
                 "acknowledged": ["booleanValue": false],
                 "acknowledgedAt": ["integerValue": "0"],
@@ -2685,7 +2700,8 @@ public class SupportViewModel: ObservableObject {
                 }
                 f["handoverHistory"] = ["arrayValue": ["values": historyArrayValue]]
             } else {
-                systemMsg = "↩️ [Chuyển về HelpDesk] \(fromTitle) \(fromName) đã chuyển trả ticket cho HelpDesk tiếp nhận lại. Lý do: \(cleanReason)"
+                let hdPrefix = isFromSpecialist ? "Chuyên viên" : (fromIsLeader ? "Trưởng cụm\(!fromParentCluster.isEmpty ? " \(fromParentCluster)" : "")" : "KTV")
+                systemMsg = "↩️ [Chuyển về HelpDesk] \(hdPrefix) \(fromName) đã chuyển trả ticket cho HelpDesk tiếp nhận lại. Lý do: \(cleanReason)"
 
                 f["assignedAt"] = ["integerValue": "0"]
                 f["assignedTechnicianEmails"] = ["arrayValue": ["values": []]]

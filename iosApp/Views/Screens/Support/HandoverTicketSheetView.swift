@@ -41,10 +41,13 @@ public struct HandoverTicketSheetView: View {
         !isRegularKtvUser
     }
 
-    private var myParentCluster: String {
-        let raw = (viewModel.user.maKhuVuc.isEmpty ? ticket.assignedCluster : viewModel.user.maKhuVuc)
+    private var myClusterExact: String {
+        (viewModel.user.maKhuVuc.isEmpty ? ticket.assignedCluster : viewModel.user.maKhuVuc)
             .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return raw.components(separatedBy: "-").first ?? ""
+    }
+
+    private var myParentCluster: String {
+        myClusterExact.components(separatedBy: "-").first ?? ""
     }
 
     private var isSpecialistFlow: Bool {
@@ -78,11 +81,14 @@ public struct HandoverTicketSheetView: View {
             if isSpec || !isKtv {
                 return false
             }
-            // 2. KTV thường chỉ bàn giao lại cho Trưởng cụm của mình
+            // 2. KTV thường: CHỈ bàn giao trong đúng nhóm con của mình (==) HOẶC cho Trưởng cụm của Cụm cha (TUYỆT ĐỐI KHÔNG sang nhóm con khác)
             if isRegularKtvUser {
-                guard tech.isClusterLeader else { return false }
-                let tParent = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
-                return myParentCluster.isEmpty || tParent == myParentCluster
+                let tExact = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let tParent = tExact.components(separatedBy: "-").first ?? ""
+                if tech.isClusterLeader {
+                    return myParentCluster.isEmpty || tParent == myParentCluster
+                }
+                return !myClusterExact.isEmpty && tExact == myClusterExact
             }
             // 3. Trưởng cụm chỉ bàn giao cho KTV trong cùng Cụm cha & nhóm con của mình
             if isClusterLeaderUser && !myParentCluster.isEmpty {
@@ -201,7 +207,7 @@ public struct HandoverTicketSheetView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .font(.system(size: 13))
-                    Text(isSpecialistFlow ? "Bàn giao Chuyên viên" : (isRegularKtvUser ? "Bàn giao về Trưởng cụm" : "Bàn giao KTV trong Cụm"))
+                    Text(isSpecialistFlow ? "Bàn giao Chuyên viên" : (isRegularKtvUser ? "Bàn giao Nhóm / Trưởng cụm" : "Bàn giao KTV trong Cụm"))
                         .font(.system(size: 12, weight: selectedTab == 0 ? .bold : .medium))
                 }
                 .foregroundColor(selectedTab == 0 ? (colorScheme == .dark ? Color(hex: "#818CF8") : Color(hex: "#4F46E5")) : Color.appTextSecondary)
@@ -349,6 +355,16 @@ public struct HandoverTicketSheetView: View {
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundColor(isSelected ? (colorScheme == .dark ? Color(hex: "#A5B4FC") : Color(hex: "#312E81")) : Color.appTextPrimary)
                             .lineLimit(1)
+
+                        if tech.isClusterLeader {
+                            Text("👑 Trưởng cụm")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(Color(hex: "#B45309"))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color(hex: "#FEF3C7"))
+                                .cornerRadius(8)
+                        }
 
                         Text(tech.isOnDuty ? "Đang trực" : (isOnline ? "Online" : "Offline"))
                             .font(.system(size: 9, weight: .bold))
@@ -574,6 +590,7 @@ public struct HandoverTicketSheetView: View {
             targetDeptId: selectedTab == 0 ? selectedTech?.departmentId ?? "" : "",
             targetDeptName: selectedTab == 0 ? selectedTech?.departmentName ?? "" : "",
             targetIsSpecialist: selectedTab == 0 ? (selectedTech?.isSpecialist ?? false) : false,
+            targetIsLeader: selectedTab == 0 ? (selectedTech?.isClusterLeader ?? false) : false,
             reason: cleanReason
         ) { success in
             isSubmitting = false
