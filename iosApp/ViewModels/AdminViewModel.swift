@@ -835,29 +835,10 @@ public class AdminViewModel: ObservableObject {
                 )
             }
 
-            if teams.isEmpty {
-                // Tự động khởi tạo 5 Tổ nghiệp vụ mặc định nếu Firestore chưa có dữ liệu (giống Android)
-                var defaults: [SpecialistTeam] = []
-                for def in AdminViewModel.defaultSpecialistTeams {
-                    let teamObj = SpecialistTeam(
-                        id: def.id,
-                        teamId: def.id,
-                        teamName: def.name,
-                        applications: def.apps,
-                        description: def.desc,
-                        moTa: def.desc,
-                        truongTo: "",
-                        sdtLienHe: "",
-                        companyId: comp,
-                        updatedAt: Int64(Date().timeIntervalSince1970 * 1000)
-                    )
-                    defaults.append(teamObj)
-                    await saveSpecialistTeam(team: teamObj)
-                }
-                self.specialistTeams = defaults
-            } else {
-                self.specialistTeams = teams.sorted { $0.teamName.localizedCaseInsensitiveCompare($1.teamName) == .orderedAscending }
-            }
+            // Không tự động sinh 5 Tổ nghiệp vụ mặc định — để Admin toàn quyền thêm/xóa tùy ý
+            self.specialistTeams = teams.sorted { $0.teamName.localizedCaseInsensitiveCompare($1.teamName) == .orderedAscending }
+        } else {
+            self.specialistTeams = []
         }
     }
 
