@@ -560,6 +560,7 @@ public class AuthService {
             createdAt: DatabaseHelper.getInt64(fields["createdAt"] as? [String: Any]),
             mustChangePassword: DatabaseHelper.getBool(fields["mustChangePassword"] as? [String: Any]),
             maKhuVuc: resolvedKhuVuc,
+            isClusterLeader: DatabaseHelper.getBool(fields["isClusterLeader"] as? [String: Any]),
             toNghiepVu: DatabaseHelper.getString(fields["toNghiepVu"] as? [String: Any]),
             lastActiveAt: DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any]),
             isOnline: DatabaseHelper.getBool(fields["isOnline"] as? [String: Any]),
