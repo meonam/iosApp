@@ -48,6 +48,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var travelConfig: TravelExpenseConfig = TravelExpenseConfig()
     @Published public var distanceToWorkMeters: Double? = nil
     @Published public var isWithinGeofence: Bool = true
+    @Published public var isGeofenceExempt: Bool = false
     @Published public var nearestCheckInTargetName: String = ""
     @Published public var effectiveGeofenceRadius: Double = 250.0
     @Published public var isLoadingConfig: Bool = false
@@ -804,6 +805,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
+        let exempt = travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc)
+        self.isGeofenceExempt = exempt
         let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
         guard !targets.isEmpty else {
             self.distanceToWorkMeters = nil
@@ -850,7 +853,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
-    // MARK: - VALIDATE LOCATION FOR ATTENDANCE (HỖ TRỢ ĐA ĐIỂM CHECK-IN — ĐỒNG BỘ ANDROID)
+    // MARK: - VALIDATE LOCATION FOR ATTENDANCE (HỖ TRỢ ĐA ĐIỂM CHECK-IN & MIỄN KHÓA GPS — ĐỒNG BỘ ANDROID)
     public func validateLocationForAttendance() -> Bool {
         if !travelConfig.strictGeofenceBlocking {
             return true
@@ -861,6 +864,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             geofenceAlertMessage = "Không xác định được vị trí GPS hiện tại của thiết bị.\n\nVui lòng bật Vị trí (GPS) trên iPhone và bấm 'Cập nhật GPS' để hệ thống xác thực trước khi điểm danh."
             showGeofenceAlert = true
             return false
+        }
+
+        if travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) {
+            self.isGeofenceExempt = true
+            return true
         }
 
         let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
@@ -1024,6 +1032,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
                 cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
                 cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
+                let exCl = DatabaseHelper.getString(fields["geofenceExemptClustersJson"] as? [String: Any])
+                cfg.geofenceExemptClustersJson = exCl.isEmpty ? "[]" : exCl
+                let exEm = DatabaseHelper.getString(fields["geofenceExemptEmailsJson"] as? [String: Any])
+                cfg.geofenceExemptEmailsJson = exEm.isEmpty ? "[]" : exEm
                 cfg.rateHistoryJson = DatabaseHelper.getString(fields["rateHistoryJson"] as? [String: Any])
                 cfg.applyRateToWholeMonth = (fields["applyRateToWholeMonth"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 cfg.retroactiveMonth = DatabaseHelper.getString(fields["retroactiveMonth"] as? [String: Any])
@@ -1034,6 +1046,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
                 await MainActor.run {
                     self.travelConfig = cfg
+                    self.isGeofenceExempt = cfg.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc)
                     if let loc = self.currentLocation {
                         self.calculateGeofenceDistance(loc: loc)
                     }
@@ -2743,6 +2756,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
             cfg.targetAddress = DatabaseHelper.getString(fields["targetAddress"] as? [String: Any])
             cfg.checkInLocationsJson = DatabaseHelper.getString(fields["checkInLocationsJson"] as? [String: Any])
+            let exCl = DatabaseHelper.getString(fields["geofenceExemptClustersJson"] as? [String: Any])
+            cfg.geofenceExemptClustersJson = exCl.isEmpty ? "[]" : exCl
+            let exEm = DatabaseHelper.getString(fields["geofenceExemptEmailsJson"] as? [String: Any])
+            cfg.geofenceExemptEmailsJson = exEm.isEmpty ? "[]" : exEm
 
             let pKm = DatabaseHelper.getDouble(fields["pricePerKm"] as? [String: Any])
             cfg.pricePerKm = pKm > 0 ? pKm : 5000.0
@@ -2807,6 +2824,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "nightCheckInTime", "nightCheckOutTime",
                 "maxCheckInLateMinutes", "geofenceRadiusMeters",
                 "targetAddress", "checkInLocationsJson",
+                "geofenceExemptClustersJson", "geofenceExemptEmailsJson",
                 "targetLatitude", "targetLongitude",
                 "arrivalRadiusMeters", "pricePerKm",
                 "tripBaseAllowance", "overtimeMultiplier"
@@ -2846,6 +2864,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "geofenceRadiusMeters": ["doubleValue": geofenceR],
                 "targetAddress": ["stringValue": cfgTargetAddress],
                 "checkInLocationsJson": ["stringValue": self.travelConfig.checkInLocationsJson],
+                "geofenceExemptClustersJson": ["stringValue": self.travelConfig.geofenceExemptClustersJson.isEmpty ? "[]" : self.travelConfig.geofenceExemptClustersJson],
+                "geofenceExemptEmailsJson": ["stringValue": self.travelConfig.geofenceExemptEmailsJson.isEmpty ? "[]" : self.travelConfig.geofenceExemptEmailsJson],
                 "targetLatitude": ["doubleValue": lat],
                 "targetLongitude": ["doubleValue": lng],
                 "arrivalRadiusMeters": ["doubleValue": arrRadius],

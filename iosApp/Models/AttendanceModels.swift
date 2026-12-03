@@ -37,6 +37,8 @@ public struct TravelExpenseConfig: Codable {
     public var targetLongitude: Double = 0.0
     public var targetAddress: String = ""
     public var checkInLocationsJson: String = ""
+    public var geofenceExemptClustersJson: String = "[]"
+    public var geofenceExemptEmailsJson: String = "[]"
     public var pricePerKm: Double = 5000.0
     public var tripBaseAllowance: Double = 50000.0
     public var overtimeMultiplier: Double = 0.0
@@ -68,6 +70,8 @@ public struct TravelExpenseConfig: Codable {
         targetLongitude: Double = 0.0,
         targetAddress: String = "",
         checkInLocationsJson: String = "",
+        geofenceExemptClustersJson: String = "[]",
+        geofenceExemptEmailsJson: String = "[]",
         pricePerKm: Double = 5000.0,
         tripBaseAllowance: Double = 50000.0,
         overtimeMultiplier: Double = 0.0,
@@ -98,6 +102,8 @@ public struct TravelExpenseConfig: Codable {
         self.targetLongitude = targetLongitude
         self.targetAddress = targetAddress
         self.checkInLocationsJson = checkInLocationsJson
+        self.geofenceExemptClustersJson = geofenceExemptClustersJson
+        self.geofenceExemptEmailsJson = geofenceExemptEmailsJson
         self.pricePerKm = pricePerKm
         self.tripBaseAllowance = tripBaseAllowance
         self.overtimeMultiplier = overtimeMultiplier
@@ -294,6 +300,67 @@ public struct TravelExpenseConfig: Codable {
             }
         }
         return shared
+    }
+
+    public static func parseStringListJson(_ rawJson: String) -> [String] {
+        let trimmed = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("["),
+              let data = trimmed.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
+            return []
+        }
+        var out: [String] = []
+        for item in arr {
+            if let s = item as? String {
+                let clean = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty && !out.contains(clean) {
+                    out.append(clean)
+                }
+            }
+        }
+        return out
+    }
+
+    public func isGeofenceExempt(userEmail: String?, userCluster: String? = nil) -> Bool {
+        let cleanEmail = (userEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !cleanEmail.isEmpty {
+            let exemptEmails = TravelExpenseConfig.parseStringListJson(geofenceExemptEmailsJson)
+            if exemptEmails.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail }) {
+                return true
+            }
+        }
+        let cleanCluster = (userCluster ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !cleanCluster.isEmpty {
+            func normCluster(_ raw: String) -> String {
+                var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    .replacingOccurrences(of: " ", with: "")
+                for prefix in ["KV_", "CUM_", "CỤM_"] {
+                    if s.hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+                }
+                return s
+            }
+            func parentOf(_ raw: String) -> String {
+                let n = normCluster(raw)
+                if let dash = n.firstIndex(of: "-"), dash > n.startIndex {
+                    return String(n[..<dash])
+                }
+                return n
+            }
+            let uNorm = normCluster(cleanCluster)
+            let uCompact = uNorm.replacingOccurrences(of: "_", with: "")
+            let uParent = parentOf(cleanCluster)
+            let uParentCompact = uParent.replacingOccurrences(of: "_", with: "")
+            let exemptClusters = TravelExpenseConfig.parseStringListJson(geofenceExemptClustersJson)
+            if exemptClusters.contains(where: { rawCl in
+                let hNorm = normCluster(rawCl)
+                let hCompact = hNorm.replacingOccurrences(of: "_", with: "")
+                return hNorm == uNorm || hCompact == uCompact ||
+                    (!uParent.isEmpty && (hNorm == uParent || hCompact == uParentCompact))
+            }) {
+                return true
+            }
+        }
+        return false
     }
 
     public func allCheckInLocations() -> [CheckInLocation] {

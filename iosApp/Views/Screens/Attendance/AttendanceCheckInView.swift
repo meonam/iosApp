@@ -456,10 +456,19 @@ public struct AttendanceCheckInView: View {
                     HStack(spacing: 7) {
                         Image(systemName: "mappin.and.ellipse")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor((viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#F87171") : Color(hex: "#4ADE80"))
+                            .foregroundColor(viewModel.isGeofenceExempt ? Color(hex: "#38BDF8") : ((viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#F87171") : Color(hex: "#4ADE80")))
 
                         VStack(alignment: .leading, spacing: 1) {
-                            if let dist = viewModel.distanceToWorkMeters {
+                            if viewModel.isGeofenceExempt {
+                                Text("🚗 Lưu động • Miễn khóa vùng GPS")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#7DD3FC"))
+                                    .lineLimit(1)
+                                Text(viewModel.currentAddress)
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Color.white.opacity(0.72))
+                                    .lineLimit(1)
+                            } else if let dist = viewModel.distanceToWorkMeters {
                                 let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở" : viewModel.nearestCheckInTargetName
                                 Text(viewModel.isWithinGeofence ? "✓ Trong vùng • \(targetLabel) (\(Int(dist))m)" : "⚠ Ngoài vùng • \(targetLabel) (\(Int(dist))m)")
                                     .font(.system(size: 11.5, weight: .bold))
@@ -849,7 +858,12 @@ public struct AttendanceCheckInView: View {
                         .font(.system(size: 14))
                 }
 
-                if let dist = viewModel.distanceToWorkMeters {
+                if viewModel.isGeofenceExempt {
+                    Divider()
+                    Text("🚗 Chế độ chấm công lưu động (Miễn khóa tọa độ GPS)\nBạn có thể điểm danh vào ca tại siêu thị/địa điểm phụ trách; vị trí GPS thực tế vẫn được ghi nhận vào báo cáo.")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(Color(hex: "#0369A1"))
+                } else if let dist = viewModel.distanceToWorkMeters {
                     Divider()
                     let maxR = viewModel.effectiveGeofenceRadius > 0 ? viewModel.effectiveGeofenceRadius : viewModel.travelConfig.geofenceRadiusMeters
                     let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở công ty" : viewModel.nearestCheckInTargetName
@@ -1145,7 +1159,7 @@ public struct AttendanceCheckInView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "mappin.and.ellipse")
                         .font(.system(size: 14))
-                        .foregroundColor((viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#EF4444") : Color(hex: "#38BDF8"))
+                        .foregroundColor((!viewModel.isGeofenceExempt && viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#EF4444") : Color(hex: "#38BDF8"))
 
                     Text(viewModel.currentAddress)
                         .font(.system(size: 11.5))
@@ -1156,7 +1170,12 @@ public struct AttendanceCheckInView: View {
                     Spacer()
                 }
 
-                if let dist = viewModel.distanceToWorkMeters {
+                if viewModel.isGeofenceExempt {
+                    Divider().background(Color.white.opacity(0.15))
+                    Text("🚗 Chế độ chấm công lưu động • Miễn khóa tọa độ GPS")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "#7DD3FC"))
+                } else if let dist = viewModel.distanceToWorkMeters {
                     Divider().background(Color.white.opacity(0.15))
                     let maxR = viewModel.effectiveGeofenceRadius > 0 ? viewModel.effectiveGeofenceRadius : viewModel.travelConfig.geofenceRadiusMeters
                     let targetLabel = viewModel.nearestCheckInTargetName.isEmpty ? "Trụ sở công ty" : viewModel.nearestCheckInTargetName
