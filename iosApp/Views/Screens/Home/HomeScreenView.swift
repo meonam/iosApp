@@ -479,20 +479,22 @@ public struct HomeScreenView: View {
                                         .frame(width: 56, height: 56)
                                         .clipShape(Circle())
                                 case .failure, .empty:
-                                    Image("logo_app")
+                                    Image("default_user_logo")
                                         .resizable()
-                                        .scaledToFit()
+                                        .scaledToFill()
                                         .frame(width: 56, height: 56)
+                                        .background(Color.white)
                                         .clipShape(Circle())
                                 @unknown default:
                                     ProgressView().frame(width: 56, height: 56)
                                 }
                             }
                         } else {
-                            Image("logo_app")
+                            Image("default_user_logo")
                                 .resizable()
-                                .scaledToFit()
+                                .scaledToFill()
                                 .frame(width: 56, height: 56)
+                                .background(Color.white)
                                 .clipShape(Circle())
                         }
 

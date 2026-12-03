@@ -791,13 +791,35 @@ public struct UserManagementView: View {
                 // Avatar (Circle avatar 42x42)
                 ZStack {
                     Circle()
-                        .fill(Color.appSecondaryDarkBlue.opacity(0.1))
+                        .fill(Color.white)
                         .frame(width: 42, height: 42)
+                        .overlay(Circle().stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
 
-                    let initial = (u.fullName.isEmpty ? String(u.email.prefix(1)) : String(u.fullName.prefix(1))).uppercased()
-                    Text(initial)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
+                    if !u.avatarUrl.isEmpty, let avUrl = URL(string: u.avatarUrl) {
+                        AsyncImage(url: avUrl) { phase in
+                            switch phase {
+                            case .success(let img):
+                                img.resizable()
+                                    .scaledToFill()
+                                    .frame(width: 42, height: 42)
+                                    .clipShape(Circle())
+                            default:
+                                Image("default_user_logo")
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 42, height: 42)
+                                    .background(Color.white)
+                                    .clipShape(Circle())
+                            }
+                        }
+                    } else {
+                        Image("default_user_logo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 42, height: 42)
+                            .background(Color.white)
+                            .clipShape(Circle())
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {

@@ -1603,13 +1603,6 @@ public struct TicketChatDetailView: View {
                 if isMsgTech { return Color(hex: "#16A34A") }
                 return Color(hex: "#1D4ED8")
             }()
-            let avatarBgColor: Color = {
-                if isMsgAdmin { return Color(hex: "#FEE2E2") }
-                if isMsgHelpDesk { return Color(hex: "#F3E8FF") }
-                if isMsgSpecialist { return Color(hex: "#FEF3C7") }
-                if isMsgTech { return Color(hex: "#DCFCE7") }
-                return Color(hex: "#DBEAFE")
-            }()
 
             let resolvedBaseName: String? = {
                 if let uName = senderUser?.fullName, !isGenericName(uName) { return uName.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1625,19 +1618,45 @@ public struct TicketChatDetailView: View {
                     : isMsgTech ? (!isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Kỹ thuật viên")
                     : (senderEmailLow.components(separatedBy: "@").first?.capitalized ?? "Người dùng"))
 
-            let initialChar = String((displayName.split(separator: " ").last ?? Substring(displayName)).prefix(1)).uppercased()
+            let resolvedAvatarStr = !msg.avatarUrl.isEmpty ? msg.avatarUrl : (senderUser?.avatarUrl ?? "")
 
             HStack {
                 if isMine { Spacer(minLength: 48) }
 
                 VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Text(initialChar)
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(senderTextColor)
-                            .frame(width: 19, height: 19)
-                            .background(avatarBgColor)
-                            .clipShape(Circle())
+                        ZStack {
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 20, height: 20)
+                                .overlay(Circle().stroke(senderTextColor.opacity(0.45), lineWidth: 0.75))
+
+                            if !resolvedAvatarStr.isEmpty, let avUrl = URL(string: resolvedAvatarStr) {
+                                AsyncImage(url: avUrl) { phase in
+                                    switch phase {
+                                    case .success(let img):
+                                        img.resizable()
+                                            .scaledToFill()
+                                            .frame(width: 20, height: 20)
+                                            .clipShape(Circle())
+                                    default:
+                                        Image("default_user_logo")
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 20, height: 20)
+                                            .background(Color.white)
+                                            .clipShape(Circle())
+                                    }
+                                }
+                            } else {
+                                Image("default_user_logo")
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 20, height: 20)
+                                    .background(Color.white)
+                                    .clipShape(Circle())
+                            }
+                        }
                         Text(displayName)
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(senderTextColor)

@@ -230,12 +230,35 @@ public struct AppSidebarDrawer: View {
                     HStack(alignment: .center, spacing: 10) {
                         ZStack {
                             Circle()
-                                .fill(Color.appPrimaryPink)
+                                .fill(Color.white)
                                 .frame(width: 42, height: 42)
+                                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
 
-                            Text(String(user.fullName.isEmpty ? (user.email.first ?? "U") : (user.fullName.first ?? "U")).uppercased())
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.white)
+                            if !user.avatarUrl.isEmpty, let avUrl = URL(string: user.avatarUrl) {
+                                AsyncImage(url: avUrl) { phase in
+                                    switch phase {
+                                    case .success(let img):
+                                        img.resizable()
+                                            .scaledToFill()
+                                            .frame(width: 42, height: 42)
+                                            .clipShape(Circle())
+                                    default:
+                                        Image("default_user_logo")
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 42, height: 42)
+                                            .background(Color.white)
+                                            .clipShape(Circle())
+                                    }
+                                }
+                            } else {
+                                Image("default_user_logo")
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 42, height: 42)
+                                    .background(Color.white)
+                                    .clipShape(Circle())
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
