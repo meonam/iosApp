@@ -201,7 +201,9 @@ public struct TicketChatDetailView: View {
     }
 
     private var canDispatch: Bool {
-        isAdminOrHelpDesk || viewModel.user.isClusterLeader
+        let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let grpLeader = currentTicket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return isAdminOrHelpDesk || viewModel.user.isClusterLeader || (!grpLeader.isEmpty && grpLeader == myEmail)
     }
 
     private var isClosed: Bool {

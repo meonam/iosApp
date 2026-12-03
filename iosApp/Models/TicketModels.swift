@@ -289,6 +289,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var reopenReason: String
     public var handoverHistory: [HandoverRecord]
     public var assignedApplication: String
+    public var assignedGroupEmails: [String]
+    public var assignedGroupLeaderEmail: String
     public var assignedRole: String
     public var scope: String // UNIT, DEPARTMENT
     public var toNghiepVu: String
@@ -385,6 +387,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         reopenReason: String = "",
         handoverHistory: [HandoverRecord] = [],
         assignedApplication: String = "",
+        assignedGroupEmails: [String] = [],
+        assignedGroupLeaderEmail: String = "",
         assignedRole: String = "TECH",
         scope: String = "UNIT",
         toNghiepVu: String = "",
@@ -480,6 +484,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.reopenReason = reopenReason
         self.handoverHistory = handoverHistory
         self.assignedApplication = assignedApplication
+        self.assignedGroupEmails = assignedGroupEmails
+        self.assignedGroupLeaderEmail = assignedGroupLeaderEmail
         self.assignedRole = assignedRole
         self.scope = scope
         self.toNghiepVu = toNghiepVu

@@ -465,14 +465,22 @@ public class SupportViewModel: ObservableObject {
                 }
             }
 
-            // 5. Chuyên viên tổ nghiệp vụ (Specialist): thấy ticket được giao tới tổ nghiệp vụ của mình (chưa chỉ định cá nhân)
-            let myToNghiepVu = user.toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if user.isSpecialist && !myToNghiepVu.isEmpty {
-                let tToNghiepVu = ticket.toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            // 5. Chuyên viên tổ nghiệp vụ (Specialist): ưu tiên khớp Nhóm ứng dụng cụ thể (assignedGroupEmails), fallback Tổ nghiệp vụ
+            let grpEmails = ticket.assignedGroupEmails.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
+            let grpLeader = ticket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !grpEmails.isEmpty || !grpLeader.isEmpty {
+                if !grpLeader.isEmpty && grpLeader == cleanEmail { return true }
                 let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
-                if ticket.isSpecialistAssigned && noIndividualAssigned && !tToNghiepVu.isEmpty &&
-                    (tToNghiepVu == myToNghiepVu || tToNghiepVu.contains(myToNghiepVu) || myToNghiepVu.contains(tToNghiepVu)) {
-                    return true
+                if noIndividualAssigned && grpEmails.contains(cleanEmail) { return true }
+            } else {
+                let myToNghiepVu = user.toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if user.isSpecialist && !myToNghiepVu.isEmpty {
+                    let tToNghiepVu = ticket.toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
+                    if ticket.isSpecialistAssigned && noIndividualAssigned && !tToNghiepVu.isEmpty &&
+                        (tToNghiepVu == myToNghiepVu || tToNghiepVu.contains(myToNghiepVu) || myToNghiepVu.contains(tToNghiepVu)) {
+                        return true
+                    }
                 }
             } else if user.isSpecialist && ticket.isSpecialistAssigned && ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty {
                 // Fallback nếu specialist chưa có toNghiepVu cụ thể
@@ -1176,6 +1184,8 @@ public class SupportViewModel: ObservableObject {
                     reopenReason: DatabaseHelper.getString(fields["reopenReason"] as? [String: Any]),
                     handoverHistory: parsedHandoverHistory,
                     assignedApplication: DatabaseHelper.getString(fields["assignedApplication"] as? [String: Any]),
+            assignedGroupEmails: DatabaseHelper.getStringArray(fields["assignedGroupEmails"] as? [String: Any]),
+            assignedGroupLeaderEmail: DatabaseHelper.getString(fields["assignedGroupLeaderEmail"] as? [String: Any]),
                     assignedRole: DatabaseHelper.getString(fields["assignedRole"] as? [String: Any]),
                     scope: DatabaseHelper.getString(fields["scope"] as? [String: Any]),
                     toNghiepVu: DatabaseHelper.getString(fields["toNghiepVu"] as? [String: Any]),
