@@ -481,10 +481,10 @@ public class SupportViewModel: ObservableObject {
                         (tToNghiepVu == myToNghiepVu || tToNghiepVu.contains(myToNghiepVu) || myToNghiepVu.contains(tToNghiepVu)) {
                         return true
                     }
+                } else if user.isSpecialist && ticket.isSpecialistAssigned && ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty {
+                    // Fallback nếu specialist chưa có toNghiepVu cụ thể
+                    return true
                 }
-            } else if user.isSpecialist && ticket.isSpecialistAssigned && ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty {
-                // Fallback nếu specialist chưa có toNghiepVu cụ thể
-                return true
             }
 
             return false
