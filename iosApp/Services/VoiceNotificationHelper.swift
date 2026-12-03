@@ -1002,7 +1002,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                         donViName: effectiveDonVi,
                         subject: t.subject,
                         reason: t.dispatchNote,
-                        fromName: t.assignedByName,
+                        fromName: t.handoverHistory.last?.fromName ?? "",
                         fromCluster: clusterFromLm,
                         fromIsLeader: lmHd.localizedCaseInsensitiveContains("Trưởng cụm"),
                         fromIsSpecialist: lmHd.localizedCaseInsensitiveContains("Chuyên viên")
@@ -1093,7 +1093,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                         subject: t.subject,
                         isSpecialist: isSpecialist,
                         handoverType: hoTypeDisp,
-                        handoverFromName: t.assignedByName,
+                        handoverFromName: t.handoverHistory.last?.fromName ?? "",
                         handoverFromCluster: currentUser.maKhuVuc,
                         handoverFromIsLeader: lmDisp.contains("[Bàn giao ca] Trưởng cụm")
                     )
