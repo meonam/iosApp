@@ -201,7 +201,16 @@ public struct DispatchTicketSheet: View {
     }
 
     private var filteredTechs: [KtvOnlineLocation] {
-        let fieldOnly = viewModel.ktvTechnicians.filter { !$0.isSpecialist }
+        let isLeaderScoped = !viewModel.user.isAdmin && !viewModel.user.isHelpDesk && viewModel.user.isClusterLeader
+        let leaderParent = viewModel.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+        let fieldOnly = viewModel.ktvTechnicians.filter { tech in
+            if tech.isSpecialist { return false }
+            if isLeaderScoped && !leaderParent.isEmpty {
+                let tp = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+                return tp == leaderParent
+            }
+            return true
+        }
         let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let matched: [KtvOnlineLocation]
         if sel.isEmpty || sel == "TẤT CẢ" {

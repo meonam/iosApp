@@ -432,13 +432,19 @@ public class SupportViewModel: ObservableObject {
                 return true
             }
 
-            // 3b. KTV địa bàn: thấy ticket được điều phối về Cụm / Nhóm con của mình (chưa chỉ định cá nhân)
-            if user.isTechnician {
+            // 3b. KTV địa bàn / Trưởng cụm:
+            // - Trưởng cụm: thấy toàn bộ phiếu thuộc Cụm cha & các nhóm con của mình để điều phối thủ công
+            // - KTV thường: thấy ticket điều phối về Cụm/Nhóm con của mình (khi chưa chỉ định cá nhân)
+            if user.isTechnician || user.isClusterLeader {
                 let myCluster = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 let tCluster = ticket.assignedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
+                let tParent = tCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? tCluster
+                if user.isClusterLeader && !myParent.isEmpty && !tParent.isEmpty && tParent == myParent {
+                    return true
+                }
                 let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
                 if !myCluster.isEmpty && !tCluster.isEmpty && noIndividualAssigned {
-                    let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
                     if tCluster == myCluster || tCluster == myParent || myCluster.hasPrefix("\(tCluster)-") {
                         return true
                     }

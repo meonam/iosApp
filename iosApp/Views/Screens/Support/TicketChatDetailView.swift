@@ -200,6 +200,10 @@ public struct TicketChatDetailView: View {
         viewModel.user.isAdmin || viewModel.user.isHelpDesk
     }
 
+    private var canDispatch: Bool {
+        isAdminOrHelpDesk || viewModel.user.isClusterLeader
+    }
+
     private var isClosed: Bool {
         currentTicket.status.uppercased() == "CLOSED" || currentTicket.closedAt > 0
     }
@@ -600,8 +604,8 @@ public struct TicketChatDetailView: View {
 
                 Spacer(minLength: 4)
 
-                // 5. Nút Điều phối KTV (Admin/HelpDesk) - Badge Pill chuẩn Android Image 2
-                if isOpen && isAdminOrHelpDesk {
+                // 5. Nút Điều phối KTV (Admin/HelpDesk hoặc Trưởng cụm) - Badge Pill chuẩn Android Image 2
+                if isOpen && canDispatch {
                     Button(action: {
                         viewModel.fetchKtvTechnicians()
                         activeSheet = .assignKtv
