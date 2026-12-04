@@ -55,6 +55,8 @@ public struct TicketChatDetailView: View {
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
     @State private var isHeaderExpanded: Bool = false
+    @State private var showNotifLogPanel: Bool = false
+    @State private var chatFilterOnlySystem: Bool = false
 
     // SLA countdown timer
     @State private var slaCountdown: String = ""
@@ -1206,7 +1208,89 @@ public struct TicketChatDetailView: View {
             return a.id < b.id
         }
 
-        return ScrollViewReader { proxy in
+        let isSysNotifMsg: (SupportMessage) -> Bool = { m in
+            let se = m.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let txt = m.message.trimmingCharacters(in: .whitespacesAndNewlines)
+            if se == "system@qltb" || se == "system@saigonco-op.com.vn" || se == "system" { return true }
+            let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
+            return prefixes.contains { txt.hasPrefix($0) }
+        }
+
+        let sysNotifMessages = displayMessages.filter { isSysNotifMsg($0) }
+        let visibleDisplayMessages = chatFilterOnlySystem ? sysNotifMessages : displayMessages
+
+        return VStack(spacing: 0) {
+            // Thanh Ghim Thông Báo Hệ Thống Cố Định (Phương án 3: 1 dòng mới nhất + xổ Nhật ký + lọc Chỉ thông báo)
+            if let latestNotif = sysNotifMessages.last {
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text("🔔 \(sysNotifMessages.count)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#0284C7"))
+                            .cornerRadius(6)
+                        Button(action: { withAnimation { showNotifLogPanel.toggle() } }) {
+                            Text(latestNotif.message.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color(hex: "#0C4A6E"))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button(action: { withAnimation { showNotifLogPanel.toggle() } }) {
+                            Text(showNotifLogPanel ? "▲" : "▾")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(showNotifLogPanel ? .white : Color(hex: "#0369A1"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(showNotifLogPanel ? Color(hex: "#0369A1") : Color.white)
+                                .cornerRadius(6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BAE6FD"), lineWidth: 1))
+                        }
+                        Button(action: { chatFilterOnlySystem.toggle() }) {
+                            Text(chatFilterOnlySystem ? "💬 Tất cả" : "🔔 Chỉ TB")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(chatFilterOnlySystem ? .white : Color(hex: "#475569"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(chatFilterOnlySystem ? Color.appSecondaryDarkBlue : Color.white)
+                                .cornerRadius(6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#CBD5E1"), lineWidth: 1))
+                        }
+                    }
+                    if showNotifLogPanel {
+                        Divider().background(Color(hex: "#BAE6FD"))
+                        ScrollView {
+                            VStack(spacing: 4) {
+                                ForEach(sysNotifMessages) { n in
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Text(n.message.trimmingCharacters(in: .whitespacesAndNewlines))
+                                            .font(.system(size: 11))
+                                            .foregroundColor(Color(hex: "#1E293B"))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(formatTimestamp(n.timestamp))
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(Color(hex: "#64748B"))
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(Color.white)
+                                    .cornerRadius(7)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#E0F2FE"), lineWidth: 1))
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 150)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(hex: "#F0F9FF"))
+                .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#BAE6FD")), alignment: .bottom)
+            }
+
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 10) {
                     // Mô tả ban đầu (kèm hình ảnh, tệp đính kèm, thông tin thiết bị)
@@ -1217,7 +1301,7 @@ public struct TicketChatDetailView: View {
                     }
 
                     // Danh sách tin nhắn trao đổi (ẩn tin nhắn text tự động của đánh giá để không bị trùng lặp)
-                    if displayMessages.isEmpty {
+                    if visibleDisplayMessages.isEmpty {
                         VStack(spacing: 6) {
                             Text("Chưa có tin nhắn trao đổi mới. Nội dung yêu cầu ban đầu được hiển thị tại thẻ thông tin phía trên.")
                                 .font(.system(size: 12))
@@ -1228,7 +1312,7 @@ public struct TicketChatDetailView: View {
                         }
                         .frame(maxWidth: .infinity)
                     } else {
-                        ForEach(displayMessages) { msg in
+                        ForEach(visibleDisplayMessages) { msg in
                             messageBubbleView(msg)
                                 .id(msg.id)
                         }
@@ -1267,6 +1351,7 @@ public struct TicketChatDetailView: View {
                 }
                 prevMessageCount = newCount
             }
+        }
         }
     }
 
