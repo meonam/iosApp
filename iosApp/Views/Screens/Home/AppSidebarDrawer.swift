@@ -460,15 +460,17 @@ public struct AppSidebarDrawer: View {
                                     ) {
                                         onSelect(.attendanceHistory)
                                     }
-                                    drawerItemRow(
-                                        title: "Lịch trực & Phân ca",
-                                        icon: "calendar",
-                                        color: Color(hex: "#8B5CF6"),
-                                        isSelected: currentDestination == .shiftSchedule
-                                    ) {
-                                        onSelect(.shiftSchedule)
+                                    if !isSpecialist || isManagerOrAdmin {
+                                        drawerItemRow(
+                                            title: "Lịch trực & Phân ca",
+                                            icon: "calendar",
+                                            color: Color(hex: "#8B5CF6"),
+                                            isSelected: currentDestination == .shiftSchedule
+                                        ) {
+                                            onSelect(.shiftSchedule)
+                                        }
                                     }
-                                    if isManagerOrAdmin || user.isClusterLeader || user.hasPermission("ACCESS_PERSONNEL") {
+                                    if (!isSpecialist || isManagerOrAdmin) && (isManagerOrAdmin || user.isClusterLeader || user.hasPermission("ACCESS_PERSONNEL")) {
                                         drawerItemRow(
                                             title: "Theo dõi KTV Online (Bản đồ)",
                                             icon: "map.fill",

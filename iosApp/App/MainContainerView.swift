@@ -603,10 +603,10 @@ public struct MainContainerView: View {
             )
 
         case .ktvMonitor:
-            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
+            if (user.isSpecialist && !user.isAdmin && !user.isHelpDesk && !user.isManager) || (user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL")) {
                 AccessRestrictedView(
-                    title: "Phân Hệ Chấm Công Đã Bị Khóa",
-                    message: "Tính năng giám sát KTV chỉ dành cho Cấp Quản lý và Bộ phận điều phối.",
+                    title: "Giám Sát KTV Online Đã Bị Khóa",
+                    message: "Tính năng giám sát KTV Online chỉ dành cho HelpDesk, Trưởng Cụm KTV và Cấp Quản lý.",
                     onBack: { currentDestination = .home }
                 )
             } else {
@@ -678,10 +678,10 @@ public struct MainContainerView: View {
             }
 
         case .shiftSchedule:
-            if user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL") {
+            if (user.isSpecialist && !user.isAdmin && !user.isHelpDesk && !user.isManager) || (user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL")) {
                 AccessRestrictedView(
                     title: "Lịch Trực Phân Ca Đã Bị Khóa",
-                    message: "Lịch trực phân ca chỉ dành cho Kỹ thuật viên và Cấp quản lý.",
+                    message: "Lịch trực phân ca chỉ dành cho Kỹ thuật viên, HelpDesk và Cấp quản lý.",
                     onBack: { currentDestination = .home }
                 )
             } else {

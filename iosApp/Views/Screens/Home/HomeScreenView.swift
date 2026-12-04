@@ -961,13 +961,15 @@ public struct HomeScreenView: View {
                                 onNavigate(.attendanceReport)
                             }
 
-                            quickAccessCard(
-                                icon: "calendar",
-                                label: "Phân ca",
-                                iconColor: Color(hex: "#7C3AED"),
-                                bgColor: Color(hex: "#EDE9FE")
-                            ) {
-                                onNavigate(.shiftSchedule)
+                            if !user.isSpecialist || user.isAdmin || user.isHelpDesk || user.isManager {
+                                quickAccessCard(
+                                    icon: "calendar",
+                                    label: "Phân ca",
+                                    iconColor: Color(hex: "#7C3AED"),
+                                    bgColor: Color(hex: "#EDE9FE")
+                                ) {
+                                    onNavigate(.shiftSchedule)
+                                }
                             }
                         }
 
