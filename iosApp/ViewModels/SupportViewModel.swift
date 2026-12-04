@@ -995,8 +995,20 @@ public class SupportViewModel: ObservableObject {
                             let aUrl = DatabaseHelper.getString(mFields["url"] as? [String: Any])
                             let aSize = DatabaseHelper.getInt64(mFields["size"] as? [String: Any])
                             let aType = DatabaseHelper.getString(mFields["type"] as? [String: Any])
+                            let aScanStatus = DatabaseHelper.getString(mFields["scanStatus"] as? [String: Any])
+                            let aScanResult = DatabaseHelper.getString(mFields["scanResult"] as? [String: Any])
                             if !aUrl.isEmpty {
-                                attachmentsList.append(AttachmentItem(id: aId.isEmpty ? "att_\(i)" : aId, name: aName.isEmpty ? "file" : aName, url: aUrl, size: aSize, type: aType.isEmpty ? "other" : aType))
+                                attachmentsList.append(
+                                    AttachmentItem(
+                                        id: aId.isEmpty ? "att_\(i)" : aId,
+                                        name: aName.isEmpty ? "file" : aName,
+                                        url: aUrl,
+                                        size: aSize,
+                                        type: aType.isEmpty ? "other" : aType,
+                                        scanStatus: aScanStatus.isEmpty ? "CLEAN" : aScanStatus,
+                                        scanResult: aScanResult
+                                    )
+                                )
                             }
                         } else {
                             let s = DatabaseHelper.getString(v["stringValue"] as? [String: Any] ?? v)
@@ -1615,6 +1627,8 @@ public class SupportViewModel: ObservableObject {
                             let typeStr = DatabaseHelper.getString(mv["type"] as? [String: Any])
                             let sizeVal = DatabaseHelper.getInt64(mv["size"] as? [String: Any])
                             let idStr = DatabaseHelper.getString(mv["id"] as? [String: Any])
+                            let scanStatusStr = DatabaseHelper.getString(mv["scanStatus"] as? [String: Any])
+                            let scanResultStr = DatabaseHelper.getString(mv["scanResult"] as? [String: Any])
                             let ext = (urlStr as NSString).pathExtension.lowercased()
                             let isImg = ["png", "jpg", "jpeg", "webp", "bmp"].contains(ext) || typeStr.lowercased() == "image"
                             return AttachmentItem(
@@ -1622,7 +1636,9 @@ public class SupportViewModel: ObservableObject {
                                 name: nameStr.isEmpty ? (urlStr.components(separatedBy: "/").last ?? "file") : nameStr,
                                 url: urlStr,
                                 size: sizeVal,
-                                type: isImg ? "image" : (typeStr.isEmpty ? "file" : typeStr)
+                                type: isImg ? "image" : (typeStr.isEmpty ? "file" : typeStr),
+                                scanStatus: scanStatusStr.isEmpty ? "CLEAN" : scanStatusStr,
+                                scanResult: scanResultStr
                             )
                         } else {
                             let urlStr = DatabaseHelper.getString(item["stringValue"] as? [String: Any] ?? item)
