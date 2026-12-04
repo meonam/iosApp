@@ -63,9 +63,17 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         restoreNormalAudioSession()
     }
 
+    private func isVoiceCallActive() -> Bool {
+        return WebRtcCallManager.shared.isCallPresented ||
+            (WebRtcCallManager.shared.callState != .idle && WebRtcCallManager.shared.callState != .ended) ||
+            IncomingCallManager.shared.isCallPresented
+    }
+
     // Khôi phục AudioSession cho các app nền khác (YouTube, Spotify...) ngay khi dứt giọng đọc
     public func restoreNormalAudioSession() {
         DispatchQueue.main.async {
+            // TUYỆT ĐỐI không chạm AudioSession khi đang có cuộc gọi WebRTC (tránh ngắt micro)
+            if self.isVoiceCallActive() { return }
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             BackgroundKeepAliveService.shared.resumeKeepAliveIfRunning()
@@ -130,13 +138,17 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             return true
         }
 
+        if isVoiceCallActive() {
+            print("[EdgeTtsClient] 📞 Đang có cuộc gọi WebRTC -> bỏ qua phát giọng thông báo để bảo vệ micro.")
+            return false
+        }
+
         playerLock.lock()
         defer { playerLock.unlock() }
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
-            try? session.overrideOutputAudioPort(.speaker)
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try? session.setActive(true, options: .notifyOthersOnDeactivation)
 
             audioPlayer?.stop()
@@ -175,10 +187,8 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             if let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200, data.count > 500 {
-                let engine = (httpResp.value(forHTTPHeaderField: "X-TTS-Engine") ?? "").lowercased()
-                // Tuyệt đối không lưu cache giọng Piper dự phòng thành file vtv_*.mp3 trên máy
-                if !engine.isEmpty && !engine.hasPrefix("vtv-neural") {
-                    print("[EdgeTtsClient] ⚠️ Server tạm trả \(engine), bỏ qua để dùng giọng VTV Studio đóng gói sẵn.")
+                let contentType = (httpResp.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+                if !contentType.isEmpty && !contentType.hasPrefix("audio/") {
                     return false
                 }
                 let parent = outputFile.deletingLastPathComponent()
@@ -349,10 +359,18 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                 self.playerLock.unlock()
                 oldCont?.resume()
 
+                if self.isVoiceCallActive() {
+                    self.playerLock.lock()
+                    let cont = self.playbackContinuation
+                    self.playbackContinuation = nil
+                    self.playerLock.unlock()
+                    cont?.resume()
+                    return
+                }
+
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
-                    try? session.overrideOutputAudioPort(.speaker)
+                    try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
                     try? session.setActive(true, options: .notifyOthersOnDeactivation)
 
                     self.audioPlayer?.stop()

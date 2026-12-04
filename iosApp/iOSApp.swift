@@ -126,7 +126,16 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     }
 
     // MARK: - UPLOAD APNs TOKEN LÊN FIRESTORE
+    public static func uploadCachedApnsTokenIfPossible() {
+        guard let token = UserDefaults.standard.string(forKey: "apns_device_token"), !token.isEmpty else { return }
+        AppDelegate.uploadApnsTokenStatic(token)
+    }
+
     private func uploadApnsToken(_ token: String) {
+        AppDelegate.uploadApnsTokenStatic(token)
+    }
+
+    private static func uploadApnsTokenStatic(_ token: String) {
         guard let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
               !email.isEmpty,
               let companyId = UserDefaults.standard.string(forKey: "saved_auth_company_id"),
@@ -179,11 +188,12 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // Phát giọng nói trực tiếp nếu nhận được remote push khi đang mở app (foreground)
         VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
 
-        // Đồng bộ Android (setSound(null)): Khi đang mở app, không réo chuông hệ thống ding để giọng đọc TTS phát to rõ ra loa ngoài
+        // Đồng bộ Android (setSound(null)): Khi đang mở app và bật giọng đọc TTS, tắt chuông hệ thống để không đè lên giọng đọc
+        let muteSystemSound = VoiceNotificationHelper.shared.isVoiceEnabled
         if #available(iOS 14.0, *) {
-            completionHandler([.banner, .badge, .list, .sound])
+            completionHandler(muteSystemSound ? [.banner, .badge, .list] : [.banner, .badge, .list, .sound])
         } else {
-            completionHandler([.alert, .badge, .sound])
+            completionHandler(muteSystemSound ? [.alert, .badge] : [.alert, .badge, .sound])
         }
     }
 

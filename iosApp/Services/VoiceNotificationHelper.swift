@@ -78,10 +78,13 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     public func configureAudioSession() {
+        let inCall = WebRtcCallManager.shared.isCallPresented ||
+            (WebRtcCallManager.shared.callState != .idle && WebRtcCallManager.shared.callState != .ended) ||
+            IncomingCallManager.shared.isCallPresented
+        if inCall { return }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
-            try session.overrideOutputAudioPort(.speaker)
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true, options: [])
         } catch {
             print("[VoiceNotificationHelper] Configure audio session error: \(error)")
@@ -527,10 +530,15 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         queueLock.unlock()
 
         if let tid = ticketId {
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [
-                "qltb_\(tid)_ACK_DISPATCH",
-                "qltb_\(tid)_ACK_NEW_TICKET"
-            ])
+            let prefix = "qltb_\(tid)_"
+            UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+                let matchedIds = delivered
+                    .map { $0.request.identifier }
+                    .filter { $0.hasPrefix(prefix) || $0 == "qltb_\(tid)_ACK_DISPATCH" || $0 == "qltb_\(tid)_ACK_NEW_TICKET" }
+                if !matchedIds.isEmpty {
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: matchedIds)
+                }
+            }
         }
     }
 
@@ -1041,12 +1049,12 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                     (!userDeptName.isEmpty && !tDeptName.isEmpty && (userDeptName == tDeptName || userDeptName.contains(tDeptName) || tDeptName.contains(userDeptName)))
                 )
 
-            // Khớp Cụm KTV
+            // Khớp Cụm KTV (so sánh chính xác ===, tránh khớp nhầm HCM1 với HCM1-1..4)
             func matchesClusterArea(_ a: String, _ b: String) -> Bool {
                 let ca = a.replacingOccurrences(of: "CỤM ", with: "").replacingOccurrences(of: "CUM ", with: "").replacingOccurrences(of: "KHU VỰC ", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 let cb = b.replacingOccurrences(of: "CỤM ", with: "").replacingOccurrences(of: "CUM ", with: "").replacingOccurrences(of: "KHU VỰC ", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 guard !ca.isEmpty && !cb.isEmpty else { return false }
-                return ca == cb || ca.contains(cb) || cb.contains(ca)
+                return ca == cb
             }
 
             let isClusterMatch = currentUser.isTechnician &&
