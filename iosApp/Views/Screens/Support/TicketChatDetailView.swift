@@ -1181,10 +1181,6 @@ public struct TicketChatDetailView: View {
         let displayMessages = viewModel.messages.filter { msg in
             if msg.isInternal && !canViewInternalMsgs { return false }
             let text = msg.message.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isRatingMsg = text.contains("Người dùng đã nghiệm thu và đánh giá") ||
-                              text.contains("Khách hàng đánh giá") ||
-                              text.contains("đã nghiệm thu và đánh giá")
-            if isRatingMsg { return false }
             // Ẩn thông điệp kỹ thuật khởi tạo ticket
             if !currentTicket.id.isEmpty && (msg.id == "msg_init_\(currentTicket.id)" || msg.id.hasPrefix("msg_init_")) {
                 return false
@@ -1212,8 +1208,11 @@ public struct TicketChatDetailView: View {
             let se = m.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let txt = m.message.trimmingCharacters(in: .whitespacesAndNewlines)
             if se == "system@qltb" || se == "system@saigonco-op.com.vn" || se == "system" { return true }
-            let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
-            return prefixes.contains { txt.hasPrefix($0) }
+            let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "⭐", "🛵", "🛠️", "🔧", "💻", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
+            if prefixes.contains(where: { txt.hasPrefix($0) }) { return true }
+            let low = txt.lowercased()
+            let keywords = ["khách hàng đánh giá", "đã nghiệm thu và đánh giá", "đã tiếp nhận", "đã xử lý xong", "ktv báo xong", "báo hoàn tất", "đã đóng phiếu"]
+            return keywords.contains(where: { low.contains($0) })
         }
 
         let sysNotifMessages = displayMessages.filter { isSysNotifMsg($0) }
