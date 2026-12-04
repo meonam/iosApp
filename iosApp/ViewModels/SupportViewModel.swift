@@ -19,7 +19,42 @@ public class SupportViewModel: ObservableObject {
         set { filterStatus = newValue }
     }
     @Published public var filterSource: String = "ALL" // "ALL", "APP", "ZALO", "EMAIL", "DEPARTMENT"
+    @Published public var selectedMonthKey: String = SupportViewModel.currentVnMonthString()
     @Published public var searchQuery: String = ""
+
+    public static func currentVnMonthString() -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
+        let comps = cal.dateComponents([.year, .month], from: Date())
+        return String(format: "%04d-%02d", comps.year ?? 2026, comps.month ?? 1)
+    }
+
+    public var currentVnMonthKey: String { Self.currentVnMonthString() }
+
+    public var selectedMonthLabel: String {
+        if selectedMonthKey == "ALL" { return "Tất cả các tháng" }
+        let parts = selectedMonthKey.split(separator: "-")
+        if parts.count == 2 { return "Tháng \(parts[1])/\(parts[0])" }
+        return selectedMonthKey
+    }
+
+    public func shiftSelectedMonth(by delta: Int) {
+        let base = selectedMonthKey == "ALL" ? currentVnMonthKey : selectedMonthKey
+        let parts = base.split(separator: "-")
+        let yr = Int(parts.first ?? "") ?? 2026
+        let mo = Int(parts.last ?? "") ?? 1
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
+        var dc = DateComponents()
+        dc.year = yr; dc.month = mo; dc.day = 1
+        if let start = cal.date(from: dc), let next = cal.date(byAdding: .month, value: delta, to: start) {
+            let nc = cal.dateComponents([.year, .month], from: next)
+            let nextKey = String(format: "%04d-%02d", nc.year ?? yr, nc.month ?? mo)
+            if nextKey <= currentVnMonthKey {
+                selectedMonthKey = nextKey
+            }
+        }
+    }
     @Published public var isLoading: Bool = false
     @Published public var errorMessage: String? = nil
 
@@ -491,17 +526,49 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
+    // MARK: - MONTH-SCOPED TICKETS (Mặc định: Tháng hiện tại + luôn giữ toàn bộ phiếu Đang mở tồn từ tháng trước)
+    public var monthScopedTickets: [SupportTicket] {
+        if selectedMonthKey == "ALL" { return scopedTickets }
+        let parts = selectedMonthKey.split(separator: "-")
+        let yr = Int(parts.first ?? "") ?? 2026
+        let mo = Int(parts.last ?? "") ?? 1
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
+        var dc = DateComponents()
+        dc.year = yr; dc.month = mo; dc.day = 1; dc.hour = 0; dc.minute = 0; dc.second = 0
+        guard let start = cal.date(from: dc), let end = cal.date(byAdding: .month, value: 1, to: start) else {
+            return scopedTickets
+        }
+        let startMs = Int64(start.timeIntervalSince1970 * 1000)
+        let endMs = Int64(end.timeIntervalSince1970 * 1000)
+        let includeOpen = (selectedMonthKey == currentVnMonthKey)
+        return scopedTickets.filter { t in
+            let ts = t.createdAt > 0 ? t.createdAt : t.lastMessageAt
+            return (ts >= startMs && ts < endMs) || (includeOpen && t.isOpen)
+        }
+    }
+
+    private var statusScopedTickets: [SupportTicket] {
+        monthScopedTickets.filter { t in
+            switch filterStatus {
+            case "OPEN": return t.isOpen
+            case "CLOSED": return t.isClosed
+            default: return true
+            }
+        }
+    }
+
     // MARK: - TAB COUNTS (3 TABS: ALL, OPEN, CLOSED)
     public var allCount: Int {
-        scopedTickets.count
+        monthScopedTickets.count
     }
 
     public var openCount: Int {
-        scopedTickets.filter { $0.isOpen }.count
+        monthScopedTickets.filter { $0.isOpen }.count
     }
 
     public var closedCount: Int {
-        scopedTickets.filter { $0.isClosed }.count
+        monthScopedTickets.filter { $0.isClosed }.count
     }
 
     public func isEmailTicket(_ t: SupportTicket) -> Bool {
@@ -525,40 +592,32 @@ public class SupportViewModel: ObservableObject {
     }
 
     public var appCount: Int {
-        scopedTickets.filter { t in
+        statusScopedTickets.filter { t in
             !isEmailTicket(t) && !isZaloTicket(t) && !isDeptTicket(t)
         }.count
     }
 
     public var emailCount: Int {
-        scopedTickets.filter { t in
+        statusScopedTickets.filter { t in
             isEmailTicket(t)
         }.count
     }
 
     public var zaloCount: Int {
-        scopedTickets.filter { t in
+        statusScopedTickets.filter { t in
             isZaloTicket(t)
         }.count
     }
 
     public var deptCount: Int {
-        scopedTickets.filter { t in
+        statusScopedTickets.filter { t in
             !isEmailTicket(t) && !isZaloTicket(t) && isDeptTicket(t)
         }.count
     }
 
     // MARK: - FILTERED TICKETS BY STATUS, CHANNEL & SEARCH
     public var filteredTickets: [SupportTicket] {
-        let baseList = scopedTickets
-
-        let statusFiltered = baseList.filter { t in
-            switch filterStatus {
-            case "OPEN": return t.isOpen
-            case "CLOSED": return t.isClosed
-            default: return true // "ALL"
-            }
-        }
+        let statusFiltered = statusScopedTickets
 
         let channelFiltered = statusFiltered.filter { t in
             let isEm = isEmailTicket(t)

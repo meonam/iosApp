@@ -218,9 +218,63 @@ public struct SupportHubView: View {
     @ViewBuilder
     private var desktopHeaderAndFilterBar: some View {
         VStack(spacing: 8) {
-            // Hàng 1: 4 Tabs Trạng thái (Segmented Tabs nền xám bo tròn chuẩn Android Image 3)
+            // Hàng 0: Bộ chọn Tháng (Mặc định Tháng hiện tại + giữ phiếu tồn chưa đóng)
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Button(action: { viewModel.shiftSelectedMonth(by: -1) }) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Color.appSecondaryDarkBlue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                    }
+                    Text("📅 \(viewModel.selectedMonthLabel)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color.appSecondaryDarkBlue)
+                    let canNext = viewModel.selectedMonthKey != "ALL" && viewModel.selectedMonthKey < viewModel.currentVnMonthKey
+                    Button(action: { if canNext { viewModel.shiftSelectedMonth(by: 1) } }) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(canNext ? Color.appSecondaryDarkBlue : Color.gray.opacity(0.35))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                    }
+                    .disabled(!canNext)
+                }
+                Spacer()
+                if viewModel.selectedMonthKey != viewModel.currentVnMonthKey {
+                    Button(action: { viewModel.selectedMonthKey = viewModel.currentVnMonthKey }) {
+                        Text("Tháng này")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Color(hex: "#0284C7"))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: "#E0F2FE"))
+                            .cornerRadius(6)
+                    }
+                }
+                Button(action: {
+                    viewModel.selectedMonthKey = viewModel.selectedMonthKey == "ALL" ? viewModel.currentVnMonthKey : "ALL"
+                }) {
+                    Text(viewModel.selectedMonthKey == "ALL" ? "Tất cả ✓" : "Tất cả")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(viewModel.selectedMonthKey == "ALL" ? .white : Color.appTextSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(viewModel.selectedMonthKey == "ALL" ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
+                        .cornerRadius(6)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.appSurface)
+            .cornerRadius(9)
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.appCardBorder, lineWidth: 1))
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+
+            // Hàng 1: 3 Tabs Trạng thái
             statusTabsRow
-                .padding(.top, 6)
 
             // Hàng 2: Omni-Channel Filter Chips (Tất cả, App, Email, Phòng ban - bỏ Zalo)
             omniChannelChipsRow
