@@ -1332,14 +1332,12 @@ struct KtvDetailSheet: View {
                 .padding(.bottom, 20)
 
             HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(ktv.isOnline ? Color(hex: "#10B981") : Color(hex: "#64748B"))
-                        .frame(width: 58, height: 58)
-                    Image(systemName: ktv.isSpecialist ? "star.fill" : "person.fill")
-                        .font(.system(size: 26))
-                        .foregroundColor(.white)
-                }
+                UserAvatarView(
+                    avatarUrl: nil,
+                    size: 58,
+                    borderColor: ktv.isOnline ? Color(hex: "#10B981") : Color(hex: "#64748B"),
+                    borderWidth: 2
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {

@@ -61,18 +61,13 @@ public struct CallView: View {
                             .opacity(isPulsing ? 0.0 : 0.8)
                     }
                     
-                    Circle()
-                        .fill(callManager.callState == .connected ? Color(hex: "#059669") : Color(hex: "#1D4ED8"))
-                        .frame(width: 120, height: 120)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.8), lineWidth: 3)
-                        )
-                        .shadow(color: (callManager.callState == .connected ? Color.green : Color.blue).opacity(0.5), radius: 16)
-                    
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 52))
-                        .foregroundColor(.white)
+                    UserAvatarView(
+                        avatarUrl: nil,
+                        size: 120,
+                        borderColor: callManager.callState == .connected ? Color(hex: "#34D399") : Color.white.opacity(0.85),
+                        borderWidth: 3
+                    )
+                    .shadow(color: (callManager.callState == .connected ? Color.green : Color.blue).opacity(0.5), radius: 16)
                 }
                 .onAppear {
                     withAnimation(Animation.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {

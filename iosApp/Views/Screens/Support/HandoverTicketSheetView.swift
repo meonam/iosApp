@@ -368,14 +368,12 @@ public struct HandoverTicketSheetView: View {
             errorMessage = ""
         }) {
             HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(isSelected ? Color(hex: "#4F46E5") : Color.appSurfaceVariant)
-                        .frame(width: 32, height: 32)
-                    Text(tech.name.prefix(1).uppercased())
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(isSelected ? .white : Color.appTextSecondary)
-                }
+                UserAvatarView(
+                    avatarUrl: nil,
+                    size: 32,
+                    borderColor: isSelected ? Color(hex: "#4F46E5") : Color(hex: "#CBD5E1"),
+                    borderWidth: isSelected ? 1.5 : 0.75
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {

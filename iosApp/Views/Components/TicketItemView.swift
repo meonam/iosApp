@@ -1,5 +1,40 @@
 import SwiftUI
 
+struct UserAvatarView: View {
+    let avatarUrl: String?
+    var size: CGFloat = 36
+    var borderColor: Color = Color(hex: "#E2E8F0")
+    var borderWidth: CGFloat = 0.75
+
+    var body: some View {
+        let trimmed = (avatarUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        Group {
+            if !trimmed.isEmpty, let url = URL(string: trimmed) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    default:
+                        Image("default_user_logo")
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
+            } else {
+                Image("default_user_logo")
+                    .resizable()
+                    .scaledToFill()
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.white)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(borderColor, lineWidth: borderWidth))
+    }
+}
+
 // MARK: - 1:1 TICKET ITEM CARD VIEW (ĐỒNG BỘ 1:1 ANDROID TICKET ITEM CARD & DESKTOP)
 public struct TicketItemView: View {
     let ticket: SupportTicket
@@ -150,14 +185,12 @@ public struct TicketItemView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     // ── TẦNG 1: Avatar nhỏ + Tên người gửi (riêng 1 hàng) + Giờ + Nút Ẩn/Hiện / Xóa ──
                     HStack(spacing: 5) {
-                        Circle()
-                            .fill(isOpen ? Color.appPrimaryPink.opacity(0.12) : Color.appSurfaceVariant)
-                            .frame(width: 18, height: 18)
-                            .overlay(
-                                Image(systemName: "person.fill")
-                                    .font(.system(size: 9.5))
-                                    .foregroundColor(isOpen ? Color.appPrimaryPink : Color.appTextSecondary)
-                            )
+                        UserAvatarView(
+                            avatarUrl: nil,
+                            size: 18,
+                            borderColor: isOpen ? Color.appPrimaryPink.opacity(0.35) : Color(hex: "#CBD5E1"),
+                            borderWidth: 0.75
+                        )
 
                         Text(creatorText)
                             .font(.system(size: 11.5, weight: .bold))

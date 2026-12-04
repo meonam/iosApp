@@ -72,19 +72,13 @@ public struct IncomingCallBannerView: View {
                         .scaleEffect(isPulsing ? 1.15 : 0.98)
                         .opacity(isPulsing ? 0.2 : 0.9)
 
-                    Circle()
-                        .fill(LinearGradient(
-                            colors: [Color.green.opacity(0.8), Color.blue.opacity(0.8)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ))
-                        .frame(width: 110, height: 110)
-                        .shadow(color: .green.opacity(0.5), radius: 12, x: 0, y: 6)
-
-                    Image(systemName: "phone.fill")
-                        .font(.system(size: 44))
-                        .foregroundColor(.white)
-                        .rotationEffect(.degrees(isPulsing ? 15 : -15))
+                    UserAvatarView(
+                        avatarUrl: nil,
+                        size: 110,
+                        borderColor: Color.green.opacity(0.85),
+                        borderWidth: 3
+                    )
+                    .shadow(color: .green.opacity(0.5), radius: 12, x: 0, y: 6)
                 }
                 .onAppear {
                     withAnimation(Animation.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {

@@ -396,12 +396,12 @@ public struct AttendanceCheckInView: View {
 
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                ZStack {
-                    Circle().fill(Color.white.opacity(0.22)).frame(width: 30, height: 30)
-                    Text(initials.isEmpty ? "NV" : initials)
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(.white)
-                }
+                UserAvatarView(
+                    avatarUrl: viewModel.user.avatarUrl,
+                    size: 30,
+                    borderColor: Color.white.opacity(0.75),
+                    borderWidth: 1.2
+                )
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(displayName)
@@ -1067,22 +1067,12 @@ public struct AttendanceCheckInView: View {
             // Thông tin nhân viên (Nền kính mờ Color.white.opacity(0.18))
             HStack(spacing: 10) {
                 // Avatar
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.25))
-                        .frame(width: 36, height: 36)
-
-                    let displayName = viewModel.userName.isEmpty ? viewModel.user.email : viewModel.userName
-                    let initials = displayName.components(separatedBy: " ")
-                        .compactMap { $0.first }
-                        .suffix(2)
-                        .map { String($0) }
-                        .joined()
-
-                    Text(initials.isEmpty ? "NV" : initials)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
-                }
+                UserAvatarView(
+                    avatarUrl: viewModel.user.avatarUrl,
+                    size: 36,
+                    borderColor: Color.white.opacity(0.8),
+                    borderWidth: 1.5
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {

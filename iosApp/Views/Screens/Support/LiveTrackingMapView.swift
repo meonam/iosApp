@@ -1121,15 +1121,12 @@ public struct LiveTrackingMapView: View {
         return VStack(spacing: 12) {
             // ROW 1: Avatar + Thông tin
             HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(isAssignedTech ? (isSpecialist ? Color(hex: "#7C3AED") : Color(hex: "#00796B")) : Color(hex: "#002A8F"))
-                        .frame(width: 44, height: 44)
-
-                    Text(String(displayName.prefix(1)).uppercased())
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(.white)
-                }
+                UserAvatarView(
+                    avatarUrl: nil,
+                    size: 44,
+                    borderColor: isAssignedTech ? (isSpecialist ? Color(hex: "#7C3AED") : Color(hex: "#00796B")) : Color(hex: "#002A8F"),
+                    borderWidth: 1.5
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(displayName)

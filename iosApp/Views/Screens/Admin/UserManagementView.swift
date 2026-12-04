@@ -1192,14 +1192,12 @@ public struct UserManagementView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         // User Header
                         HStack(spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.appSecondaryDarkBlue.opacity(0.12))
-                                    .frame(width: 48, height: 48)
-                                Text(String(user.fullName.prefix(1)).uppercased())
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundColor(Color.appSecondaryDarkBlue)
-                            }
+                            UserAvatarView(
+                                avatarUrl: user.avatarUrl,
+                                size: 48,
+                                borderColor: Color.appSecondaryDarkBlue.opacity(0.25),
+                                borderWidth: 1.2
+                            )
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(user.fullName)

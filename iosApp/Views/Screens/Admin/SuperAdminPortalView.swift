@@ -632,15 +632,12 @@ struct CompanyUserAuditSheet: View {
                     List {
                         ForEach(filteredUsers) { u in
                             HStack(alignment: .center, spacing: 10) {
-                                Circle()
-                                    .fill(u.isBillable ? Color(hex: "#DCFCE7") : Color(hex: "#FEF3C7"))
-                                    .frame(width: 36, height: 36)
-                                    .overlay(
-                                        Text(String(u.name.prefix(1)).uppercased())
-                                            .font(.caption)
-                                            .fontWeight(.bold)
-                                            .foregroundColor(u.isBillable ? Color(hex: "#15803D") : Color(hex: "#B45309"))
-                                    )
+                                UserAvatarView(
+                                    avatarUrl: nil,
+                                    size: 36,
+                                    borderColor: u.isBillable ? Color(hex: "#86EFAC") : Color(hex: "#FCD34D"),
+                                    borderWidth: 1.2
+                                )
                                 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(u.name)

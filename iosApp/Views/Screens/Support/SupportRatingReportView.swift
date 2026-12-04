@@ -378,12 +378,12 @@ public struct SupportRatingReportView: View {
     
     private func ktvRow(_ stat: KtvStat) -> some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Color.appPrimary.opacity(0.1)).frame(width: 40, height: 40)
-                Text(String(stat.name.prefix(1)).uppercased())
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(.appPrimary)
-            }
+            UserAvatarView(
+                avatarUrl: nil,
+                size: 40,
+                borderColor: Color.appPrimary.opacity(0.25),
+                borderWidth: 1
+            )
             
             VStack(alignment: .leading, spacing: 4) {
                 Text(stat.name)
