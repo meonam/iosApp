@@ -56,6 +56,7 @@ public struct TicketChatDetailView: View {
     @State private var showChangePriorityDialog: Bool = false
     @State private var isHeaderExpanded: Bool = false
     @State private var showNotifLogPanel: Bool = false
+    @State private var overviewCollapsed: Bool = false
     @State private var chatFilterOnlySystem: Bool = false
 
     // SLA countdown timer
@@ -1283,6 +1284,7 @@ public struct TicketChatDetailView: View {
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        if sysNotifMessages.count >= 2 {
                         Button(action: { withAnimation { showNotifLogPanel.toggle() } }) {
                             Text(showNotifLogPanel ? "▲" : "▾")
                                 .font(.system(size: 11, weight: .bold))
@@ -1292,6 +1294,7 @@ public struct TicketChatDetailView: View {
                                 .background(showNotifLogPanel ? Color(hex: "#0369A1") : Color.white)
                                 .cornerRadius(6)
                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BAE6FD"), lineWidth: 1))
+                        }
                         }
                         Button(action: { chatFilterOnlySystem.toggle() }) {
                             Text(chatFilterOnlySystem ? "💬 Tất cả" : "🔔 Chỉ TB")
@@ -1304,7 +1307,7 @@ public struct TicketChatDetailView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#CBD5E1"), lineWidth: 1))
                         }
                     }
-                    if showNotifLogPanel {
+                    if showNotifLogPanel && sysNotifMessages.count >= 2 {
                         Divider().background(Color(hex: "#BAE6FD"))
                         ScrollView {
                             VStack(spacing: 4) {
@@ -1474,15 +1477,13 @@ public struct TicketChatDetailView: View {
 
             // Tiêu đề & Nội dung mô tả sự cố (LẤY NỘI DUNG GỐC CỦA NGƯỜI YÊU CẦU, TUYỆT ĐỐI KHÔNG LẤY TIN ĐIỀU PHỐI / HỆ THỐNG)
             VStack(alignment: .leading, spacing: 4) {
-                if !currentTicket.subject.isEmpty {
-                    HStack(alignment: .top, spacing: 6) {
-                        Text("📌 Tiêu đề:")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color.appSecondaryDarkBlue)
-                        Text(currentTicket.subject)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color.appTextPrimary)
-                    }
+                Button(action: { withAnimation { overviewCollapsed.toggle() } }) {
+                    Text(overviewCollapsed ? "📝 Xem nội dung gốc ▾" : "⤢ Thu gọn nội dung gốc ▴")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(Color(hex: "#0369A1"))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color(hex: "#E0F2FE"))
+                        .cornerRadius(6)
                 }
                 if !effectiveInitialMsg.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1490,6 +1491,7 @@ public struct TicketChatDetailView: View {
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(Color(hex: "#D97706"))
                         Text(effectiveInitialMsg)
+                            .lineLimit(overviewCollapsed ? 2 : nil)
                             .font(.system(size: 11.5))
                             .foregroundColor(Color.appTextPrimary)
                             .lineSpacing(3)
