@@ -141,20 +141,34 @@ public struct SpecialistTeam: Identifiable, Codable, Hashable {
     }
 }
 
+public struct SpecialistAppGroupInfo: Hashable, Codable {
+    public var appName: String
+    public var memberEmails: [String]
+    public var leaderEmail: String
+
+    public init(appName: String, memberEmails: [String] = [], leaderEmail: String = "") {
+        self.appName = appName
+        self.memberEmails = memberEmails
+        self.leaderEmail = leaderEmail
+    }
+}
+
 // MARK: - SPECIALIST TEAM INFO & DEFAULTS (ĐỒNG BỘ 1:1 VỚI ANDROID SPECIALISTTEAMDEFAULTS)
 public struct SpecialistTeamInfo: Identifiable, Hashable, Codable {
     public var teamId: String
     public var teamName: String
     public var applications: [String]
+    public var appGroups: [SpecialistAppGroupInfo]
     public var description: String
 
     public var id: String { teamId }
     public var name: String { teamName }
 
-    public init(teamId: String, teamName: String, applications: [String] = [], description: String = "") {
+    public init(teamId: String, teamName: String, applications: [String] = [], appGroups: [SpecialistAppGroupInfo] = [], description: String = "") {
         self.teamId = teamId
         self.teamName = teamName
         self.applications = applications
+        self.appGroups = appGroups
         self.description = description
     }
 }

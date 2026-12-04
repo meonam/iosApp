@@ -3304,8 +3304,29 @@ public class SupportViewModel: ObservableObject {
                         let teamId = DatabaseHelper.getString(fields["teamId"] as? [String: Any]).isEmpty ? id : DatabaseHelper.getString(fields["teamId"] as? [String: Any])
                         let teamName = DatabaseHelper.getString(fields["teamName"] as? [String: Any]).isEmpty ? (DatabaseHelper.getString(fields["name"] as? [String: Any]).isEmpty ? teamId : DatabaseHelper.getString(fields["name"] as? [String: Any])) : DatabaseHelper.getString(fields["teamName"] as? [String: Any])
                         let apps = DatabaseHelper.getStringArray(fields["applications"] as? [String: Any])
+                        var parsedGroups: [SpecialistAppGroupInfo] = []
+                        if let agField = fields["appGroups"] as? [String: Any],
+                           let arrVal = agField["arrayValue"] as? [String: Any],
+                           let values = arrVal["values"] as? [[String: Any]] {
+                            for v in values {
+                                if let mv = v["mapValue"] as? [String: Any],
+                                   let mf = mv["fields"] as? [String: Any] {
+                                    let aName = DatabaseHelper.getString(mf["appName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if aName.isEmpty { continue }
+                                    let members = DatabaseHelper.getStringArray(mf["memberEmails"] as? [String: Any])
+                                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                                        .filter { $0.contains("@") }
+                                    let leaderEm = DatabaseHelper.getString(mf["leaderEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    parsedGroups.append(SpecialistAppGroupInfo(appName: aName, memberEmails: members, leaderEmail: leaderEm))
+                                }
+                            }
+                        }
+                        var allApps = apps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        for g in parsedGroups where !allApps.contains(where: { $0.caseInsensitiveCompare(g.appName) == .orderedSame }) {
+                            allApps.append(g.appName)
+                        }
                         let desc = DatabaseHelper.getString(fields["description"] as? [String: Any])
-                        return SpecialistTeamInfo(teamId: teamId, teamName: teamName, applications: apps, description: desc)
+                        return SpecialistTeamInfo(teamId: teamId, teamName: teamName, applications: allApps, appGroups: parsedGroups, description: desc)
                     }.sorted { $0.teamName.localizedCaseInsensitiveCompare($1.teamName) == .orderedAscending }
 
                     if !dynamicTeams.isEmpty {

@@ -162,48 +162,56 @@ public struct DispatchTicketSheet: View {
     }
 
     private var specialistsInTeam: [User] {
-        let teamName = currentSpecialistTeam.name
+        let teamName = currentSpecialistTeam.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let allStaff = viewModel.allStaffList
+
+        let cleanSelectedApp = selectedApp.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchedAppGroup = !cleanSelectedApp.isEmpty
+            ? currentSpecialistTeam.appGroups.first { $0.appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(cleanSelectedApp) == .orderedSame }
+            : nil
+        let appGroupEmails = Set(
+            (matchedAppGroup?.memberEmails ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { $0.contains("@") }
+        )
+        let teamAllGroupEmails = Set(
+            currentSpecialistTeam.appGroups
+                .flatMap { $0.memberEmails }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { $0.contains("@") }
+        )
+
         let matched = allStaff.filter { u in
             let uEmail = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let isValidEmail = uEmail.contains("@") && !uEmail.hasPrefix("device_")
             if !isValidEmail { return false }
+            let rUpper = u.role.uppercased()
+            if rUpper.contains("HELPDESK") || rUpper.contains("ADMIN") { return false }
+
+            // Ưu tiên 1: Nếu đã chọn Ứng dụng cụ thể và nhóm ứng dụng có danh sách thành viên -> CHỈ hiển thị đúng thành viên nhóm đó
+            if !appGroupEmails.isEmpty {
+                return appGroupEmails.contains(uEmail)
+            }
+
             let uDept = u.departmentId.trimmingCharacters(in: .whitespacesAndNewlines)
             let uDonVi = u.donVi.trimmingCharacters(in: .whitespacesAndNewlines)
             let uKv = u.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines)
             let uTeam = u.toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines)
-            let r = u.role.lowercased()
-            let isSpec = r == "chuyenvien" || r == "specialist"
+            let isSpec = rUpper.contains("CHUYENVIEN") || rUpper.contains("SPECIALIST")
 
-            return uTeam.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
-                   uKv.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
-                   uDept.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
-                   (!teamName.isEmpty && (
-                       uDept.localizedCaseInsensitiveContains(teamName) ||
-                       teamName.localizedCaseInsensitiveContains(uDept) ||
-                       uDonVi.localizedCaseInsensitiveContains(teamName) ||
-                       uKv.localizedCaseInsensitiveContains(teamName)
-                   )) ||
-                   (isSpec && selectedSpecialistTeamId.isEmpty)
+            if !selectedSpecialistTeamId.isEmpty {
+                if teamAllGroupEmails.contains(uEmail) { return true }
+                return uTeam.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
+                       uKv.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
+                       uDept.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame ||
+                       (!teamName.isEmpty && !uDept.isEmpty && (uDept.localizedCaseInsensitiveContains(teamName) || teamName.localizedCaseInsensitiveContains(uDept))) ||
+                       (!teamName.isEmpty && !uDonVi.isEmpty && uDonVi.localizedCaseInsensitiveContains(teamName)) ||
+                       (!teamName.isEmpty && !uKv.isEmpty && uKv.localizedCaseInsensitiveContains(teamName))
+            }
+            return isSpec || uTeam.uppercased().hasPrefix("TO_")
         }
 
-        let list = !matched.isEmpty ? matched : allStaff.filter { u in
-            let uEmail = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let isValidEmail = uEmail.contains("@") && !uEmail.hasPrefix("device_")
-            if !isValidEmail { return false }
-            let uDept = u.departmentId.trimmingCharacters(in: .whitespacesAndNewlines)
-            let uDonVi = u.donVi.trimmingCharacters(in: .whitespacesAndNewlines)
-            let r = u.role.uppercased()
-
-            return uDept.localizedCaseInsensitiveContains("CNTT") ||
-                   uDept.localizedCaseInsensitiveContains("PCNTT") ||
-                   uDonVi.localizedCaseInsensitiveContains("CNTT") ||
-                   uDonVi.localizedCaseInsensitiveContains("PCNTT") ||
-                   r.contains("ADMIN") ||
-                   r.contains("CHUYENVIEN") ||
-                   r.contains("SPECIALIST") ||
-                   r.contains("STAFF")
-        }
+        let list = matched
 
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         return list.sorted { a, b in
