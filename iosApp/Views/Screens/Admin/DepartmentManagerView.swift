@@ -573,7 +573,7 @@ public struct DepartmentManagerView: View {
                                 editManagerName = ""
                             }
                             Divider()
-                            ForEach(viewModel.allUsers) { u in
+                            ForEach(Array(viewModel.allUsers.prefix(50))) { u in
                                 Button("\(u.fullName.isEmpty ? u.email : u.fullName) (\(u.email))") {
                                     editManagerEmail = u.email
                                     editManagerName = u.fullName.isEmpty ? u.email : u.fullName

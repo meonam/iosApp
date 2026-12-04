@@ -646,8 +646,7 @@ public struct DispatchTicketSheet: View {
                             let isSelected = selectedTechEmail == tech.email
                             let workload = viewModel.getActiveTicketCount(email: tech.email)
                             let isMatchingCluster = !ticketCluster.isEmpty &&
-                                (WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == WorkingHoursHelper.normalizeClusterCode(ticketCluster) ||
-                                 tech.maKhuVuc.localizedCaseInsensitiveContains(ticketCluster))
+                                WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == WorkingHoursHelper.normalizeClusterCode(ticketCluster)
 
                             Button(action: {
                                 selectedTechEmail = tech.email

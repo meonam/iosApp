@@ -19,7 +19,13 @@ public class SupportViewModel: ObservableObject {
         set { filterStatus = newValue }
     }
     @Published public var filterSource: String = "ALL" // "ALL", "APP", "ZALO", "EMAIL", "DEPARTMENT"
-    @Published public var selectedMonthKey: String = SupportViewModel.currentVnMonthString()
+    @Published public var selectedMonthKey: String = SupportViewModel.currentVnMonthString() {
+        didSet {
+            if oldValue != selectedMonthKey {
+                fetchTicketsSilent()
+            }
+        }
+    }
     @Published public var searchQuery: String = ""
 
     public static func currentVnMonthString() -> String {
@@ -900,7 +906,30 @@ public class SupportViewModel: ObservableObject {
         var responseData: Data? = nil
         var isSuccess = false
 
-        if let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
+        // Ưu tiên truy vấn SQL trực tiếp theo tháng (month=YYYY-MM&includeOpen=1|0) giống 100% Web/Desktop/Android (< 200ms, không bị sót phiếu tháng cũ)
+        let activeMonth = await MainActor.run { self.selectedMonthKey }
+        if activeMonth != "ALL", activeMonth.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
+            let incParam = (activeMonth == Self.currentVnMonthString()) ? "1" : "0"
+            let monthUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=1500&month=\(activeMonth)&includeOpen=\(incParam)"
+            if let monthUrl = URL(string: monthUrlStr) {
+                var monthReq = URLRequest(url: monthUrl)
+                if !idToken.isEmpty {
+                    monthReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                }
+                if let (mData, mHttp) = await DatabaseHelper.executeSafeRequest(monthReq),
+                   mHttp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
+                   let docs = json["documents"] as? [[String: Any]] {
+                    let wrappedDocs = docs.map { ["document": $0] }
+                    if let wrappedData = try? JSONSerialization.data(withJSONObject: wrappedDocs) {
+                        responseData = wrappedData
+                        isSuccess = true
+                    }
+                }
+            }
+        }
+
+        if !isSuccess, let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
            httpResponse.statusCode == 200 {
             responseData = data
             isSuccess = true

@@ -749,7 +749,16 @@ public struct TicketChatDetailView: View {
                         .cornerRadius(4)
                 }
 
-                // Điểm đánh giá sao nếu có
+                // Điểm đánh giá sao nếu có (+ Điểm đợt 1 nếu Reopen — đồng bộ Android)
+                if ticket.previousRating > 0 && ticket.reopenCount > 0 {
+                    Text("⭐ Đợt 1: \(ticket.previousRating)★")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(Color(hex: "#64748B"))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color(hex: "#F1F5F9"))
+                        .cornerRadius(4)
+                }
                 if ticket.rating > 0 {
                     Text("⭐ \(ticket.rating)/5")
                         .font(.system(size: 9.5, weight: .bold))
@@ -1090,13 +1099,15 @@ public struct TicketChatDetailView: View {
                 }
             }
 
-            // ── Banner 4: Nghiệm thu & Đánh giá 5 sao (cho Người tạo khi RESOLVED & chưa đánh giá) ──
-            if isResolved && currentTicket.effectiveRating == 0 && currentTicket.hasAssignee && !currentTicket.isSelfResolved && !currentTicket.isInvalid {
-                VStack(spacing: 6) {
+            // ── Banner 4: Nghiệm thu & Đánh giá 5 sao (Đồng bộ 100% Web / Desktop / Android cho cả Người tạo & HelpDesk/Admin) ──
+            if isResolved && currentTicket.hasAssignee && !currentTicket.isSelfResolved && !currentTicket.isInvalid {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundColor(Color(hex: "#10B981"))
-                        Text(currentTicket.isSpecialistAssigned ? "Chuyên viên đã báo cáo hoàn thành sự cố" : "Kỹ thuật viên đã báo cáo hoàn thành sự cố")
+                        let rolePrefix = currentTicket.isSpecialistAssigned ? "Chuyên viên" : "KTV"
+                        let tName = !currentTicket.resolvedByName.isEmpty ? currentTicket.resolvedByName : (!currentTicket.assignedToName.isEmpty ? currentTicket.assignedToName : rolePrefix)
+                        Text("🛠️ \(rolePrefix) \(tName) đã báo xử lý xong!")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(Color(hex: "#065F46"))
                         Spacer()
@@ -1115,7 +1126,24 @@ public struct TicketChatDetailView: View {
                         }
                     }
 
-                    if isCreator {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    let isOver24h = currentTicket.resolvedAt > 0 && (nowMs - currentTicket.resolvedAt) >= 24 * 3600 * 1000
+                    let bannerSubtitle: String = {
+                        if currentTicket.effectiveRating > 0 {
+                            return "⭐ Người dùng đã đánh giá \(currentTicket.effectiveRating)/5★ • Sẵn sàng nghiệm thu & đóng phiếu"
+                        } else if currentTicket.reopenCount > 0 {
+                            return "🔄 Sự cố Reopen (Lần \(currentTicket.reopenCount)) • Chờ người dùng kiểm tra & nghiệm thu"
+                        } else if isOver24h {
+                            return "⏱️ Đã quá 24h kể từ khi báo xong (Tự động ghi nhận 5★)"
+                        } else {
+                            return "⏳ Chờ người dùng đánh giá chất lượng (Hệ thống tự đóng 5★ sau 24h)"
+                        }
+                    }()
+                    Text(bannerSubtitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(currentTicket.effectiveRating > 0 ? Color(hex: "#15803D") : Color(hex: "#B45309"))
+
+                    if isCreator && currentTicket.effectiveRating == 0 {
                         HStack {
                             Text("Vui lòng đánh giá để nghiệm thu đóng phiếu:")
                                 .font(.system(size: 11))
@@ -1131,10 +1159,28 @@ public struct TicketChatDetailView: View {
                             .background(Color(hex: "#D97706"))
                             .cornerRadius(6)
                         }
+                    } else if isAdminOrHelpDesk {
+                        HStack {
+                            Spacer()
+                            Button(action: { showCloseTicketAlert = true }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 12))
+                                    Text("Nghiệm thu & Đóng phiếu")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color(hex: "#059669"))
+                                .cornerRadius(6)
+                            }
+                        }
                     }
                 }
                 .padding(10)
                 .background(Color(hex: "#ECFDF5"))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#86EFAC"), lineWidth: 1))
                 .cornerRadius(8)
                 .padding(.horizontal, 12)
             }
@@ -1507,12 +1553,16 @@ public struct TicketChatDetailView: View {
                         }
                     }
 
-                    // Nhóm tệp tin & tài liệu khác
+                    // Nhóm tệp tin & tài liệu khác (kèm nhãn trạng thái quét virus đồng bộ 100% Web/Desktop/Android)
                     let fileAtts = allUnifiedAttachments.filter { $0.type.lowercased() != "image" && !$0.url.contains("image") }
                     if !fileAtts.isEmpty {
                         VStack(spacing: 4) {
                             ForEach(fileAtts) { att in
+                                let scanUp = att.scanStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                                let isInfected = scanUp == "INFECTED"
+                                let isPending = scanUp == "PENDING"
                                 Button(action: {
+                                    guard !isInfected else { return }
                                     if let url = URL(string: att.url) {
                                         UIApplication.shared.open(url)
                                     }
@@ -1531,16 +1581,26 @@ public struct TicketChatDetailView: View {
                                                 .font(.system(size: 9.5))
                                                 .foregroundColor(Color.gray)
                                         }
-                                        Image(systemName: "arrow.down.circle")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(Color.appPrimaryPink)
+                                        Text(isInfected ? "⚠️ Mã độc" : (isPending ? "⏳ Đang quét" : "🛡️ Đã quét sạch"))
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundColor(isInfected ? Color(hex: "#DC2626") : (isPending ? Color(hex: "#D97706") : Color(hex: "#059669")))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(isInfected ? Color(hex: "#FEE2E2") : (isPending ? Color(hex: "#FEF3C7") : Color(hex: "#ECFDF5")))
+                                            .cornerRadius(4)
+                                        if !isInfected {
+                                            Image(systemName: "arrow.down.circle")
+                                                .font(.system(size: 12))
+                                                .foregroundColor(Color.appPrimaryPink)
+                                        }
                                     }
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 5)
-                                    .background(Color.appSurfaceVariant)
+                                    .background(isInfected ? Color(hex: "#FEF2F2") : Color.appSurfaceVariant)
                                     .cornerRadius(6)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.appCardBorder, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(isInfected ? Color(hex: "#FCA5A5") : Color.appCardBorder, lineWidth: 1))
                                 }
+                                .disabled(isInfected)
                             }
                         }
                     }

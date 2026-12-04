@@ -241,7 +241,7 @@ public struct RegionManagerView: View {
                             .foregroundColor(Color.appTextPrimary)
                         if !viewModel.allUsers.isEmpty {
                             Menu {
-                                ForEach(viewModel.allUsers) { u in
+                                ForEach(Array(viewModel.allUsers.prefix(50))) { u in
                                     Button("\(u.fullName) (\(u.email))") {
                                         newRegionLeader = u.fullName
                                         if !u.phone.isEmpty { newRegionPhone = u.phone }

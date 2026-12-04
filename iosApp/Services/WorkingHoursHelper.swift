@@ -264,16 +264,16 @@ public enum WorkingHoursHelper {
             ktv.isOnline && ktv.lastActiveAt > 0 && (now - ktv.lastActiveAt) <= 15 * 60 * 1000
         }
 
-        // Nhóm A: KTV Online cùng Cụm
+        // Nhóm A: KTV Online cùng Cụm (so sánh chính xác ===, tránh khớp nhầm HCM1 với HCM1-1..4)
         let onlineClusterTechs = onlineTechs.filter { ktv in
             let c = normalizeClusterCode(ktv.maKhuVuc)
-            return c == cleanCluster || c.contains(cleanCluster) || cleanCluster.contains(c)
+            return !cleanCluster.isEmpty && c == cleanCluster
         }
 
         // Nhóm B: KTV thuộc Cụm vừa hoạt động trong vòng 15 phút (<= 900.000ms)
         let recentClusterTechs = ktvList.filter { ktv in
             let c = normalizeClusterCode(ktv.maKhuVuc)
-            let isSameCluster = (c == cleanCluster || c.contains(cleanCluster) || cleanCluster.contains(c))
+            let isSameCluster = (!cleanCluster.isEmpty && c == cleanCluster)
             return isSameCluster && ktv.lastActiveAt > 0 && (now - ktv.lastActiveAt) <= 15 * 60 * 1000
         }
 
@@ -333,10 +333,10 @@ public enum WorkingHoursHelper {
 
         let now = Int64(Date().timeIntervalSince1970 * 1000)
 
-        // Lọc KTV cùng Cụm
+        // Lọc KTV cùng Cụm (so sánh chính xác ===)
         let clusterTechs = ktvList.filter { ktv in
             let c = normalizeClusterCode(ktv.maKhuVuc)
-            return c == cleanCluster || c.contains(cleanCluster) || cleanCluster.contains(c)
+            return !cleanCluster.isEmpty && c == cleanCluster
         }
 
         let isSame = !clusterTechs.isEmpty
