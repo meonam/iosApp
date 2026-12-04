@@ -548,6 +548,8 @@ public struct CreateTicketSheetView: View {
     @State private var ticketScope: String = "UNIT" // "UNIT" or "DEPARTMENT"
     @State private var category: String = "HARDWARE"
     @State private var priority: String = "NORMAL"
+    @State private var selectedSpecialistTeamId: String = ""
+    @State private var selectedApplication: String = ""
     @State private var assetId: String = ""
     @State private var assetName: String = ""
     @State private var phone: String = ""
@@ -845,6 +847,54 @@ public struct CreateTicketSheetView: View {
                 Picker("Danh mục", selection: $category) {
                     ForEach(categories, id: \.0) { cat in
                         Text(cat.1).tag(cat.0)
+                    }
+                }
+
+                if (ticketScope == "DEPARTMENT" || category == "SOFTWARE") && !supportVM.specialistTeams.isEmpty {
+                    Menu {
+                        if ticketScope != "DEPARTMENT" {
+                            Button("-- Không chọn (KTV Đơn vị) --") {
+                                selectedSpecialistTeamId = ""
+                                selectedApplication = ""
+                            }
+                        }
+                        ForEach(supportVM.specialistTeams, id: \.teamId) { team in
+                            Section("📂 \(team.teamName)") {
+                                ForEach(team.applications, id: \.self) { app in
+                                    Button(app) {
+                                        selectedSpecialistTeamId = team.teamId
+                                        selectedApplication = app
+                                    }
+                                }
+                            }
+                        }
+                        if ticketScope == "DEPARTMENT" {
+                            Divider()
+                            Button("❓ Không rõ thuộc nhóm nào (Để HelpDesk phân loại)") {
+                                selectedSpecialistTeamId = ""
+                                selectedApplication = "__UNSURE__"
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(ticketScope == "DEPARTMENT" ? "Nhóm nghiệp vụ (*)" : "Phần mềm / Ứng dụng")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(Color(hex: "#0F766E"))
+                            Spacer()
+                            Text(
+                                selectedApplication == "__UNSURE__"
+                                    ? "❓ Để HelpDesk phân loại"
+                                    : (!selectedApplication.isEmpty
+                                       ? selectedApplication
+                                       : (ticketScope == "DEPARTMENT" ? "Chọn nhóm (*)" : "Không chọn"))
+                            )
+                            .font(.system(size: 13))
+                            .foregroundColor(selectedApplication.isEmpty ? .gray : Color.appTextPrimary)
+                            .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11))
+                                .foregroundColor(Color(hex: "#0F766E"))
+                        }
                     }
                 }
 
@@ -1166,7 +1216,9 @@ public struct CreateTicketSheetView: View {
                 gpsLat: 0.0,
                 gpsLng: 0.0,
                 scope: ticketScope,
-                attachments: uploadedAttachments
+                attachments: uploadedAttachments,
+                assignedApplication: selectedApplication.trimmingCharacters(in: .whitespacesAndNewlines),
+                requestedSpecialistTeamId: selectedSpecialistTeamId.trimmingCharacters(in: .whitespacesAndNewlines)
             ) { success in
                 DispatchQueue.main.async {
                     self.isSubmitting = false

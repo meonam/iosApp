@@ -1245,7 +1245,9 @@ public class SupportViewModel: ObservableObject {
         donVi: String = "",
         gpsLat: Double = 0.0,
         gpsLng: Double = 0.0,
-        scope: String = "UNIT"
+        scope: String = "UNIT",
+        assignedApplication: String = "",
+        requestedSpecialistTeamId: String = ""
     ) async -> String? {
         // Kiểm tra quyền tạo ticket: Kỹ thuật viên (KTV), Chuyên viên, Helpdesk, Admin không được tạo phiếu mới
         guard user.canCreateTicket else {
@@ -1332,7 +1334,16 @@ public class SupportViewModel: ObservableObject {
         let offHoursCheck = WorkingHoursHelper.isHelpdeskOffHours(date: Date(), slaConfig: self.slaConfig)
         var autoDispatchedTech: AutoDispatchedTechnician? = nil
 
-        if self.slaConfig.enableAutoDispatchOffHours && !offHoursCheck.isBusinessHours {
+        let trimmedApp = assignedApplication.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedApp.isEmpty {
+            fields["assignedApplication"] = ["stringValue": trimmedApp]
+        }
+        let trimmedTeamId = requestedSpecialistTeamId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTeamId.isEmpty && trimmedApp.uppercased() != "__UNSURE__" {
+            fields["requestedSpecialistTeamId"] = ["stringValue": trimmedTeamId]
+        }
+
+        if self.slaConfig.enableAutoDispatchOffHours && !offHoursCheck.isBusinessHours && scope != "DEPARTMENT" && trimmedApp.isEmpty {
             let targetCluster = WorkingHoursHelper.resolveUnitCluster(units: self.companyUnits, donViName: effectiveDonVi)
             var workloadMap: [String: Int] = [:]
             for ktv in self.ktvTechnicians {
@@ -1443,6 +1454,8 @@ public class SupportViewModel: ObservableObject {
         gpsLng: Double = 0.0,
         scope: String = "UNIT",
         attachments: [AttachmentItem] = [],
+        assignedApplication: String = "",
+        requestedSpecialistTeamId: String = "",
         completion: ((Bool) -> Void)? = nil
     ) {
         let msg = !message.isEmpty ? message : initialMessage
@@ -1460,7 +1473,9 @@ public class SupportViewModel: ObservableObject {
                 donVi: donVi,
                 gpsLat: gpsLat,
                 gpsLng: gpsLng,
-                scope: scope
+                scope: scope,
+                assignedApplication: assignedApplication,
+                requestedSpecialistTeamId: requestedSpecialistTeamId
             )
             DispatchQueue.main.async {
                 completion?(res != nil)
