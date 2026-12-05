@@ -3338,9 +3338,18 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    // MARK: - STAFF & SPECIALIST TEAMS FETCH (Đồng bộ 1:1 Android AndroidDispatchDialog)
-    public func fetchStaffAndSpecialistTeams() {
-        isLoadingStaff = true
+    // MARK: - STAFF & SPECIALIST TEAMS FETCH (Đồng bộ 1:1 Android AndroidDispatchDialog, có cache & không chặn UI)
+    private var lastStaffFetchAtMs: Int64 = 0
+    public func fetchStaffAndSpecialistTeams(force: Bool = false) {
+        let nowCheck = Int64(Date().timeIntervalSince1970 * 1000)
+        if !force && !allStaffList.isEmpty && !specialistTeams.isEmpty && (nowCheck - lastStaffFetchAtMs) < 120_000 {
+            return
+        }
+        // Chỉ hiện spinner khi chưa có dữ liệu cache (chuyển tab Chuyên viên tức thì!)
+        if allStaffList.isEmpty {
+            isLoadingStaff = true
+        }
+        lastStaffFetchAtMs = nowCheck
         Task {
             let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -3454,18 +3463,31 @@ public class SupportViewModel: ObservableObject {
                 toNghiepVu = maKhuVuc
             }
 
-            let lastActiveAt = DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any])
+            let roleStr = DatabaseHelper.getString(fields["role"] as? [String: Any]).isEmpty ? "STAFF" : DatabaseHelper.getString(fields["role"] as? [String: Any])
+            let rUp = roleStr.uppercased()
+            let dUp = finalDept.uppercased()
+            let isDispatchStaff = !toNghiepVu.isEmpty || !maKhuVuc.isEmpty ||
+                rUp.contains("KTV") || rUp.contains("TECH") || rUp.contains("KYTHUAT") || rUp.contains("KỸ THUẬT") ||
+                rUp.contains("SPECIALIST") || rUp.contains("CHUYENVIEN") || rUp.contains("CHUYÊN VIÊN") ||
+                rUp.contains("HELPDESK") || rUp.contains("ADMIN") ||
+                dUp.contains("IT") || dUp.hasPrefix("TO_") || dUp.contains("NGHIỆP VỤ") || dUp.contains("NGHIEP VU")
+            guard isDispatchStaff else { return nil }
+
+            let lastActiveAt = DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any]) > 0
+                ? DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any])
+                : DatabaseHelper.getInt64(fields["lastActive"] as? [String: Any])
             let rawOnline = DatabaseHelper.getBool(fields["isOnline"] as? [String: Any]) || DatabaseHelper.getBool(fields["online"] as? [String: Any])
             let isOnDuty = DatabaseHelper.getBool(fields["isOnDuty"] as? [String: Any])
             let onDutyShift = DatabaseHelper.getString(fields["onDutyShift"] as? [String: Any])
             let onDutySource = DatabaseHelper.getString(fields["onDutySource"] as? [String: Any])
             let onDutySince = DatabaseHelper.getInt64(fields["onDutySince"] as? [String: Any])
-            let isOnline = (rawOnline && (lastActiveAt > 0) && (nowMs - lastActiveAt <= 15 * 60 * 1000)) || isOnDuty
+            let onlineWindowMs = Int64(max(1, self.ktvOfflineViolationMinutes)) * 60 * 1000
+            let isOnline = rawOnline && (lastActiveAt > 0) && (nowMs - lastActiveAt <= onlineWindowMs)
 
             return User(
                 maNhanVien: DatabaseHelper.getString(fields["maNhanVien"] as? [String: Any]),
                 email: email,
-                role: DatabaseHelper.getString(fields["role"] as? [String: Any]).isEmpty ? "STAFF" : DatabaseHelper.getString(fields["role"] as? [String: Any]),
+                role: roleStr,
                 fullName: name.isEmpty ? (email.components(separatedBy: "@").first ?? "") : name,
                 phone: DatabaseHelper.getString(fields["phone"] as? [String: Any]),
                 donVi: DatabaseHelper.getString(fields["donVi"] as? [String: Any]),
@@ -3603,7 +3625,7 @@ public class SupportViewModel: ObservableObject {
             }
 
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-            let onlineWindowMs: Int64 = 15 * 60 * 1000 // 15 phút
+            let onlineWindowMs: Int64 = Int64(max(1, self.ktvOfflineViolationMinutes)) * 60 * 1000
 
             var result: [KtvOnlineLocation] = []
             for doc in docs {
@@ -3642,9 +3664,12 @@ public class SupportViewModel: ObservableObject {
                 }
 
                 let rawOnline = (fields["isOnline"] as? [String: Any])?["booleanValue"] as? Bool ?? false
-                let lastActiveAt = DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any])
+                let lastActiveAt = DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any]) > 0
+                    ? DatabaseHelper.getInt64(fields["lastActiveAt"] as? [String: Any])
+                    : DatabaseHelper.getInt64(fields["lastActive"] as? [String: Any])
                 let isOnDuty = (fields["isOnDuty"] as? [String: Any])?["booleanValue"] as? Bool ?? false
-                let isOnline = (rawOnline && (lastActiveAt > 0) && ((nowMs - lastActiveAt) < onlineWindowMs)) || isOnDuty
+                // Quy tắc 0 đồng bộ 100% Server / Web / Desktop / Android: chỉ tính Online khi có heartbeat thực tế trong ngưỡng
+                let isOnline = rawOnline && (lastActiveAt > 0) && ((nowMs - lastActiveAt) < onlineWindowMs)
 
                 let name = DatabaseHelper.getString(fields["fullName"] as? [String: Any]).isEmpty
                     ? DatabaseHelper.getString(fields["name"] as? [String: Any])

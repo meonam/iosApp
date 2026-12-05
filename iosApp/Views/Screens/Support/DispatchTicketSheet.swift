@@ -345,9 +345,13 @@ public struct DispatchTicketSheet: View {
                 }
             }
             .onAppear {
-                viewModel.fetchKtvTechnicians()
+                if viewModel.ktvLocations.isEmpty {
+                    viewModel.fetchKtvTechnicians()
+                }
                 viewModel.fetchStaffAndSpecialistTeams()
-                viewModel.fetchCompanyUnits()
+                if viewModel.companyUnits.isEmpty {
+                    viewModel.fetchCompanyUnits()
+                }
 
                 let detected = ticketCluster
                 if !detected.isEmpty && selectedCluster.isEmpty {
@@ -623,7 +627,7 @@ public struct DispatchTicketSheet: View {
                         .italic()
                         .padding(.vertical, 8)
                 } else {
-                    VStack(spacing: 8) {
+                    LazyVStack(spacing: 8) {
                         ForEach(Array(filteredTechs.prefix(50)), id: \.email) { (tech: KtvOnlineLocation) in
                             techRow(tech)
                         }
