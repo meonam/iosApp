@@ -75,16 +75,17 @@ public struct DispatchTicketSheet: View {
 
     private var allKnownClusterCodes: [String] {
         var set = Set<String>()
-        for ktv in viewModel.ktvTechnicians {
+        for ktv in viewModel.ktvTechnicians where !ktv.isSpecialist {
             let k = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if !k.isEmpty { set.insert(k) }
+            if !k.isEmpty && !k.hasPrefix("TO_") { set.insert(k) }
         }
         for unit in viewModel.companyUnits {
             let k = unit.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if !k.isEmpty { set.insert(k) }
+            if !k.isEmpty && !k.hasPrefix("TO_") { set.insert(k) }
         }
         if !ticketCluster.isEmpty {
-            set.insert(ticketCluster.uppercased())
+            let tc = ticketCluster.uppercased()
+            if !tc.hasPrefix("TO_") { set.insert(tc) }
         }
         let scoped = isLeaderScoped && !leaderParentCluster.isEmpty
             ? set.filter { $0.components(separatedBy: "-").first == leaderParentCluster }

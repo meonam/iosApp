@@ -17,6 +17,7 @@ public struct AttendanceCheckInView: View {
     @State private var showEarlyCheckoutSheet = false
     @State private var earlyCheckoutMinutes = 0
     @State private var earlyCheckoutReason = ""
+    @State private var showExtraDutyConfirmAlert = false
 
     public init(
         user: User,
@@ -149,6 +150,15 @@ public struct AttendanceCheckInView: View {
         }
         .sheet(isPresented: $showEarlyCheckoutSheet) {
             earlyCheckoutWarningSheetView
+        }
+        .alert("⚡ Xác nhận Trực tăng cường", isPresented: $showExtraDutyConfirmAlert) {
+            Button("Không", role: .cancel) { }
+            Button("Đồng ý (Check-in)") {
+                viewModel.setManualOnDuty(isOnDuty: true)
+                shiftGuardNotice = "⚡ Đã bật trực tăng cường — vui lòng bấm nút TĂNG CƯỜNG / VÀO CA để Check-in!"
+            }
+        } message: {
+            Text("Để được hệ thống ghi nhận trực tăng cường và tự động điều phối sự cố, bạn cần bật chế độ này và bấm CHECK-IN VÀO CA ngay sau đó. Nếu chưa Check-in sẽ không được tính là đang trực tăng cường. Bạn có muốn tiếp tục kích hoạt không?")
         }
         .onAppear {
             viewModel.loadInitialData()
@@ -716,7 +726,7 @@ public struct AttendanceCheckInView: View {
                     .lineLimit(1)
                 Text(
                     isOnDutyNow ? "Tự động bật trong ca \(friendlyShift)" :
-                    (viewModel.isOnDuty ? "⚡ Đang mở nhận việc ngoài giờ" : "Gạt bật để nhận điều phối ngoài ca")
+                    (viewModel.isOnDuty ? "⚡ Chưa Check-in • Bấm TĂNG CƯỜNG để vào ca" : "Gạt bật & Check-in để trực tăng cường")
                 )
                 .font(.system(size: 10))
                 .foregroundColor(Color.appTextSecondary)
@@ -728,7 +738,13 @@ public struct AttendanceCheckInView: View {
             Toggle("", isOn: Binding(
                 get: { switchChecked },
                 set: { newVal in
-                    if switchEnabled { viewModel.setManualOnDuty(isOnDuty: newVal) }
+                    if switchEnabled {
+                        if newVal {
+                            showExtraDutyConfirmAlert = true
+                        } else {
+                            viewModel.setManualOnDuty(isOnDuty: false)
+                        }
+                    }
                 }
             ))
             .labelsHidden()
