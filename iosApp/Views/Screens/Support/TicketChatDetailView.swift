@@ -337,6 +337,14 @@ public struct TicketChatDetailView: View {
                 viewModel.fetchTicketsSilent()
             }
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onEnded { value in
+                    if value.startLocation.x < 30 && value.translation.width > 80 && abs(value.translation.height) < 60 {
+                        onBack()
+                    }
+                }
+        )
         .onDisappear {
             slaTimer?.invalidate()
             slaTimer = nil

@@ -574,7 +574,7 @@ public struct MainContainerView: View {
                     currentDestination = .supportRating
                 }
             )
-            .sheet(item: $selectedTicketForChat) { ticket in
+            .fullScreenCover(item: $selectedTicketForChat) { ticket in
                 TicketChatDetailView(
                     viewModel: supportViewModel,
                     ticket: ticket,

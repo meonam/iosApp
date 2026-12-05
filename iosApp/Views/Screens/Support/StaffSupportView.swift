@@ -209,7 +209,7 @@ public struct StaffSupportView: View {
                 }
             )
         }
-        .sheet(item: $selectedTicketForChat) { ticket in
+        .fullScreenCover(item: $selectedTicketForChat) { ticket in
             TicketChatDetailView(
                 viewModel: supportVM,
                 ticket: ticket,
