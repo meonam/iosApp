@@ -589,10 +589,23 @@ public struct EmployeeKpiReportView: View {
         let comp = cleanCompanyId
         let month = selectedMonth
 
-        // 0. Ưu tiên Server-Driven KPI Report API (Single Source of Truth, đã gồm snapshot chốt sổ + SLA 4 mức)
+        // 0. 100% Server-Driven KPI Report API + UserDefaults JSON Cache khi mất mạng (không tự tính cục bộ)
+        let cacheKey = "qltb_report_cache_v1.kpi.\(comp).\(month)"
+        var resolvedJson: [String: Any]? = nil
         if let encodedMonth = month.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
            let serverJson = await fetchJson(urlStr: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/kpi?month=\(encodedMonth)&periodType=MONTH"),
-           (serverJson["success"] as? Bool) == true,
+           (serverJson["success"] as? Bool) == true {
+            resolvedJson = serverJson
+            if let data = try? JSONSerialization.data(withJSONObject: serverJson) {
+                UserDefaults.standard.set(data, forKey: cacheKey)
+            }
+        }
+        if resolvedJson == nil,
+           let cachedData = UserDefaults.standard.data(forKey: cacheKey),
+           let cachedJson = try? JSONSerialization.jsonObject(with: cachedData) as? [String: Any] {
+            resolvedJson = cachedJson
+        }
+        if let serverJson = resolvedJson,
            let rawItems = serverJson["items"] as? [[String: Any]] {
             let parsed: [EmployeeKpiRow] = rawItems.enumerated().map { (idx, o) in
                 let isSpec = (o["isSpecialist"] as? Bool) ?? false
@@ -647,6 +660,11 @@ public struct EmployeeKpiReportView: View {
             }
             return
         }
+        await MainActor.run {
+            self.items = []
+            self.isLoading = false
+        }
+        return
 
         let base = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)"
 
