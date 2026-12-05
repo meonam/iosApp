@@ -3350,6 +3350,129 @@ public class SupportViewModel: ObservableObject {
             isLoadingStaff = true
         }
         lastStaffFetchAtMs = nowCheck
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tok = self.idToken
+        let offlineMins = max(1, self.ktvOfflineViolationMinutes)
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // Ưu tiên API siêu nhẹ /api/companies/{comp}/dispatch-staff (~15KB thay vì 4MB = nhanh gấp 100 lần!)
+            let fastUrlStr = "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/dispatch-staff"
+            if let fastUrl = URL(string: fastUrlStr) {
+                var fastReq = URLRequest(url: fastUrl)
+                fastReq.timeoutInterval = 12
+                if !tok.isEmpty { fastReq.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+                if let (fData, fResp) = await DatabaseHelper.executeSafeRequest(fastReq),
+                   fResp.statusCode == 200,
+                   let fJson = try? JSONSerialization.jsonObject(with: fData) as? [String: Any],
+                   let staffArr = fJson["staff"] as? [[String: Any]] {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    let onlineWindowMs = Int64(offlineMins) * 60 * 1000
+                    var fastUsers: [User] = []
+                    var fastKtvs: [KtvOnlineLocation] = []
+                    for item in staffArr {
+                        let em = (item["email"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        guard em.contains("@") else { continue }
+                        let fn = (item["fullName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let mnv = (item["maNhanVien"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let ph = (item["phone"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let rl = (item["role"] as? String ?? "STAFF").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let dept = (item["departmentId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let deptName = (item["departmentName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let dv = (item["donVi"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let kv = (item["maKhuVuc"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let tnv = (item["toNghiepVu"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let la = (item["lastActiveAt"] as? NSNumber)?.int64Value ?? 0
+                        let onl = (item["isOnline"] as? Bool ?? false) && la > 0 && (nowMs - la < onlineWindowMs)
+                        let duty = item["isOnDuty"] as? Bool ?? false
+                        let shift = (item["onDutyShift"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let viol = (item["offlineViolationsCount"] as? NSNumber)?.intValue ?? 0
+                        fastUsers.append(User(
+                            maNhanVien: mnv,
+                            email: em,
+                            role: rl,
+                            fullName: fn.isEmpty ? (em.components(separatedBy: "@").first ?? em) : fn,
+                            phone: ph,
+                            donVi: dv,
+                            departmentId: dept,
+                            companyId: comp,
+                            maKhuVuc: kv,
+                            toNghiepVu: tnv,
+                            isOnline: onl,
+                            lastActiveAt: la,
+                            isOnDuty: duty,
+                            onDutyShift: shift
+                        ))
+                        let rlLow = rl.lowercased()
+                        let deptLow = dept.lowercased()
+                        let isExcl = rlLow == "user" || rlLow.contains("admin") || rlLow.contains("helpdesk") || rlLow.contains("nhanvien") || rlLow.contains("nhân viên")
+                        let isKtv = rlLow.contains("ktv") || rlLow.contains("tech") || rlLow.contains("kythuat") || rlLow.contains("kỹ thuật")
+                        let isSpec = rlLow.contains("specialist") || rlLow.contains("chuyenvien") || rlLow.contains("chuyên viên") || !tnv.isEmpty || deptLow.contains("nghiep") || deptName.lowercased().contains("nghiệp")
+                        if !isExcl && (isKtv || isSpec) {
+                            let ls: String = {
+                                if la <= 0 { return "Không rõ" }
+                                let ds = (nowMs - la) / 1000
+                                if ds < 60 { return "Vừa xong" }
+                                if ds < 3600 { return "\(ds / 60) phút trước" }
+                                return "\(ds / 3600) giờ trước"
+                            }()
+                            fastKtvs.append(KtvOnlineLocation(
+                                name: fn.isEmpty ? em : fn,
+                                email: em,
+                                maNhanVien: mnv,
+                                phone: ph,
+                                maKhuVuc: kv,
+                                unitName: dv.isEmpty ? dept : dv,
+                                isOnline: onl,
+                                lastSeen: ls,
+                                lastActiveAt: la,
+                                role: rl,
+                                departmentId: dept,
+                                departmentName: deptName,
+                                isSpecialist: isSpec,
+                                violationsThisMonth: viol,
+                                isOnDuty: duty,
+                                onDutyShift: shift
+                            ))
+                        }
+                    }
+                    var fastTeams: [SpecialistTeamInfo] = []
+                    if let teamsArr = fJson["specialistTeams"] as? [[String: Any]] {
+                        for t in teamsArr {
+                            let tid = (t["teamId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            if tid.isEmpty { continue }
+                            let tname = (t["teamName"] as? String ?? tid).trimmingCharacters(in: .whitespacesAndNewlines)
+                            let apps = t["applications"] as? [String] ?? []
+                            let desc = t["description"] as? String ?? ""
+                            var groups: [SpecialistAppGroupInfo] = []
+                            if let rawG = t["appGroups"] as? [[String: Any]] {
+                                for g in rawG {
+                                    let an = (g["appName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if an.isEmpty { continue }
+                                    let mems = (g["memberEmails"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { $0.contains("@") }
+                                    let ldr = (g["leaderEmail"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    groups.append(SpecialistAppGroupInfo(appName: an, memberEmails: mems, leaderEmail: ldr))
+                                }
+                            }
+                            fastTeams.append(SpecialistTeamInfo(teamId: tid, teamName: tname, applications: apps, appGroups: groups, description: desc))
+                        }
+                    }
+                    await MainActor.run { [weak self] in
+                        guard let self = self else { return }
+                        if !fastUsers.isEmpty { self.allStaffList = fastUsers }
+                        if !fastKtvs.isEmpty { self.ktvTechnicians = fastKtvs }
+                        if !fastTeams.isEmpty { self.specialistTeams = fastTeams }
+                        self.isLoadingStaff = false
+                    }
+                    return
+                }
+            }
+
+            await MainActor.run { [weak self] in
+                self?.fetchStaffAndSpecialistTeamsLegacy()
+            }
+        }
+    }
+
+    private func fetchStaffAndSpecialistTeamsLegacy() {
         Task {
             let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)

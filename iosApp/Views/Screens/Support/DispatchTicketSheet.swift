@@ -639,11 +639,14 @@ public struct DispatchTicketSheet: View {
     }
 
     private func dutyStatusText(_ tech: KtvOnlineLocation) -> String {
-        if tech.isOnDuty {
-            let shift: String = tech.onDutyShift.isEmpty ? "Ca trực" : tech.onDutyShift
-            return "🟢 Đang trực (" + shift + ")"
+        if tech.isOnline {
+            if tech.isOnDuty {
+                let shift: String = tech.onDutyShift.isEmpty ? "Ca trực" : tech.onDutyShift
+                return "Online • Đang trực (" + shift + ")"
+            }
+            return "Online"
         }
-        return tech.isOnline ? "Online" : "Offline"
+        return "Offline"
     }
 
     @ViewBuilder
@@ -910,7 +913,7 @@ public struct DispatchTicketSheet: View {
                     ForEach(Array(specialistsInTeam.prefix(50)), id: \.email) { spec in
                         let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
                         let isAppOnline = spec.isOnline && (spec.lastActiveAt > 0) && (Int64(Date().timeIntervalSince1970 * 1000) - spec.lastActiveAt <= 15 * 60 * 1000)
-                        let isOnline = isAppOnline || spec.isOnDuty
+                        let isOnline = isAppOnline
                         let workload = viewModel.getActiveTicketCount(email: spec.email)
 
                         Button(action: {
@@ -936,13 +939,13 @@ public struct DispatchTicketSheet: View {
                                             .foregroundColor(Color.appTextPrimary)
 
                                         Circle()
-                                            .fill(spec.isOnDuty ? Color(hex: "#2563EB") : (isOnline ? Color(hex: "#10B981") : Color.gray))
+                                            .fill(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
                                             .frame(width: 7, height: 7)
 
-                                        let onlineBadge = spec.isOnDuty ? "Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : (isOnline ? "Online" : "Offline")
+                                        let onlineBadge = isOnline ? (spec.isOnDuty ? "Online • Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : "Online") : "Offline"
                                         Text(onlineBadge)
                                             .font(.system(size: 11))
-                                            .foregroundColor(spec.isOnDuty ? Color(hex: "#2563EB") : (isOnline ? Color(hex: "#10B981") : Color.gray))
+                                            .foregroundColor(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
                                     }
 
                                     let statusText = isOnline
