@@ -15,6 +15,7 @@ public struct SpecialistTeamManagerView: View {
     @State private var teamApps: String = ""
     @State private var teamDesc: String = ""
     @State private var leaderName: String = ""
+    @State private var leaderSearchQuery: String = ""
     @State private var phone: String = ""
 
     public init(viewModel: AdminViewModel, onBack: @escaping () -> Void) {
@@ -219,6 +220,31 @@ public struct SpecialistTeamManagerView: View {
                     TextField("Ứng dụng hỗ trợ (cách nhau bởi dấu phẩy)", text: $teamApps)
                     TextField("Mô tả / Phạm vi hỗ trợ", text: $teamDesc)
                     TextField("Trưởng tổ (Họ tên)", text: $leaderName)
+                    TextField("🔍 Tìm nhanh nhân sự làm Trưởng tổ...", text: $leaderSearchQuery)
+                        .font(.system(size: 13))
+                    let leaderCandidates = viewModel.allUsers.filter { u in
+                        let q = leaderSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !q.isEmpty else { return false }
+                        return u.fullName.localizedCaseInsensitiveContains(q) || u.email.localizedCaseInsensitiveContains(q)
+                    }
+                    if !leaderCandidates.isEmpty {
+                        ForEach(Array(leaderCandidates.prefix(20))) { u in
+                            Button(action: {
+                                leaderName = u.fullName.isEmpty ? u.email : u.fullName
+                                if !u.phone.isEmpty { phone = u.phone }
+                                leaderSearchQuery = ""
+                            }) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(u.fullName.isEmpty ? u.email : u.fullName)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.primary)
+                                    Text("\(u.email)\(u.phone.isEmpty ? "" : " • 📞 \(u.phone)")")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
                     TextField("SĐT liên hệ", text: $phone)
                         .keyboardType(.phonePad)
                 }

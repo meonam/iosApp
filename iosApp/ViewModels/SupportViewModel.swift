@@ -4066,6 +4066,47 @@ public class SupportViewModel: ObservableObject {
             )
         }
     }
+    // MARK: - MIỄN TRỪ KPI KHÁCH QUAN (ĐỒNG BỘ 1:1 VỚI ANDROID & WEB)
+    public func updateObjectiveExclusion(
+        ticketId: String,
+        isExcluded: Bool,
+        reason: String,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanReason = isExcluded ? reason.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let actor = user.fullName.isEmpty ? user.email : user.fullName
+        Task {
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets/\(ticketId)?updateMask.fieldPaths=isObjectiveExclusion&updateMask.fieldPaths=objectiveExclusionReason&updateMask.fieldPaths=objectiveExclusionBy&updateMask.fieldPaths=objectiveExclusionAt&updateMask.fieldPaths=updatedAt"
+            guard let url = URL(string: urlStr) else {
+                await MainActor.run { completion?(false) }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "PATCH"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            let body: [String: Any] = [
+                "fields": [
+                    "isObjectiveExclusion": ["booleanValue": isExcluded],
+                    "objectiveExclusionReason": ["stringValue": cleanReason],
+                    "objectiveExclusionBy": ["stringValue": isExcluded ? actor : ""],
+                    "objectiveExclusionAt": ["integerValue": "\(isExcluded ? nowMs : 0)"],
+                    "updatedAt": ["integerValue": "\(nowMs)"]
+                ]
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            let ok: Bool
+            if let (_, httpResp) = await DatabaseHelper.executeSafeRequest(req), (200...299).contains(httpResp.statusCode) {
+                ok = true
+                await MainActor.run { self.fetchTicketsSilent() }
+            } else {
+                ok = false
+            }
+            await MainActor.run { completion?(ok) }
+        }
+    }
 }
 
 // MARK: - EXTENSION HELPER

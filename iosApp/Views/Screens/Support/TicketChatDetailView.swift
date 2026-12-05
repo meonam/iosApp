@@ -15,6 +15,7 @@ public enum ActiveChatSheet: Identifiable {
     case selfResolved
     case imagePicker
     case documentPicker
+    case objectiveExclusion
 
     public var id: String {
         switch self {
@@ -28,6 +29,7 @@ public enum ActiveChatSheet: Identifiable {
         case .selfResolved: return "selfResolved"
         case .imagePicker: return "imagePicker"
         case .documentPicker: return "documentPicker"
+        case .objectiveExclusion: return "objectiveExclusion"
         }
     }
 }
@@ -58,6 +60,9 @@ public struct TicketChatDetailView: View {
     @State private var showNotifLogPanel: Bool = false
     @State private var overviewCollapsed: Bool = false
     @State private var chatFilterOnlySystem: Bool = false
+    @State private var objExclEnabled: Bool = false
+    @State private var objExclReason: String = ""
+    @State private var isSavingObjExcl: Bool = false
 
     // SLA countdown timer
     @State private var slaCountdown: String = ""
@@ -367,6 +372,34 @@ public struct TicketChatDetailView: View {
                 })
             case .handover:
                 HandoverTicketSheetView(ticket: currentTicket, viewModel: viewModel)
+            case .objectiveExclusion:
+                NavigationView {
+                    Form {
+                        Section(header: Text("Miễn trừ SLA / KPI nguyên nhân khách quan")) {
+                            Toggle("Bật miễn trừ KPI cho phiếu này", isOn: $objExclEnabled)
+                            if objExclEnabled {
+                                TextField("Lý do khách quan (nhà mạng, đối tác thứ 3...)", text: $objExclReason)
+                            }
+                        }
+                    }
+                    .navigationTitle("Miễn trừ KPI")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationBarItems(
+                        leading: Button("Hủy") { activeSheet = nil },
+                        trailing: Button(isSavingObjExcl ? "Đang lưu..." : "Lưu") {
+                            isSavingObjExcl = true
+                            viewModel.updateObjectiveExclusion(
+                                ticketId: currentTicket.id,
+                                isExcluded: objExclEnabled,
+                                reason: objExclReason
+                            ) { _ in
+                                isSavingObjExcl = false
+                                activeSheet = nil
+                            }
+                        }
+                        .disabled(isSavingObjExcl || (objExclEnabled && objExclReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    )
+                }
             case .liveTracking:
                 LiveTrackingMapView(
                     ticket: currentTicket,
@@ -779,15 +812,39 @@ public struct TicketChatDetailView: View {
                         .cornerRadius(4)
                 }
 
-                // Miễn trừ KPI nếu có
+                // Miễn trừ KPI (Admin/HelpDesk có thể bấm để bật/tắt giống Web & Android)
                 if ticket.isObjectiveExclusion {
-                    Text("🛡️ Miễn trừ KPI")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(Color(hex: "#166534"))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Color(hex: "#DCFCE7"))
-                        .cornerRadius(4)
+                    Button(action: {
+                        if viewModel.user.isAdmin || viewModel.user.isHelpDesk {
+                            objExclEnabled = ticket.isObjectiveExclusion
+                            objExclReason = ticket.objectiveExclusionReason
+                            activeSheet = .objectiveExclusion
+                        }
+                    }) {
+                        Text("🛡️ Miễn trừ KPI")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(Color(hex: "#166534"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#DCFCE7"))
+                            .cornerRadius(4)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                } else if viewModel.user.isAdmin || viewModel.user.isHelpDesk {
+                    Button(action: {
+                        objExclEnabled = true
+                        objExclReason = ticket.objectiveExclusionReason
+                        activeSheet = .objectiveExclusion
+                    }) {
+                        Text("🛡️ KPI")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(Color(hex: "#475569"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#F1F5F9"))
+                            .cornerRadius(4)
+                    }
+                    .buttonStyle(PlainButtonStyle())
                 }
 
                 Button(action: { withAnimation(.easeInOut(duration: 0.18)) { isHeaderExpanded.toggle() } }) {

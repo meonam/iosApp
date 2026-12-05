@@ -1,4 +1,27 @@
 import SwiftUI
+import Network
+
+private final class IosNetworkMonitor: ObservableObject {
+    @Published var isOnline: Bool = true
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "com.huyenhan.qltb.network.monitor")
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = (path.status == .satisfied)
+            DispatchQueue.main.async {
+                if self?.isOnline != online {
+                    self?.isOnline = online
+                }
+            }
+        }
+        monitor.start(queue: queue)
+    }
+
+    deinit {
+        monitor.cancel()
+    }
+}
 
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
 public struct MainContainerView: View {
@@ -8,6 +31,8 @@ public struct MainContainerView: View {
     @StateObject private var supportViewModel = SupportViewModel(user: User(), companyId: "SGCOOP", idToken: "")
     @StateObject private var adminViewModel = AdminViewModel(user: User(), companyId: "SGCOOP", idToken: "")
     @StateObject private var deviceViewModel = DeviceViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    @StateObject private var shiftViewModel = ShiftViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    @StateObject private var networkMonitor = IosNetworkMonitor()
     @StateObject private var incomingCallManager = IncomingCallManager.shared
     @State private var currentDestination: DrawerDestination = .home
     @State private var isDrawerOpen: Bool = false
@@ -156,6 +181,28 @@ public struct MainContainerView: View {
                             .zIndex(30)
                         }
 
+                        // 3.5. THANH CẢNH BÁO MẤT KẾT NỐI MẠNG TOÀN CỤC
+                        if !networkMonitor.isOnline {
+                            VStack {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "wifi.slash")
+                                        .font(.system(size: 12, weight: .bold))
+                                    Text("Đang mất kết nối mạng — tự kết nối lại khi có mạng")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(Color(hex: "#DC2626"))
+                                .cornerRadius(20)
+                                .shadow(radius: 4)
+                                .padding(.top, SafeAreaHelper.top(geometry) + 6)
+                                Spacer()
+                            }
+                            .zIndex(40)
+                        }
+
                         // 4. OVERLAY CUỘC GỌI ĐẾN (INCOMING CALL POPUP BANNER TOÀN CỤC)
                         if let incomingCall = incomingCallManager.activeIncomingCall {
                             IncomingCallBannerView(
@@ -259,6 +306,10 @@ public struct MainContainerView: View {
                             deviceViewModel.user = u
                             deviceViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
                             deviceViewModel.idToken = tok
+
+                            shiftViewModel.user = u
+                            shiftViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
+                            shiftViewModel.idToken = tok
                         } else {
                             SseRealtimeClient.shared.stop()
                             incomingCallManager.stopListening()
@@ -271,6 +322,7 @@ public struct MainContainerView: View {
                         supportViewModel.user = updatedUser
                         adminViewModel.currentUser = updatedUser
                         deviceViewModel.user = updatedUser
+                        shiftViewModel.user = updatedUser
                     }
                     .onChange(of: homeViewModel.isAccountDisabled) { disabled in
                         if disabled {
@@ -686,7 +738,7 @@ public struct MainContainerView: View {
                 )
             } else {
                 ShiftScheduleView(
-                    viewModel: ShiftViewModel(user: user, companyId: compId, idToken: token),
+                    viewModel: shiftViewModel,
                     onBack: { currentDestination = .home }
                 )
             }
