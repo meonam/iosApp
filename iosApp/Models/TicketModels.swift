@@ -650,9 +650,10 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
             }
         }
         switch priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-        case "URGENT": return 60
-        case "HIGH":   return 240
-        default:       return 1440
+        case "CRITICAL", "URGENT", "KHANCAP": return 60
+        case "HIGH", "CAO":                   return 240
+        case "LOW", "THAP":                   return 2880
+        default:                              return 1440
         }
     }
 
@@ -715,7 +716,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     }
 
     public func isSlaBreached(deptResolveMinutes: Int? = nil, slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Bool {
-        if isInvalid || status.uppercased() == "CANCELED" || status.uppercased() == "REJECTED" || status.uppercased() == "TU_CHOI" {
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if isInvalid || !invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" {
             return false
         }
         let targetMin = getSlaTargetMinutes(deptResolveMinutes: deptResolveMinutes, slaConfig: slaConfig)
@@ -725,17 +727,18 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     }
 
     public func isResponseSlaBreached(slaConfig: SlaConfig? = LiveSlaConfigHolder.current) -> Bool {
-        if isInvalid || status.uppercased() == "CANCELED" || status.uppercased() == "REJECTED" || status.uppercased() == "TU_CHOI" {
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if isInvalid || !invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" {
             return false
         }
         let targetMin = slaConfig?.responseMinutesDefault ?? 30
         let respTime: Int64
-        if isAcknowledged && acknowledgedAt > 0 {
+        if acknowledgedAt > 0 {
             respTime = acknowledgedAt
-        } else if helpdeskAcknowledgedAt > 0 {
-            respTime = helpdeskAcknowledgedAt
         } else if assignedAt > 0 {
             respTime = assignedAt
+        } else if helpdeskAcknowledgedAt > 0 {
+            respTime = helpdeskAcknowledgedAt
         } else if let tr = tracking, tr.status.uppercased() == "ACCEPTED" && tr.lastUpdatedAt > 0 {
             respTime = tr.lastUpdatedAt
         } else {

@@ -246,7 +246,7 @@ public struct AttendanceCheckInView: View {
 
     private var scheduledPrimaryShift: String? {
         switch viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-        case "HC", "CT": return "HC"
+        case "HC", "CT", "H", "HOP": return "HC"
         case "T7": return "T7"
         case "S": return "SHIFT_1"
         case "C": return "SHIFT_2"
@@ -617,16 +617,28 @@ public struct AttendanceCheckInView: View {
                     } else if isCheckedOut {
                         onNavigateToHistory?()
                     } else if isOnDutyNow {
-                        let cal = Calendar.current
-                        let curHour = cal.component(.hour, from: Date())
-                        let curMin = cal.component(.minute, from: Date())
+                        var vnCal = Calendar(identifier: .gregorian)
+                        vnCal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+                        let nowDate = Date()
+                        let inDate: Date = {
+                            if let ci = viewModel.todayRecord?.checkInTime, ci > 0 {
+                                return Date(timeIntervalSince1970: Double(ci) / 1000.0)
+                            }
+                            return nowDate
+                        }()
                         let parts = outTime.split(separator: ":")
                         let cfgHour = parts.count > 0 ? (Int(parts[0]) ?? 17) : 17
                         let cfgMin = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
                         let isNight = viewModel.selectedShiftType == "NIGHT" || viewModel.selectedShiftType == "SHIFT_3"
-                        let minsEarly: Int = isNight
-                            ? (curHour >= 18 ? ((24 - curHour) * 60 - curMin) + (cfgHour * 60 + cfgMin) : (cfgHour * 60 + cfgMin) - (curHour * 60 + curMin))
-                            : (cfgHour * 60 + cfgMin) - (curHour * 60 + curMin)
+                        var comps = vnCal.dateComponents([.year, .month, .day], from: inDate)
+                        comps.hour = cfgHour
+                        comps.minute = cfgMin
+                        comps.second = 0
+                        var shiftEndDate = vnCal.date(from: comps) ?? nowDate
+                        if isNight && vnCal.component(.hour, from: inDate) >= 18 {
+                            shiftEndDate = vnCal.date(byAdding: .day, value: 1, to: shiftEndDate) ?? shiftEndDate
+                        }
+                        let minsEarly = Int(shiftEndDate.timeIntervalSince(nowDate) / 60.0)
                         if minsEarly > 0 {
                             earlyCheckoutMinutes = minsEarly
                             earlyCheckoutReason = ""

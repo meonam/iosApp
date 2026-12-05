@@ -31,7 +31,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {
-                fetchTodayAttendance()
+                fetchTodayAttendance(allowFallbackOtherShifts: false)
             }
         }
     }
@@ -1029,6 +1029,20 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
                 let radius = DatabaseHelper.getDouble(fields["geofenceRadiusMeters"] as? [String: Any])
                 cfg.geofenceRadiusMeters = radius > 0 ? radius : 250.0
+                let arrR = DatabaseHelper.getDouble(fields["arrivalRadiusMeters"] as? [String: Any])
+                cfg.arrivalRadiusMeters = arrR > 0 ? arrR : 150.0
+                let pKm = DatabaseHelper.getDouble(fields["pricePerKm"] as? [String: Any])
+                if pKm > 0 { cfg.pricePerKm = pKm }
+                let tAllow = DatabaseHelper.getDouble(fields["tripBaseAllowance"] as? [String: Any])
+                if tAllow > 0 { cfg.tripBaseAllowance = tAllow }
+                let otM = DatabaseHelper.getDouble(fields["overtimeMultiplier"] as? [String: Any])
+                if otM > 0 { cfg.overtimeMultiplier = otM }
+                let cancelPct = DatabaseHelper.getInt(fields["cancellationThresholdPercent"] as? [String: Any])
+                if cancelPct > 0 { cfg.cancellationThresholdPercent = cancelPct }
+                let underPol = DatabaseHelper.getString(fields["underThresholdPolicy"] as? [String: Any])
+                if !underPol.isEmpty { cfg.underThresholdPolicy = underPol }
+                let flatF = DatabaseHelper.getDouble(fields["underThresholdFlatFee"] as? [String: Any])
+                if flatF > 0 { cfg.underThresholdFlatFee = flatF }
 
                 cfg.targetLatitude = DatabaseHelper.getDouble(fields["targetLatitude"] as? [String: Any])
                 cfg.targetLongitude = DatabaseHelper.getDouble(fields["targetLongitude"] as? [String: Any])
@@ -1273,7 +1287,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return "att_\(cleanDate)_\(cleanEmail)_\(shift)"
     }
 
-    public func fetchTodayAttendance() {
+    public func fetchTodayAttendance(allowFallbackOtherShifts: Bool = true) {
         Task {
             let cleanEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let cleanDate = todayDateString.replacingOccurrences(of: "-", with: "")
@@ -1283,9 +1297,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "att_\(cleanDate)_\(cleanEmail)_\(shift)"
             ]
 
-            // Nếu đang là buổi sáng (<14:00), LUÔN kiểm tra ca đêm hôm qua chưa tan ca (kể cả khi hôm nay là ngày nghỉ NC)
+            // Nếu đang là buổi sáng (<14:00) và cho phép fallback (hoặc đang chọn ca đêm), kiểm tra ca đêm hôm qua chưa tan ca
             let hour = Calendar.current.component(.hour, from: Date())
-            if hour < 14 {
+            if hour < 14 && (allowFallbackOtherShifts || shift == "NIGHT" || shift == "SHIFT_3") {
                 if let yest = Calendar.current.date(byAdding: .day, value: -1, to: Date()) {
                     let yFmt = DateFormatter()
                     yFmt.dateFormat = "yyyyMMdd"
@@ -1300,8 +1314,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_DAY")
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)")
             }
-            for altShift in ["HC", "T7", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
-                docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_\(altShift)")
+            if allowFallbackOtherShifts {
+                for altShift in ["HC", "T7", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
+                    docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_\(altShift)")
+                }
             }
 
             for docId in docIdsToTry {
@@ -1834,11 +1850,16 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         for tResult in tArr {
                             if let doc = tResult["document"] as? [String: Any],
                                let f = doc["fields"] as? [String: Any] {
-                                let status = DatabaseHelper.getString(f["status"] as? [String: Any])
+                                let status = DatabaseHelper.getString(f["status"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                                let isInv = DatabaseHelper.getBool(f["isInvalid"] as? [String: Any])
+                                if isInv || status == "CANCELED" || status == "CANCELLED" || status == "REJECTED" || status == "TU_CHOI" { continue }
                                 let closedAt = DatabaseHelper.getInt64(f["closedAt"] as? [String: Any])
+                                let resolvedAt = DatabaseHelper.getInt64(f["resolvedAt"] as? [String: Any])
                                 let assignedAt = DatabaseHelper.getInt64(f["assignedAt"] as? [String: Any])
-                                let isClosed = status.caseInsensitiveCompare("CLOSED") == .orderedSame || closedAt > 0
-                                if !isClosed || closedAt >= shiftEndTimestamp || assignedAt >= shiftEndTimestamp {
+                                let isClosed = status == "CLOSED" || closedAt > 0
+                                if status == "RESOLVED" && resolvedAt > 0 && resolvedAt < shiftEndTimestamp { continue }
+                                let isActiveInShift = !isClosed && assignedAt >= inTime
+                                if isActiveInShift || closedAt >= shiftEndTimestamp || resolvedAt >= shiftEndTimestamp || assignedAt >= shiftEndTimestamp {
                                     hasOvertimeTicket = true
                                     overtimeTicketCount += 1
                                 }
@@ -2685,7 +2706,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 }
             }
 
-            let kmAmount = effectiveDistKm * effPKm
+            let kmAmount = (effectiveDistKm * effPKm).rounded()
             var isOvertime = false
             if tripTs > 0 {
                 let dateObj = Date(timeIntervalSince1970: Double(tripTs) / 1000.0)
@@ -2704,7 +2725,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let isArrivedOnsite = (trkUpper == "ARRIVED" || trkUpper == "COMPLETED")
             let rawBaseAllowance = customTripAllowance ?? ((handlingMethod == "ONSITE" && !isCancelled && (effectiveDistKm > 0.5 || isArrivedOnsite)) ? effTAllow : 0.0)
             let mult = (isOvertime && effRate.overtimeMultiplier > 1.0) ? effRate.overtimeMultiplier : 1.0
-            let tripAllowance = rawBaseAllowance * mult
+            let tripAllowance = (rawBaseAllowance * mult).rounded()
             let total = kmAmount + tripAllowance
 
             let expId = "exp_\(ticketId)"
@@ -2916,6 +2937,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 await MainActor.run {
                     self.travelConfig.pricePerKm = pKm
                     self.travelConfig.tripBaseAllowance = tAllow
+                    self.travelConfig.overtimeMultiplier = oMulti
                     self.travelConfig.standardCheckInTime = cfgStandardCheckIn
                     self.travelConfig.standardCheckOutTime = cfgStandardCheckOut
                     self.travelConfig.shift1CheckInTime = cfgShift1CheckIn
@@ -2949,7 +2971,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         guard !cleanComp.isEmpty, !tripId.isEmpty else { return }
 
         Task {
-            let mask = "updateMask.fieldPaths=status&updateMask.fieldPaths=approvedBy&updateMask.fieldPaths=approvedAt" + (rejectReason.isEmpty ? "" : "&updateMask.fieldPaths=rejectReason")
+            let isApproveOrPaid = status.uppercased() == "APPROVED" || status.uppercased() == "PAID"
+            let finalReason = isApproveOrPaid ? "" : rejectReason
+            let mask = "updateMask.fieldPaths=status&updateMask.fieldPaths=approvedBy&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=rejectReason"
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/travel_expenses/\(tripId)?\(mask)"
             guard let url = URL(string: urlStr) else { return }
 
@@ -2958,14 +2982,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-            var fields: [String: Any] = [
+            let fields: [String: Any] = [
                 "status": ["stringValue": status],
                 "approvedBy": ["stringValue": user.email],
-                "approvedAt": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))]
+                "approvedAt": ["integerValue": String(Int64(Date().timeIntervalSince1970 * 1000))],
+                "rejectReason": ["stringValue": finalReason]
             ]
-            if !rejectReason.isEmpty {
-                fields["rejectReason"] = ["stringValue": rejectReason]
-            }
             let body = ["fields": fields]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
 

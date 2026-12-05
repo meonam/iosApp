@@ -660,12 +660,28 @@ public struct EmployeeKpiReportView: View {
 
         // 2. Live 21-indicator calculation matching Web & Android 1:1
         async let toggleJson = fetchJson(urlStr: "\(base)/system_config/system_toggle_config")
+        async let slaJson = fetchJson(urlStr: "\(base)/system_config/sla_config")
         async let usersJson = fetchJson(urlStr: "\(base)/users?pageSize=1000")
         async let ticketsJson = fetchJson(urlStr: "\(base)/support_tickets?pageSize=1000")
         async let attJson = fetchJson(urlStr: "\(base)/attendances?pageSize=1000")
         async let vioJson = fetchJson(urlStr: "\(base)/presence_violations?pageSize=1000")
         async let expStatusJson = fetchJson(urlStr: "\(base)/travel_expenses?pageSize=1000")
         async let expCfgJson = fetchJson(urlStr: "\(base)/system_config/travel_expense_config")
+
+        if let sFields = (await slaJson)?["fields"] as? [String: Any] {
+            var curSla = LiveSlaConfigHolder.current
+            let respM = DatabaseHelper.getInt(sFields["responseMinutesDefault"] as? [String: Any])
+            let urgM = DatabaseHelper.getInt(sFields["resolveMinutesUrgent"] as? [String: Any])
+            let highM = DatabaseHelper.getInt(sFields["resolveMinutesHigh"] as? [String: Any])
+            let normM = DatabaseHelper.getInt(sFields["resolveMinutesNormal"] as? [String: Any])
+            let lowM = DatabaseHelper.getInt(sFields["resolveMinutesLow"] as? [String: Any])
+            if respM > 0 { curSla.responseMinutesDefault = respM }
+            if urgM > 0 { curSla.resolveMinutesUrgent = urgM }
+            if highM > 0 { curSla.resolveMinutesHigh = highM }
+            if normM > 0 { curSla.resolveMinutesNormal = normM }
+            if lowM > 0 { curSla.resolveMinutesLow = lowM }
+            LiveSlaConfigHolder.current = curSla
+        }
 
         let tFields = (await toggleJson)?["fields"] as? [String: Any]
         let specialistEnabled = DatabaseHelper.getBool(tFields?["enableSpecialistKpi"] as? [String: Any], defaultValue: false)
@@ -674,12 +690,37 @@ public struct EmployeeKpiReportView: View {
             : true
         let blacklistThreshold = max(1, DatabaseHelper.getInt(tFields?["ktvBlacklistThreshold"] as? [String: Any]) > 0
                                      ? DatabaseHelper.getInt(tFields?["ktvBlacklistThreshold"] as? [String: Any]) : 5)
+        let kpiDeductionPercent = Double(max(0, tFields?["ktvKpiDeductionPercent"] != nil
+                                             ? DatabaseHelper.getInt(tFields?["ktvKpiDeductionPercent"] as? [String: Any]) : 10))
+        let perViolationPenaltyPts = ((15.0 * (kpiDeductionPercent / 100.0)) * 10.0).rounded() / 10.0
 
         let cfgFields = (await expCfgJson)?["fields"] as? [String: Any]
-        let pricePerKm = DatabaseHelper.getDouble(cfgFields?["pricePerKm"] as? [String: Any]) > 0
-            ? DatabaseHelper.getDouble(cfgFields?["pricePerKm"] as? [String: Any]) : 5000.0
-        let baseAllowance = DatabaseHelper.getDouble(cfgFields?["tripBaseAllowance"] as? [String: Any]) > 0
-            ? DatabaseHelper.getDouble(cfgFields?["tripBaseAllowance"] as? [String: Any]) : 50000.0
+        var travelCfg = TravelExpenseConfig()
+        let pKmRaw = DatabaseHelper.getDouble(cfgFields?["pricePerKm"] as? [String: Any])
+        if pKmRaw > 0 { travelCfg.pricePerKm = pKmRaw }
+        let tAllowRaw = DatabaseHelper.getDouble(cfgFields?["tripBaseAllowance"] as? [String: Any])
+        if tAllowRaw > 0 { travelCfg.tripBaseAllowance = tAllowRaw }
+        let otMultRaw = DatabaseHelper.getDouble(cfgFields?["overtimeMultiplier"] as? [String: Any])
+        if otMultRaw > 0 { travelCfg.overtimeMultiplier = otMultRaw }
+        let stdInStr = DatabaseHelper.getString(cfgFields?["standardCheckInTime"] as? [String: Any])
+        if !stdInStr.isEmpty { travelCfg.standardCheckInTime = stdInStr }
+        let stdOutStr = DatabaseHelper.getString(cfgFields?["standardCheckOutTime"] as? [String: Any])
+        if !stdOutStr.isEmpty { travelCfg.standardCheckOutTime = stdOutStr }
+        let cancelPctRaw = DatabaseHelper.getInt(cfgFields?["cancellationThresholdPercent"] as? [String: Any])
+        if cancelPctRaw > 0 { travelCfg.cancellationThresholdPercent = cancelPctRaw }
+        let underPolStr = DatabaseHelper.getString(cfgFields?["underThresholdPolicy"] as? [String: Any])
+        if !underPolStr.isEmpty { travelCfg.underThresholdPolicy = underPolStr }
+        let flatFeeRaw = DatabaseHelper.getDouble(cfgFields?["underThresholdFlatFee"] as? [String: Any])
+        if flatFeeRaw > 0 { travelCfg.underThresholdFlatFee = flatFeeRaw }
+        travelCfg.rateHistoryJson = DatabaseHelper.getString(cfgFields?["rateHistoryJson"] as? [String: Any])
+        travelCfg.applyRateToWholeMonth = (cfgFields?["applyRateToWholeMonth"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+        travelCfg.retroactiveMonth = DatabaseHelper.getString(cfgFields?["retroactiveMonth"] as? [String: Any])
+        let inPartsCfg = travelCfg.standardCheckInTime.split(separator: ":")
+        let cfgInH = inPartsCfg.count > 0 ? (Int(inPartsCfg[0]) ?? 8) : 8
+        let cfgInM = inPartsCfg.count > 1 ? (Int(inPartsCfg[1]) ?? 0) : 0
+        let outPartsCfg = travelCfg.standardCheckOutTime.split(separator: ":")
+        let cfgOutH = outPartsCfg.count > 0 ? (Int(outPartsCfg[0]) ?? 17) : 17
+        let cfgOutM = outPartsCfg.count > 1 ? (Int(outPartsCfg[1]) ?? 0) : 0
 
         // Parse Users
         var usersList: [KpiUserEntry] = []
@@ -775,28 +816,75 @@ public struct EmployeeKpiReportView: View {
                 )
                 monthTickets.append(t)
 
-                // Check onsite travel expense eligibility
+                // Check onsite travel expense eligibility (đồng bộ 100% quy tắc Web/Android/iOS v1.5.40+)
                 let handlingMethod = DatabaseHelper.getString(f["handlingMethod"] as? [String: Any]).uppercased()
                 let assignedRole = DatabaseHelper.getString(f["assignedRole"] as? [String: Any]).uppercased()
                 let scopeVal = DatabaseHelper.getString(f["scope"] as? [String: Any]).uppercased()
-                if handlingMethod != "REMOTE" && assignedRole != "SPECIALIST" && scopeVal != "DEPARTMENT" {
+                if assignedRole != "SPECIALIST" && scopeVal != "DEPARTMENT" {
                     let trMap = DatabaseHelper.getMap(f["tracking"] as? [String: Any])
                     let rawKm = DatabaseHelper.getDouble(trMap["distanceKm"] as? [String: Any])
                     let travKm = DatabaseHelper.getDouble(trMap["traveledDistanceKm"] as? [String: Any])
                     let trStatus = DatabaseHelper.getString(trMap["status"] as? [String: Any]).uppercased()
+                    let trUpdatedAt = DatabaseHelper.getInt64(trMap["lastUpdatedAt"] as? [String: Any])
                     let hasTrip = rawKm > 0 || travKm > 0 || (!trStatus.isEmpty && !trStatus.contains("IDLE") && !trStatus.contains("NONE"))
-                    if hasTrip || handlingMethod == "ONSITE" {
+                    let isSwitchedToRemote = handlingMethod == "REMOTE"
+                    if !(isSwitchedToRemote && !hasTrip) && (hasTrip || handlingMethod == "ONSITE") {
                         let expId = "exp_\(ticketId)"
-                        let st = expStatusMap[expId] ?? expStatusMap[ticketId] ?? "PENDING"
+                        let resolvedReason = DatabaseHelper.getString(f["resolvedReason"] as? [String: Any]).uppercased()
+                        let isCancelled = isSwitchedToRemote || trStatus.contains("CANCEL") || resolvedReason.contains("SELF_RESOLVED") || resolvedReason.contains("CANCEL")
+                        let tripTs = trUpdatedAt > 0 ? trUpdatedAt : (t.assignedAt > 0 ? t.assignedAt : t.createdAt)
+                        let effRate = travelCfg.resolveRateForTimestamp(tripTs)
+                        var effKm = travKm > 0 ? travKm : rawKm
+                        var customAllow: Double? = nil
+                        var autoSt = "PENDING"
+                        if isCancelled {
+                            let threshPct = min(max(effRate.cancellationThresholdPercent, 10), 90)
+                            let threshRatio = Double(threshPct) / 100.0
+                            if rawKm > 0 {
+                                let progRatio = travKm / rawKm
+                                if progRatio < threshRatio {
+                                    switch effRate.underThresholdPolicy.uppercased() {
+                                    case "FULL_TRIP":
+                                        effKm = rawKm; customAllow = 0.0
+                                    case "ACTUAL_KM":
+                                        effKm = travKm * 2.0; customAllow = 0.0
+                                    case "FLAT_FEE":
+                                        effKm = 0.0; customAllow = effRate.underThresholdFlatFee
+                                    default:
+                                        effKm = rawKm * 0.5; customAllow = 0.0
+                                    }
+                                } else {
+                                    effKm = rawKm
+                                    customAllow = isSwitchedToRemote ? 0.0 : effRate.tripBaseAllowance
+                                }
+                            } else if travKm >= 0.5 {
+                                effKm = travKm; customAllow = 0.0
+                            } else {
+                                effKm = 0.0; customAllow = 0.0; autoSt = "REJECTED"
+                            }
+                        }
+                        let st = expStatusMap[expId] ?? expStatusMap[ticketId] ?? autoSt
                         if st != "REJECTED" {
                             let trEmail = DatabaseHelper.getString(trMap["technicianEmail"] as? [String: Any])
                             let techEm = (!trEmail.isEmpty ? trEmail : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo))
                                 .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                             if !techEm.isEmpty {
-                                let effKm = travKm > 0 ? travKm : rawKm
-                                let donVi = DatabaseHelper.getString(f["donVi"] as? [String: Any])
-                                let allow = (effKm > 0.5 || !donVi.isEmpty) ? baseAllowance : 0.0
-                                expenseTripsByEmail[techEm, default: []].append((km: effKm, amount: (effKm * pricePerKm) + allow))
+                                let kmAmt = (effKm * effRate.pricePerKm).rounded()
+                                var isOt = false
+                                if tripTs > 0 {
+                                    let dObj = Date(timeIntervalSince1970: Double(tripTs) / 1000.0)
+                                    var cal = Calendar(identifier: .gregorian)
+                                    cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+                                    let h = cal.component(.hour, from: dObj)
+                                    let m = cal.component(.minute, from: dObj)
+                                    let dow = cal.component(.weekday, from: dObj)
+                                    isOt = (dow == 1 || dow == 7) || (h > cfgOutH || (h == cfgOutH && m >= cfgOutM)) || (h < cfgInH || (h == cfgInH && m < cfgInM))
+                                }
+                                let isArrived = (trStatus == "ARRIVED" || trStatus == "COMPLETED")
+                                let rawAllow = customAllow ?? ((handlingMethod == "ONSITE" && !isCancelled && (effKm > 0.5 || isArrived)) ? effRate.tripBaseAllowance : 0.0)
+                                let mult = (isOt && effRate.overtimeMultiplier > 1.0) ? effRate.overtimeMultiplier : 1.0
+                                let tripAllow = (rawAllow * mult).rounded()
+                                expenseTripsByEmail[techEm, default: []].append((km: effKm, amount: kmAmt + tripAllow))
                             }
                         }
                     }
@@ -901,7 +989,7 @@ public struct EmployeeKpiReportView: View {
             let p1Score = p1Rate * 0.15
             let p2Score = p2Rate * 0.35
             let csatScore = csatSat * 0.25
-            let attScore = min(15.0, max(0.0, 15.0 - Double(late) * 1.5 - Double(effVio) * 3.0))
+            let attScore = min(15.0, max(0.0, 15.0 - Double(late) * 1.5 - Double(effVio) * perViolationPenaltyPts))
             let mobScore: Double = (tripCount >= 5 || distKm >= 20.0) ? 10.0 : (tripCount > 0 ? min(10.0, Double(tripCount) * 2.0) : 8.0)
 
             let noAct = totalT == 0 && workDays == 0 && tripCount == 0
