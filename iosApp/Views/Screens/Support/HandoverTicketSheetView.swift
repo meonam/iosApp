@@ -142,8 +142,8 @@ public struct HandoverTicketSheetView: View {
             }
         }
         return matched.sorted { a, b in
-            let aOnline = a.isOnline || a.isOnDuty
-            let bOnline = b.isOnline || b.isOnDuty
+            let aOnline = a.isOnline
+            let bOnline = b.isOnline
             if aOnline != bOnline { return aOnline && !bOnline }
             let aWork = viewModel.getActiveTicketCount(email: a.email)
             let bWork = viewModel.getActiveTicketCount(email: b.email)
@@ -361,7 +361,7 @@ public struct HandoverTicketSheetView: View {
 
     private func techRowView(_ tech: KtvOnlineLocation) -> some View {
         let isSelected = selectedTechEmail == tech.email
-        let isOnline = tech.isOnline || tech.isOnDuty
+        let isOnline = tech.isOnline
         let activeLoad = viewModel.getActiveTicketCount(email: tech.email)
         return Button(action: {
             selectedTechEmail = tech.email
