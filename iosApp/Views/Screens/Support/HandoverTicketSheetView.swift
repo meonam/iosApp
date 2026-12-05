@@ -351,7 +351,7 @@ public struct HandoverTicketSheetView: View {
                 }
             } else {
                 LazyVStack(spacing: 6) {
-                    ForEach(filteredTechList, id: \.email) { tech in
+                    ForEach(Array(filteredTechList.prefix(50)), id: \.email) { tech in
                         techRowView(tech)
                     }
                 }

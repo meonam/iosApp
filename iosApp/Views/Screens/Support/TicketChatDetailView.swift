@@ -332,7 +332,8 @@ public struct TicketChatDetailView: View {
             startSlaTimer()
 
             chatPollTimer?.invalidate()
-            chatPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
+            // SSE đẩy tin nhắn mới < 0.5s; poll dự phòng mỗi 8s giúp tiết kiệm pin & băng thông gấp 5 lần
+            chatPollTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { _ in
                 viewModel.fetchMessages(for: ticket.id)
                 viewModel.fetchTicketsSilent()
             }

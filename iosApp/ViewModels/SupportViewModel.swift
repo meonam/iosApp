@@ -2601,33 +2601,9 @@ public class SupportViewModel: ObservableObject {
             let assignerName = (!rawAssignerName.isEmpty && rawAssignerName.lowercased() != "admin" && rawAssignerName.lowercased() != "user") ? rawAssignerName : "Bộ phận HelpDesk"
 
             sendMessage(ticketId: ticketId, text: dispatchMsg, customSenderName: assignerName, isSystemMessage: true)
-            let snapshotTicket = self.rawTickets.first(where: { $0.id == ticketId })
             self.fetchTickets()
 
-            // Tự động gửi email điều phối kèm nút 1-Click Resolve nếu Admin đang BẬT công tắc tương ứng
-            if !techEmail.isEmpty && techEmail.contains("@") {
-                let shouldSend = isSpecialist ? self.notifyDispatchEmailSpecialist : self.notifyDispatchEmailTech
-                if shouldSend {
-                    Task {
-                        if let emailCfg = await self.fetchCompanyEmailConfig(), emailCfg.isConfigured, var currentT = snapshotTicket {
-                            currentT.assignedToEmail = techEmail
-                            currentT.assignedToName = techName
-                            currentT.assignedRole = isSpecialist ? "SPECIALIST" : "TECH"
-                            currentT.assignedDepartmentName = finalDeptName
-                            currentT.assignedApplication = assignedApplication
-                            _ = await IosEmailSender.sendDispatchNotificationEmail(
-                                ticket: currentT,
-                                config: emailCfg,
-                                targetEmail: techEmail,
-                                targetName: techName,
-                                isSpecialist: isSpecialist,
-                                dispatchNote: note,
-                                helpdeskName: assignerName
-                            )
-                        }
-                    }
-                }
-            }
+            // Server tự động gửi Email thông báo điều phối khi ticket được cập nhật assignedToEmail (không gửi từ client để tránh lỗi 403 & gửi trùng).
 
             DispatchQueue.main.async { completion?(true) }
         }

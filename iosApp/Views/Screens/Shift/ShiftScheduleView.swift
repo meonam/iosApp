@@ -872,7 +872,7 @@ public struct ShiftScheduleView: View {
                                 .foregroundColor(.gray)
                                 .padding(.vertical, 20)
                         } else {
-                            ForEach(filteredPool, id: \.employeeId) { u in
+                            ForEach(Array(filteredPool.prefix(50)), id: \.employeeId) { u in
                                 let isAlreadyInShift = existingIds.contains(u.employeeId.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
                                 let isSelected = selectedCandidateForAdd?.employeeId == u.employeeId
                                 Button(action: {

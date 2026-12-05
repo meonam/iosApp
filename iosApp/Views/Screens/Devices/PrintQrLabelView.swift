@@ -1287,8 +1287,8 @@ public struct PrintQrLabelView: View {
             .cornerRadius(8)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
 
-            // Danh sách items
-            VStack(spacing: 6) {
+            // Danh sách items (LazyVStack tránh khởi tạo toàn bộ 5.000 thiết bị vào RAM cùng lúc)
+            LazyVStack(spacing: 6) {
                 ForEach(filteredExportDevices) { dev in
                     let isSelected = selectedDevices.contains(dev.id)
                     Button(action: {
