@@ -3392,12 +3392,12 @@ public class SupportViewModel: ObservableObject {
                             fullName: fn.isEmpty ? (em.components(separatedBy: "@").first ?? em) : fn,
                             phone: ph,
                             donVi: dv,
-                            departmentId: dept,
                             companyId: comp,
+                            departmentId: dept,
                             maKhuVuc: kv,
                             toNghiepVu: tnv,
-                            isOnline: onl,
                             lastActiveAt: la,
+                            isOnline: onl,
                             isOnDuty: duty,
                             onDutyShift: shift
                         ))
