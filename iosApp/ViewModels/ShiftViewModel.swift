@@ -59,12 +59,16 @@ public class ShiftViewModel: ObservableObject {
         false
     }
 
+    public var isPastWeekLocked: Bool {
+        !(user.isAdmin || user.isSuperAdmin) && currentWeekOffset < 0
+    }
+
     public var canEditShift: Bool {
-        hasGlobalShiftEdit
+        hasGlobalShiftEdit && !isPastWeekLocked
     }
 
     public func canEditEntry(_ entry: ShiftEntry) -> Bool {
-        hasGlobalShiftEdit
+        canEditShift
     }
 
     public var canAccessSchedule: Bool {
