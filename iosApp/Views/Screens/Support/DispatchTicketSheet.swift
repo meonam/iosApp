@@ -344,20 +344,7 @@ public struct DispatchTicketSheet: View {
                         .foregroundColor(Color.appPrimaryPink)
                 }
             }
-            .onAppear {
-                if viewModel.ktvLocations.isEmpty {
-                    viewModel.fetchKtvTechnicians()
-                }
-                viewModel.fetchStaffAndSpecialistTeams()
-                if viewModel.companyUnits.isEmpty {
-                    viewModel.fetchCompanyUnits()
-                }
-
-                let detected = ticketCluster
-                if !detected.isEmpty && selectedCluster.isEmpty {
-                    selectedCluster = detected
-                }
-            }
+            .onAppear(perform: handleSheetAppear)
             .onChange(of: viewModel.companyUnits) { _ in
                 let detected = ticketCluster
                 if !detected.isEmpty && selectedCluster.isEmpty {
@@ -366,6 +353,20 @@ public struct DispatchTicketSheet: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private func handleSheetAppear() {
+        if viewModel.ktvLocations.isEmpty {
+            viewModel.fetchKtvTechnicians()
+        }
+        viewModel.fetchStaffAndSpecialistTeams()
+        if viewModel.companyUnits.isEmpty {
+            viewModel.fetchCompanyUnits()
+        }
+        let detected = ticketCluster
+        if !detected.isEmpty && selectedCluster.isEmpty {
+            selectedCluster = detected
+        }
     }
 
     // MARK: - 0. MỨC ĐỘ ƯU TIÊN (SLA)
