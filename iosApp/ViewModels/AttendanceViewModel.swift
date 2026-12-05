@@ -2366,6 +2366,57 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func fetchMonthlyAttendances(cleanComp: String, targetMonth: String) async -> [AttendanceRecord] {
+        // Server-Driven Report API (Single Source of Truth, fallback xuống Firestore REST nếu lỗi mạng)
+        if let encodedMonth = targetMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let apiUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/reports/attendance?month=\(encodedMonth)") {
+            var apiReq = URLRequest(url: apiUrl)
+            apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (json["success"] as? Bool) == true,
+               let recs = json["records"] as? [[String: Any]] {
+                let parsed: [AttendanceRecord] = recs.map { o in
+                    AttendanceRecord(
+                        id: (o["id"] as? String) ?? "",
+                        userEmail: (o["userEmail"] as? String) ?? "",
+                        userName: (o["userName"] as? String) ?? "",
+                        userPhone: (o["userPhone"] as? String) ?? "",
+                        maNhanVien: (o["maNhanVien"] as? String) ?? (o["employeeId"] as? String) ?? "",
+                        employeeId: (o["employeeId"] as? String) ?? (o["maNhanVien"] as? String) ?? "",
+                        departmentId: (o["departmentId"] as? String) ?? "",
+                        departmentName: (o["departmentName"] as? String) ?? "",
+                        donVi: (o["donVi"] as? String) ?? "",
+                        date: (o["date"] as? String) ?? "",
+                        checkInTime: (o["checkInTime"] as? NSNumber)?.int64Value ?? 0,
+                        checkInLat: (o["checkInLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkInLng: (o["checkInLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkInAddress: (o["checkInAddress"] as? String) ?? "",
+                        checkInStatus: (o["checkInStatus"] as? String) ?? "ON_TIME",
+                        checkOutTime: (o["checkOutTime"] as? NSNumber)?.int64Value ?? 0,
+                        checkOutLat: (o["checkOutLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkOutLng: (o["checkOutLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkOutAddress: (o["checkOutAddress"] as? String) ?? "",
+                        checkOutStatus: (o["checkOutStatus"] as? String) ?? "NORMAL",
+                        totalWorkMinutes: (o["totalWorkMinutes"] as? NSNumber)?.intValue ?? 0,
+                        note: (o["note"] as? String) ?? "",
+                        companyId: (o["companyId"] as? String) ?? cleanComp,
+                        shiftType: (o["shiftType"] as? String) ?? "HC",
+                        scheduledShiftCode: (o["scheduledShiftCode"] as? String) ?? "",
+                        isUnscheduled: (o["isUnscheduled"] as? Bool) ?? false,
+                        checkInDeviceId: (o["checkInDeviceId"] as? String) ?? "",
+                        checkInDeviceName: (o["checkInDeviceName"] as? String) ?? "",
+                        checkOutDeviceId: (o["checkOutDeviceId"] as? String) ?? "",
+                        checkOutDeviceName: (o["checkOutDeviceName"] as? String) ?? "",
+                        checkInPlatform: (o["checkInPlatform"] as? String) ?? "IOS",
+                        clientIp: (o["clientIp"] as? String) ?? ""
+                    )
+                }
+                return parsed.sorted { $0.date > $1.date }
+            }
+        }
+
         var fetchedRecords: [AttendanceRecord] = []
 
         let queryUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp):runQuery"
@@ -2435,6 +2486,43 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func fetchMonthlyExpenses(cleanComp: String, targetMonth: String, config: TravelExpenseConfig) async -> [TravelExpenseRecord] {
+        // Server-Driven Report API (Single Source of Truth, fallback xuống tính toán cục bộ nếu lỗi mạng)
+        if let encodedMonth = targetMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let apiUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/reports/travel-expenses?month=\(encodedMonth)") {
+            var apiReq = URLRequest(url: apiUrl)
+            apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (json["success"] as? Bool) == true,
+               let recs = json["records"] as? [[String: Any]] {
+                return recs.map { o in
+                    TravelExpenseRecord(
+                        id: (o["id"] as? String) ?? "",
+                        ticketId: (o["ticketId"] as? String) ?? "",
+                        ticketSubject: (o["ticketSubject"] as? String) ?? "",
+                        technicianEmail: (o["technicianEmail"] as? String) ?? "",
+                        technicianName: (o["technicianName"] as? String) ?? "",
+                        departmentId: (o["departmentId"] as? String) ?? "",
+                        fromDonVi: (o["fromDonVi"] as? String) ?? "",
+                        toDonVi: (o["toDonVi"] as? String) ?? "",
+                        date: (o["date"] as? String) ?? "",
+                        timestamp: (o["timestamp"] as? NSNumber)?.int64Value ?? 0,
+                        distanceKm: (o["distanceKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                        kmExpenseAmount: (o["kmExpenseAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        tripAllowanceAmount: (o["tripAllowanceAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        totalAmount: (o["totalAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        status: (o["status"] as? String) ?? "PENDING",
+                        approvedBy: (o["approvedBy"] as? String) ?? "",
+                        approvedAt: (o["approvedAt"] as? NSNumber)?.int64Value ?? 0,
+                        note: (o["note"] as? String) ?? "",
+                        rejectReason: (o["rejectReason"] as? String) ?? ""
+                    )
+                }
+            }
+        }
+
         var savedExpenseStatusMap: [String: String] = [:]
         var savedRejectReasonMap: [String: String] = [:]
 

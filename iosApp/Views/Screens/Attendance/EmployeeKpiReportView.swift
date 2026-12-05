@@ -588,6 +588,66 @@ public struct EmployeeKpiReportView: View {
         await MainActor.run { isLoading = true }
         let comp = cleanCompanyId
         let month = selectedMonth
+
+        // 0. Ưu tiên Server-Driven KPI Report API (Single Source of Truth, đã gồm snapshot chốt sổ + SLA 4 mức)
+        if let encodedMonth = month.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let serverJson = await fetchJson(urlStr: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/kpi?month=\(encodedMonth)&periodType=MONTH"),
+           (serverJson["success"] as? Bool) == true,
+           let rawItems = serverJson["items"] as? [[String: Any]] {
+            let parsed: [EmployeeKpiRow] = rawItems.enumerated().map { (idx, o) in
+                let isSpec = (o["isSpecialist"] as? Bool) ?? false
+                let roleGrp = (o["roleGroup"] as? String) ?? (isSpec ? "SPECIALIST" : "TECHNICIAN")
+                let vioCount = (o["offlineViolationsCount"] as? NSNumber)?.intValue ?? 0
+                return EmployeeKpiRow(
+                    stt: (o["stt"] as? NSNumber)?.intValue ?? (idx + 1),
+                    employeeId: (o["employeeId"] as? String) ?? "",
+                    employeeName: (o["employeeName"] as? String) ?? "",
+                    email: (o["email"] as? String) ?? "",
+                    phone: (o["phone"] as? String) ?? "",
+                    donVi: (o["donVi"] as? String) ?? "IT TẬP TRUNG",
+                    maKhuVuc: (o["maKhuVuc"] as? String) ?? "",
+                    departmentName: (o["departmentName"] as? String) ?? "Kỹ thuật IT",
+                    totalTickets: (o["totalTickets"] as? NSNumber)?.intValue ?? 0,
+                    p1OnTimeCount: (o["p1OnTimeCount"] as? NSNumber)?.intValue ?? 0,
+                    p1OnTimeRate: (o["p1OnTimeRate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    p2OnTimeCount: (o["p2OnTimeCount"] as? NSNumber)?.intValue ?? 0,
+                    p2OnTimeRate: (o["p2OnTimeRate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    completedTickets: (o["completedTickets"] as? NSNumber)?.intValue ?? 0,
+                    csatRatedCount: (o["csatRatedCount"] as? NSNumber)?.intValue ?? 0,
+                    csatRatedRate: (o["csatRatedRate"] as? NSNumber)?.doubleValue ?? 0.0,
+                    csatAvgScore: (o["csatAvgScore"] as? NSNumber)?.doubleValue ?? 5.0,
+                    csatSatisfactionRate: (o["csatSatisfactionRate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    actualWorkDays: (o["actualWorkDays"] as? NSNumber)?.intValue ?? 0,
+                    lateCount: (o["lateCount"] as? NSNumber)?.intValue ?? 0,
+                    earlyLeaveCount: (o["earlyLeaveCount"] as? NSNumber)?.intValue ?? 0,
+                    offlineViolationsCount: vioCount,
+                    effectiveViolationsCount: vioCount,
+                    isExempted: (o["isExempted"] as? Bool) ?? false,
+                    onsiteTripsCount: (o["onsiteTripsCount"] as? NSNumber)?.intValue ?? 0,
+                    totalDistanceKm: (o["totalDistanceKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    totalExpenseAmount: (o["totalExpenseAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    totalKpiScore: (o["totalKpiScore"] as? NSNumber)?.doubleValue ?? 0.0,
+                    ratingRank: (o["ratingRank"] as? String) ?? "Chưa phát sinh ca",
+                    roleGroup: roleGrp,
+                    hardwareCount: (o["hardwareCount"] as? NSNumber)?.intValue ?? 0,
+                    softwareCount: (o["softwareCount"] as? NSNumber)?.intValue ?? 0,
+                    networkCount: (o["networkCount"] as? NSNumber)?.intValue ?? 0,
+                    otherCount: (o["otherCount"] as? NSNumber)?.intValue ?? 0
+                )
+            }
+            let locked = (serverJson["isLockedSnapshot"] as? Bool) ?? false
+            let lockedBy = (serverJson["lockedByName"] as? String) ?? (serverJson["lockedBy"] as? String) ?? ""
+            let specEnabled = (serverJson["enableSpecialistKpi"] as? Bool) ?? parsed.contains { $0.roleGroup == "SPECIALIST" }
+            await MainActor.run {
+                self.items = parsed
+                self.isLockedSnapshot = locked
+                self.lockedByName = lockedBy
+                self.enableSpecialistKpi = specEnabled
+                self.isLoading = false
+            }
+            return
+        }
+
         let base = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)"
 
         // 1. Check locked snapshot first (`kpi_monthly_snapshots/snapshot_YYYY-MM`)
