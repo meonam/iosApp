@@ -1662,6 +1662,65 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 }
             }
 
+            // 0. Ưu tiên Server-Driven Check-In API (Single Source of Truth: giờ máy chủ, geofence, đi trễ, phân ca)
+            let checkInAddrStr = (self.distanceToWorkMeters != nil && self.isWithinGeofence && !self.nearestCheckInTargetName.isEmpty) ? "[\(self.nearestCheckInTargetName)] \(self.currentAddress)" : self.currentAddress
+            if let srvUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/attendance/check-in") {
+                var srvReq = URLRequest(url: srvUrl)
+                srvReq.httpMethod = "POST"
+                if !idToken.isEmpty { srvReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                srvReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let srvBody: [String: Any] = [
+                    "id": docId,
+                    "userName": self.userName,
+                    "userPhone": self.user.phone,
+                    "maNhanVien": self.userMnv,
+                    "departmentId": self.userDeptId,
+                    "departmentName": self.userDeptName,
+                    "donVi": self.userDonVi,
+                    "checkInLat": lat,
+                    "checkInLng": lng,
+                    "checkInAddress": checkInAddrStr,
+                    "shiftType": self.selectedShiftType,
+                    "scheduledShiftCode": self.scheduledShiftCode,
+                    "isUnscheduled": isUnscheduled,
+                    "checkInPlatform": "IOS",
+                    "checkInDeviceId": self.currentDeviceId,
+                    "checkInDeviceName": self.currentDeviceName,
+                    "note": self.noteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                ]
+                srvReq.httpBody = try? JSONSerialization.data(withJSONObject: srvBody)
+                if let (sData, sHttp) = await DatabaseHelper.executeSafeRequest(srvReq) {
+                    if (200...299).contains(sHttp.statusCode),
+                       let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                       (sJson["success"] as? Bool) == true {
+                        let srvRec = sJson["record"] as? [String: Any]
+                        let srvLate = ((srvRec?["checkInStatus"] as? String) ?? "").uppercased() == "LATE"
+                        let srvShift = (srvRec?["shiftType"] as? String) ?? self.selectedShiftType
+                        await self.syncUserOnDuty(isOnDuty: true, shift: srvShift, source: "CHECK_IN")
+                        await MainActor.run {
+                            self.isSubmitting = false
+                            self.totalMonthDays += 1
+                            let shiftName = ShiftCode.label(srvShift)
+                            if srvLate && self.alertLateCheckIn {
+                                self.successMessage = "⚠️ CẢNH BÁO: Bạn đã vào ca (\(shiftName)) trễ so với quy định!"
+                            } else {
+                                self.successMessage = "✅ Điểm danh vào ca (\(shiftName)) thành công!"
+                            }
+                            self.fetchTodayAttendance()
+                        }
+                        return
+                    } else if sHttp.statusCode == 403,
+                              let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                              let errMsg = sJson["error"] as? String, !errMsg.isEmpty {
+                        await MainActor.run {
+                            self.isSubmitting = false
+                            self.errorMessage = errMsg
+                        }
+                        return
+                    }
+                }
+            }
+
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/attendances/\(docId)"
             guard let url = URL(string: urlStr) else {
                 self.isSubmitting = false
@@ -1894,6 +1953,42 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             }()
 
             let combinedNote = (self.noteInput.trimmingCharacters(in: .whitespacesAndNewlines) + noteSuffix).trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // 0. Ưu tiên Server-Driven Check-Out API (Single Source of Truth: giờ máy chủ, phút công, về sớm/OT, ca đêm)
+            if let srvOutUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/attendance/check-out") {
+                var srvOutReq = URLRequest(url: srvOutUrl)
+                srvOutReq.httpMethod = "POST"
+                if !idToken.isEmpty { srvOutReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                srvOutReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let srvOutBody: [String: Any] = [
+                    "id": docId,
+                    "checkOutLat": lat,
+                    "checkOutLng": lng,
+                    "checkOutAddress": self.currentAddress,
+                    "checkOutDeviceId": self.currentDeviceId,
+                    "checkOutDeviceName": self.currentDeviceName,
+                    "note": combinedNote
+                ]
+                srvOutReq.httpBody = try? JSONSerialization.data(withJSONObject: srvOutBody)
+                if let (sData, sHttp) = await DatabaseHelper.executeSafeRequest(srvOutReq),
+                   (200...299).contains(sHttp.statusCode),
+                   let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                   (sJson["success"] as? Bool) == true {
+                    let srvRec = sJson["record"] as? [String: Any]
+                    let srvOutStatus = ((srvRec?["checkOutStatus"] as? String) ?? checkOutStatus).uppercased()
+                    await self.syncUserOnDuty(isOnDuty: false, shift: "", source: "")
+                    await MainActor.run {
+                        self.isSubmitting = false
+                        if srvOutStatus == "OVERTIME" {
+                            self.successMessage = "🔥 Check-out tăng ca (OT) thành công! Đã ghi nhận giờ làm việc thực tế & phụ cấp ngoài giờ."
+                        } else {
+                            self.successMessage = "✅ Check-out tan ca thành công!"
+                        }
+                        self.fetchTodayAttendance()
+                    }
+                    return
+                }
+            }
 
             let patchUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/attendances/\(docId)?updateMask.fieldPaths=checkOutTime&updateMask.fieldPaths=checkOutLat&updateMask.fieldPaths=checkOutLng&updateMask.fieldPaths=checkOutAddress&updateMask.fieldPaths=checkOutStatus&updateMask.fieldPaths=totalWorkMinutes&updateMask.fieldPaths=shiftType&updateMask.fieldPaths=note&updateMask.fieldPaths=checkOutDeviceId&updateMask.fieldPaths=checkOutDeviceName"
             guard let patchUrl = URL(string: patchUrlStr) else {
