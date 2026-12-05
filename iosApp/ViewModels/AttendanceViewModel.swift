@@ -2567,7 +2567,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let assignedRole = DatabaseHelper.getString(fields["assignedRole"] as? [String: Any]).uppercased()
             let scopeVal = DatabaseHelper.getString(fields["scope"] as? [String: Any]).uppercased()
             let ticketStatus = DatabaseHelper.getString(fields["status"] as? [String: Any]).uppercased()
-            if handlingMethod == "REMOTE" || assignedRole == "SPECIALIST" || scopeVal == "DEPARTMENT" { continue }
+            if assignedRole == "SPECIALIST" || scopeVal == "DEPARTMENT" { continue }
 
             let ticketDate = df.string(from: Date(timeIntervalSince1970: Double(createdAt) / 1000.0))
 
@@ -2587,6 +2587,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             let hasRealTrip = rawDistKm > 0.0 || traveledKm > 0.0 ||
                 (!effectiveTrackingStatus.isEmpty && !effectiveTrackingStatus.uppercased().contains("IDLE") && !effectiveTrackingStatus.uppercased().contains("NONE"))
+            let isSwitchedToRemote = handlingMethod == "REMOTE"
+            if isSwitchedToRemote && !hasRealTrip { continue }
             if (ticketStatus == "CANCELED" || ticketStatus == "CANCELLED" || ticketStatus == "REJECTED" || ticketStatus == "TU_CHOI") && !hasRealTrip {
                 continue
             }
@@ -2614,7 +2616,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let techName = !effectiveTrTechName.isEmpty ? effectiveTrTechName : (!assignedToName.isEmpty ? assignedToName : techEmail)
             guard !techEmail.isEmpty else { continue }
 
-            let isCancelled = effectiveTrackingStatus.localizedCaseInsensitiveContains("CANCEL") ||
+            let isCancelled = isSwitchedToRemote ||
+                              effectiveTrackingStatus.localizedCaseInsensitiveContains("CANCEL") ||
                               resolvedReason.localizedCaseInsensitiveContains("SELF_RESOLVED") ||
                               resolvedReason.localizedCaseInsensitiveContains("CANCEL")
 
@@ -2630,6 +2633,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let effTAllow = effRate.tripBaseAllowance
 
             if isCancelled {
+                let cancelPrefix = isSwitchedToRemote ? "Đổi xử lý từ xa" : "Hủy"
                 let thresholdPct = min(max(effRate.cancellationThresholdPercent, 10), 90)
                 let thresholdRatio = Double(thresholdPct) / 100.0
                 if rawDistKm > 0.0 {
@@ -2638,39 +2642,45 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         switch effRate.underThresholdPolicy.uppercased() {
                         case "FULL_TRIP":
                             effectiveDistKm = rawDistKm
-                            customTripAllowance = effTAllow
-                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán hoàn thành cả đoạn (100%)"
+                            customTripAllowance = 0.0
+                            noteStr = "⚠️ \(cancelPrefix) dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Tính 100% tiền xăng (không phụ cấp ca)"
                         case "ACTUAL_KM":
                             effectiveDistKm = traveledKm * 2.0
-                            customTripAllowance = effTAllow * 0.5
-                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km) ➔ Tính Km thực tế × 2 (\(String(format: "%.1f", effectiveDistKm))km)"
+                            customTripAllowance = 0.0
+                            noteStr = "⚠️ \(cancelPrefix) dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km) ➔ Tính xăng Km thực tế × 2 (\(String(format: "%.1f", effectiveDistKm))km, không phụ cấp ca)"
                         case "FLAT_FEE":
                             effectiveDistKm = 0.0
                             customTripAllowance = effRate.underThresholdFlatFee
-                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường ➔ Phụ cấp hủy cố định \(Int(effRate.underThresholdFlatFee))đ"
+                            noteStr = "⚠️ \(cancelPrefix) dưới \(thresholdPct)% đoạn đường ➔ Phụ cấp hủy cố định \(Int(effRate.underThresholdFlatFee))đ"
                         default:
                             effectiveDistKm = rawDistKm * 0.5
-                            customTripAllowance = effTAllow * 0.5
-                            noteStr = "⚠️ Hủy dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán 1/2 đoạn đường"
+                            customTripAllowance = 0.0
+                            noteStr = "⚠️ \(cancelPrefix) dưới \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Tính 1/2 tiền xăng (không phụ cấp ca)"
                         }
                         autoStatus = "PENDING"
                     } else {
                         effectiveDistKm = rawDistKm
-                        customTripAllowance = effTAllow
-                        noteStr = "⚠️ Hủy khi đã đi >= \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán trọn gói 100%"
+                        customTripAllowance = isSwitchedToRemote ? 0.0 : effTAllow
+                        if isSwitchedToRemote {
+                            noteStr = "⚠️ Đổi xử lý từ xa khi đã đi >= \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Tính 100% tiền xăng (không phụ cấp ca)"
+                        } else {
+                            noteStr = "⚠️ Hủy khi đã đi >= \(thresholdPct)% đoạn đường (\(String(format: "%.1f", traveledKm))/\(String(format: "%.1f", rawDistKm))km - \(Int(progressRatio * 100))%) ➔ Quyết toán trọn gói 100%"
+                        }
                         autoStatus = "PENDING"
                     }
                 } else {
                     if traveledKm >= 0.5 {
                         let cancelReasonStr = !resolutionNote.isEmpty ? " (\(resolutionNote))" : ""
                         effectiveDistKm = traveledKm
-                        noteStr = "⚠️ Hủy giữa đường - Đã đi \(String(format: "%.1f", traveledKm)) km\(cancelReasonStr)"
+                        customTripAllowance = 0.0
+                        noteStr = "⚠️ \(cancelPrefix) giữa đường - Đã đi \(String(format: "%.1f", traveledKm)) km\(cancelReasonStr) (chỉ tính tiền xăng, không phụ cấp ca)"
                         autoStatus = "PENDING"
                     } else {
                         effectiveDistKm = 0.0
-                        noteStr = "⛔ Hủy tại chỗ (< 500m)"
+                        customTripAllowance = 0.0
+                        noteStr = isSwitchedToRemote ? "⛔ Đổi xử lý từ xa (< 500m)" : "⛔ Hủy tại chỗ (< 500m)"
                         autoStatus = "REJECTED"
-                        autoReason = "Hủy ca tại chỗ / chưa di chuyển"
+                        autoReason = isSwitchedToRemote ? "Đổi sang xử lý từ xa / chưa di chuyển" : "Hủy ca tại chỗ / chưa di chuyển"
                     }
                 }
             }
@@ -2690,7 +2700,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 isOvertime = isWknd || isAfterHrs
             }
 
-            let rawBaseAllowance = customTripAllowance ?? ((effectiveDistKm > 0.5 || (!donVi.isEmpty && !isCancelled)) ? effTAllow : 0.0)
+            let trkUpper = effectiveTrackingStatus.uppercased()
+            let isArrivedOnsite = (trkUpper == "ARRIVED" || trkUpper == "COMPLETED")
+            let rawBaseAllowance = customTripAllowance ?? ((handlingMethod == "ONSITE" && !isCancelled && (effectiveDistKm > 0.5 || isArrivedOnsite)) ? effTAllow : 0.0)
             let mult = (isOvertime && effRate.overtimeMultiplier > 1.0) ? effRate.overtimeMultiplier : 1.0
             let tripAllowance = rawBaseAllowance * mult
             let total = kmAmount + tripAllowance
