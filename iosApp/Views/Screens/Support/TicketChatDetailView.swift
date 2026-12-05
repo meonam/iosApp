@@ -1252,10 +1252,11 @@ public struct TicketChatDetailView: View {
         }
 
         let isSysNotifMsg: (SupportMessage) -> Bool = { m in
+            if m.messageType.uppercased() == "CALL_LOG" { return true }
             let se = m.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let txt = m.message.trimmingCharacters(in: .whitespacesAndNewlines)
             if se == "system@qltb" || se == "system@saigonco-op.com.vn" || se == "system" { return true }
-            let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "⭐", "🛵", "🛠️", "🔧", "💻", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
+            let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "⭐", "🛵", "🛠️", "🔧", "💻", "📵", "📞 Cuộc gọi", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
             if prefixes.contains(where: { txt.hasPrefix($0) }) { return true }
             let low = txt.lowercased()
             let keywords = ["khách hàng đánh giá", "đã nghiệm thu và đánh giá", "đã tiếp nhận", "đã xử lý xong", "ktv báo xong", "báo hoàn tất", "đã đóng phiếu"]
@@ -1861,9 +1862,18 @@ public struct TicketChatDetailView: View {
                 return "Cuộc gọi đi bị nhỡ"
             }
             if isMeCaller { return "Cuộc gọi thoại đi" }
-            if isMeCallee && isMissed { return "Bạn bị nhỡ" }
+            if isMeCallee && isMissed {
+                if cStatus == "REJECTED" { return "Bạn đã từ chối cuộc gọi" }
+                if cStatus == "CANCELLED" { return "Cuộc gọi nhỡ" }
+                return "Bạn bị nhỡ"
+            }
             if isMeCallee { return "Cuộc gọi thoại đến" }
-            return isMissed ? "Cuộc gọi nhỡ" : "Cuộc gọi thoại"
+            if isMissed {
+                if cStatus == "REJECTED" { return "Cuộc gọi bị từ chối" }
+                if cStatus == "CANCELLED" { return "Cuộc gọi đã hủy" }
+                return "Cuộc gọi nhỡ"
+            }
+            return "Cuộc gọi thoại"
         }()
 
         let durText: String = {

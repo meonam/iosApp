@@ -179,6 +179,15 @@ public class SupportViewModel: ObservableObject {
                     self.refreshAllConfigs()
                 } else if lower.contains("support_tickets") {
                     self.fetchTicketsSilent()
+                    if lower.contains("/messages") {
+                        let parts = col.components(separatedBy: "/")
+                        if let idx = parts.firstIndex(where: { $0.lowercased() == "support_tickets" }), idx + 1 < parts.count {
+                            let tid = parts[idx + 1]
+                            if !tid.isEmpty {
+                                self.fetchMessages(for: tid)
+                            }
+                        }
+                    }
                 }
             }
         }
