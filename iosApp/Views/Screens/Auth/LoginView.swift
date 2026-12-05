@@ -477,7 +477,7 @@ public struct ForgotPasswordSheet: View {
 
                     let isDisabled = isSubmitting || cooldownSeconds > 0 || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     Button(action: { onSubmit(email) }) {
-                        Text(isSubmitting ? "Đang gửi..." : (cooldownSeconds > 0 ? "Gửi lại sau \(cooldownSeconds)s" : "Gửi yêu cầu"))
+                        Text(isSubmitting ? "Đang gửi..." : (cooldownSeconds > 0 ? String(format: "Gửi lại sau %02d:%02d", cooldownSeconds / 60, cooldownSeconds % 60) : "Gửi yêu cầu"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)

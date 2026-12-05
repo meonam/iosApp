@@ -103,7 +103,7 @@ public class AuthViewModel: ObservableObject {
             do {
                 let serverMsg = try await AuthService.shared.sendPasswordReset(email: clean)
                 self.forgotPasswordSuccessMessage = serverMsg
-                self.startForgotCooldown(seconds: 60)
+                self.startForgotCooldown(seconds: 300)
                 self.isLoading = false
             } catch {
                 self.isLoading = false
