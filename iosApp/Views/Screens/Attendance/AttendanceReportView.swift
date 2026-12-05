@@ -844,7 +844,7 @@ public struct AttendanceReportView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Định mức đang áp dụng:")
                             .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#1E293B"))
+                            .foregroundColor(Color.appTextPrimary)
                         let pKmVal = viewModel.travelConfig.pricePerKm > 0 ? viewModel.travelConfig.pricePerKm : (Double(viewModel.cfgPricePerKm) ?? 5000.0)
                         let tAllowVal = viewModel.travelConfig.tripBaseAllowance > 0 ? viewModel.travelConfig.tripBaseAllowance : (Double(viewModel.cfgTripBaseAllowance) ?? 50000.0)
                         HStack(spacing: 4) {
@@ -1023,12 +1023,12 @@ public struct AttendanceReportView: View {
                         if !exp.ticketSubject.isEmpty {
                             Text("Sự cố: \(exp.ticketSubject)")
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(Color(hex: "#0F172A"))
+                                .foregroundColor(Color.appTextPrimary)
                         }
 
                         Text("KTV: \(exp.technicianName) ➔ \(exp.toDonVi.isEmpty ? "Chi nhánh" : exp.toDonVi)")
                             .font(.system(size: 11.5))
-                            .foregroundColor(Color(hex: "#475569"))
+                            .foregroundColor(Color.appTextSecondary)
 
                         if exp.status == "REJECTED" && !exp.rejectReason.isEmpty {
                             Text("⚠️ Lý do từ chối: \(exp.rejectReason)")
@@ -1181,14 +1181,14 @@ public struct AttendanceReportView: View {
                                 let stdOut = viewModel.travelConfig.standardCheckOutTime.isEmpty ? "17:00" : viewModel.travelConfig.standardCheckOutTime
                                 Text("HC: \(stdIn) - \(stdOut) • 4 ca chuẩn")
                                     .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(Color(hex: "#1E293B"))
+                                    .foregroundColor(Color.appTextPrimary)
                             }
                             Spacer()
                         }
                         .padding(12)
-                        .background(Color(hex: "#F8FAFC"))
+                        .background(Color.appSurface)
                         .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
 
                         // Card 2: Mốc Trụ Sở GPS
                         HStack(spacing: 12) {
@@ -1198,19 +1198,19 @@ public struct AttendanceReportView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Mốc Trụ Sở GPS")
                                     .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundColor(Color(hex: "#64748B"))
+                                    .foregroundColor(Color.appTextSecondary)
                                 let addrText = !viewModel.travelConfig.targetAddress.isEmpty ? viewModel.travelConfig.targetAddress : "Bán kính: \(Int(viewModel.travelConfig.geofenceRadiusMeters))m (Check-in) • \(Int(viewModel.travelConfig.arrivalRadiusMeters))m (KTV Đến nơi)"
                                 Text(addrText)
                                     .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(Color(hex: "#1E293B"))
+                                    .foregroundColor(Color.appTextPrimary)
                                     .lineLimit(1)
                             }
                             Spacer()
                         }
                         .padding(12)
-                        .background(Color(hex: "#F8FAFC"))
+                        .background(Color.appSurface)
                         .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
 
                         // Card 3: Định Mức KTV
                         HStack(spacing: 12) {
@@ -1220,19 +1220,19 @@ public struct AttendanceReportView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Định Mức KTV")
                                     .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundColor(Color(hex: "#64748B"))
+                                    .foregroundColor(Color.appTextSecondary)
                                 let pKmVal = viewModel.travelConfig.pricePerKm > 0 ? viewModel.travelConfig.pricePerKm : 5000.0
                                 let tAllowVal = viewModel.travelConfig.tripBaseAllowance > 0 ? viewModel.travelConfig.tripBaseAllowance : 50000.0
                                 Text("\(formatCurrency(pKmVal))/km • \(formatCurrency(tAllowVal))/ca")
                                     .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(Color(hex: "#1E293B"))
+                                    .foregroundColor(Color.appTextPrimary)
                             }
                             Spacer()
                         }
                         .padding(12)
-                        .background(Color(hex: "#F8FAFC"))
+                        .background(Color.appSurface)
                         .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
                     }
 
                     Text("ℹ️ Cấu hình được đồng bộ tự động theo thời gian thực từ Quản trị viên trên Web và Desktop.")
