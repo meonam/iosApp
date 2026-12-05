@@ -356,7 +356,7 @@ public struct DispatchTicketSheet: View {
     }
 
     private func handleSheetAppear() {
-        if viewModel.ktvLocations.isEmpty {
+        if viewModel.ktvTechnicians.isEmpty {
             viewModel.fetchKtvTechnicians()
         }
         viewModel.fetchStaffAndSpecialistTeams()
