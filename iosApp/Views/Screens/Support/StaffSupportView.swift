@@ -500,7 +500,7 @@ public struct StaffSupportView: View {
                 .font(.system(size: 48))
                 .foregroundColor(Color(hex: "#CBD5E1"))
 
-            Text("Chưa có yêu cầu hỗ trợ nào")
+            Text("Bạn chưa gửi yêu cầu hỗ trợ nào")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(Color.appSecondaryDarkBlue)
 

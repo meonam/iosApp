@@ -207,6 +207,9 @@ public struct SupportHubView: View {
     }
 
     private var emptyStateText: String {
+        if viewModel.scopedTickets.isEmpty {
+            return viewModel.user.canCreateTicket ? "Bạn chưa gửi yêu cầu hỗ trợ nào" : "Bạn chưa có yêu cầu hỗ trợ nào"
+        }
         switch viewModel.filterTab {
         case "OPEN": return "Không có sự cố nào đang chờ xử lý"
         case "CLOSED": return "Chưa có sự cố nào được đóng"
