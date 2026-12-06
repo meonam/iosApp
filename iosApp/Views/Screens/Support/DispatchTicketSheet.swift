@@ -3,11 +3,12 @@ import SwiftUI
 // MARK: - SPECIALIST TEAM DEFINITIONS (ĐỒNG BỘ 1:1 VỚI ANDROID SPECIALISTTEAMDEFAULTS)
 public let DEFAULT_SPECIALIST_TEAMS: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
 
-// MARK: - DISPATCH TICKET SHEET (ĐỒNG BỘ 1:1 VỚI ANDROID)
+// MARK: - DISPATCH TICKET SHEET (120Hz NATIVE LIST, KHÔNG GIẬT LAG, CHUYỂN TAB TỨC THÌ)
 public struct DispatchTicketSheet: View {
 
     public var ticket: SupportTicket
-    @ObservedObject public var viewModel: SupportViewModel
+    // Không dùng @ObservedObject để tránh SSE / timer nền của SupportViewModel ngắt đà cuộn & vẽ lại toàn sheet
+    public let viewModel: SupportViewModel
     public var onDismiss: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -17,7 +18,7 @@ public struct DispatchTicketSheet: View {
     @State private var selectedCluster: String = ""
     @State private var selectedTechEmail: String = ""
     @State private var selectedTechName: String = ""
-    
+
     // Specialist state
     @State private var selectedSpecialistTeamId: String = "TO_KY_THUAT_UNG_DUNG"
     @State private var selectedApp: String = ""
@@ -30,13 +31,28 @@ public struct DispatchTicketSheet: View {
     @State private var note: String = ""
     @State private var isSubmitting: Bool = false
 
+    // Snapshot cục bộ đã tính sẵn — chỉ cập nhật khi người dùng đổi bộ lọc hoặc dữ liệu nhân sự vừa tải xong
+    @State private var ktvs: [KtvOnlineLocation] = []
+    @State private var staff: [User] = []
+    @State private var teams: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
+    @State private var units: [DonVi] = []
+    @State private var workloadMap: [String: Int] = [:]
+    @State private var isLoadingList: Bool = false
+
+    @State private var displayedTechs: [KtvOnlineLocation] = []
+    @State private var displayedSpecs: [User] = []
+    @State private var cachedParentClusters: [String] = ["HCM1", "HCM2", "HCM3", "HO"]
+    @State private var cachedSubClusters: [String] = []
+    @State private var cachedNormalizedTicketCluster: String = ""
+    @State private var cachedHomeParentCluster: String = ""
+
     private let defaultParentClusters: [String] = ["HCM1", "HCM2", "HCM3", "HO"]
 
     public init(ticket: SupportTicket, viewModel: SupportViewModel, onDismiss: @escaping () -> Void) {
         self.ticket = ticket
         self.viewModel = viewModel
         self.onDismiss = onDismiss
-        
+
         let p = ticket.priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let normalizedP: String
         switch p {
@@ -63,6 +79,14 @@ public struct DispatchTicketSheet: View {
         if ticket.isSpecialistAssigned && !ticket.assignedDepartmentId.isEmpty {
             _selectedSpecialistTeamId = State(initialValue: ticket.assignedDepartmentId)
         }
+
+        // Snapshot sẵn dữ liệu đã có trong ViewModel để mở lên có danh sách ngay trong 0ms
+        _ktvs = State(initialValue: viewModel.ktvTechnicians)
+        _staff = State(initialValue: viewModel.allStaffList)
+        _teams = State(initialValue: viewModel.specialistTeams.isEmpty ? SpecialistTeamDefaults.TEAMS : viewModel.specialistTeams)
+        _units = State(initialValue: viewModel.companyUnits)
+        _workloadMap = State(initialValue: viewModel.getActiveWorkloadMap())
+        _isLoadingList = State(initialValue: viewModel.ktvTechnicians.isEmpty && viewModel.allStaffList.isEmpty)
     }
 
     private var isLeaderScoped: Bool {
@@ -73,99 +97,118 @@ public struct DispatchTicketSheet: View {
         viewModel.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
     }
 
-    private var allKnownClusterCodes: [String] {
-        var set = Set<String>()
-        for ktv in viewModel.ktvTechnicians where !ktv.isSpecialist {
-            let k = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if !k.isEmpty && !k.hasPrefix("TO_") { set.insert(k) }
-        }
-        for unit in viewModel.companyUnits {
-            let k = unit.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if !k.isEmpty && !k.hasPrefix("TO_") { set.insert(k) }
-        }
-        if !ticketCluster.isEmpty {
-            let tc = ticketCluster.uppercased()
-            if !tc.hasPrefix("TO_") { set.insert(tc) }
-        }
-        let scoped = isLeaderScoped && !leaderParentCluster.isEmpty
-            ? set.filter { $0.components(separatedBy: "-").first == leaderParentCluster }
-            : set
-        if scoped.isEmpty {
-            if isLeaderScoped && !leaderParentCluster.isEmpty {
-                return [leaderParentCluster]
-            }
-            return defaultParentClusters
-        }
-        return Array(scoped).sorted()
-    }
-
-    private var homeParentCluster: String {
-        let tc = ticketCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return tc.components(separatedBy: "-").first ?? ""
-    }
-
-    private var parentClusters: [String] {
-        if isLeaderScoped && !leaderParentCluster.isEmpty {
-            return [leaderParentCluster]
-        }
-        var parents = Set<String>()
-        for code in allKnownClusterCodes {
-            if let p = code.components(separatedBy: "-").first, !p.isEmpty {
-                parents.insert(p)
-            }
-        }
-        if parents.isEmpty {
-            return defaultParentClusters
-        }
-        let homeP = homeParentCluster
-        return Array(parents).sorted { a, b in
-            let aHome = !homeP.isEmpty && a == homeP
-            let bHome = !homeP.isEmpty && b == homeP
-            if aHome != bHome { return aHome }
-            return a.localizedStandardCompare(b) == .orderedAscending
-        }
-    }
-
     private var activeParentCluster: String {
         let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if sel.isEmpty || sel == "TẤT CẢ" { return "" }
         return sel.components(separatedBy: "-").first ?? ""
     }
 
-    private var subClustersForActiveParent: [String] {
-        let p = activeParentCluster
-        if p.isEmpty { return [] }
-        return allKnownClusterCodes.filter { code in
-            code.contains("-") && (code.components(separatedBy: "-").first == p)
-        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-
-    private var ticketCluster: String {
-        if !ticket.assignedCluster.isEmpty {
-            return WorkingHoursHelper.normalizeClusterCode(ticket.assignedCluster)
-        }
-        return WorkingHoursHelper.resolveUnitCluster(units: viewModel.companyUnits, donViName: ticket.donVi)
-    }
-
-    private var clusterSuggestion: ClusterTechSuggestion? {
-        let cl = ticketCluster
-        if cl.isEmpty { return nil }
-        let workloadMap = viewModel.getActiveWorkloadMap()
-        return WorkingHoursHelper.suggestClusterTechnician(ktvList: viewModel.ktvTechnicians, targetCluster: cl, workloadMap: workloadMap)
-    }
-
     private var currentSpecialistTeam: SpecialistTeamInfo {
-        let teams = viewModel.specialistTeams.isEmpty ? SpecialistTeamDefaults.TEAMS : viewModel.specialistTeams
-        return teams.first { $0.id.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame } ?? teams[0]
+        let list = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
+        return list.first { $0.id.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame } ?? list[0]
     }
 
-    private var specialistsInTeam: [User] {
-        let teamName = currentSpecialistTeam.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let allStaff = viewModel.allStaffList
+    // MARK: - RECOMPUTE CACHED LISTS (CHỈ CHẠY KHI ĐỔI FILTER / DỮ LIỆU, KHÔNG CHẠY KHI CUỘN)
+    private func recomputeAllDerived() {
+        let rawTicketCluster: String = {
+            if !ticket.assignedCluster.isEmpty {
+                return WorkingHoursHelper.normalizeClusterCode(ticket.assignedCluster)
+            }
+            return WorkingHoursHelper.resolveUnitCluster(units: units, donViName: ticket.donVi)
+        }()
+        cachedNormalizedTicketCluster = WorkingHoursHelper.normalizeClusterCode(rawTicketCluster)
+        let homeP = rawTicketCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+        cachedHomeParentCluster = homeP
 
+        // 1. Cụm cha & nhóm con
+        var knownSet = Set<String>()
+        for ktv in ktvs where !ktv.isSpecialist {
+            let k = ktv.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !k.isEmpty && !k.hasPrefix("TO_") { knownSet.insert(k) }
+        }
+        for unit in units {
+            let k = unit.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !k.isEmpty && !k.hasPrefix("TO_") { knownSet.insert(k) }
+        }
+        if !rawTicketCluster.isEmpty {
+            let tc = rawTicketCluster.uppercased()
+            if !tc.hasPrefix("TO_") { knownSet.insert(tc) }
+        }
+        let scopedCodes: [String]
+        if isLeaderScoped && !leaderParentCluster.isEmpty {
+            let filtered = knownSet.filter { $0.components(separatedBy: "-").first == leaderParentCluster }
+            scopedCodes = filtered.isEmpty ? [leaderParentCluster] : Array(filtered).sorted()
+            cachedParentClusters = [leaderParentCluster]
+        } else {
+            scopedCodes = knownSet.isEmpty ? defaultParentClusters : Array(knownSet).sorted()
+            var parents = Set<String>()
+            for code in scopedCodes {
+                if let p = code.components(separatedBy: "-").first, !p.isEmpty {
+                    parents.insert(p)
+                }
+            }
+            let pList = parents.isEmpty ? defaultParentClusters : Array(parents)
+            cachedParentClusters = pList.sorted { a, b in
+                let aHome = !homeP.isEmpty && a == homeP
+                let bHome = !homeP.isEmpty && b == homeP
+                if aHome != bHome { return aHome }
+                return a.localizedStandardCompare(b) == .orderedAscending
+            }
+        }
+
+        let actP = activeParentCluster
+        if actP.isEmpty {
+            cachedSubClusters = []
+        } else {
+            cachedSubClusters = scopedCodes.filter { code in
+                code.contains("-") && (code.components(separatedBy: "-").first == actP)
+            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
+
+        // 2. Danh sách KTV Địa bàn (pre-sorted, tối đa 50 dòng)
+        let fieldOnly = ktvs.filter { tech in
+            if tech.isSpecialist { return false }
+            if isLeaderScoped && !leaderParentCluster.isEmpty {
+                let tp = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
+                return tp == leaderParentCluster
+            }
+            return true
+        }
+        let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let matchedTechs: [KtvOnlineLocation]
+        if sel.isEmpty || sel == "TẤT CẢ" {
+            matchedTechs = fieldOnly
+        } else {
+            matchedTechs = fieldOnly.filter { tech in
+                let u = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if sel.contains("-") {
+                    return u == sel
+                } else {
+                    return u == sel || u.hasPrefix("\(sel)-")
+                }
+            }
+        }
+        let wm = workloadMap
+        displayedTechs = Array(matchedTechs.sorted { a, b in
+            let aOnline = a.isOnline || a.isOnDuty
+            let bOnline = b.isOnline || b.isOnDuty
+            if aOnline != bOnline { return aOnline && !bOnline }
+            let aWork = wm[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            let bWork = wm[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            if aWork != bWork { return aWork < bWork }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }.prefix(50))
+
+        // 3. Danh sách Chuyên viên trong Tổ (pre-sorted, tối đa 50 dòng)
+        recomputeSpecialists()
+    }
+
+    private func recomputeSpecialists() {
+        let team = currentSpecialistTeam
+        let teamName = team.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSelectedApp = selectedApp.trimmingCharacters(in: .whitespacesAndNewlines)
         let matchedAppGroup = !cleanSelectedApp.isEmpty
-            ? currentSpecialistTeam.appGroups.first { $0.appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(cleanSelectedApp) == .orderedSame }
+            ? team.appGroups.first { $0.appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(cleanSelectedApp) == .orderedSame }
             : nil
         let appGroupEmails = Set(
             (matchedAppGroup?.memberEmails ?? [])
@@ -173,24 +216,20 @@ public struct DispatchTicketSheet: View {
                 .filter { $0.contains("@") }
         )
         let teamAllGroupEmails = Set(
-            currentSpecialistTeam.appGroups
+            team.appGroups
                 .flatMap { $0.memberEmails }
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 .filter { $0.contains("@") }
         )
 
-        let matched = allStaff.filter { u in
+        let matched = staff.filter { u in
             let uEmail = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let isValidEmail = uEmail.contains("@") && !uEmail.hasPrefix("device_")
-            if !isValidEmail { return false }
+            if !uEmail.contains("@") || uEmail.hasPrefix("device_") { return false }
             let rUpper = u.role.uppercased()
             if rUpper.contains("HELPDESK") || rUpper.contains("ADMIN") { return false }
-
-            // Ưu tiên 1: Nếu đã chọn Ứng dụng cụ thể và nhóm ứng dụng có danh sách thành viên -> CHỈ hiển thị đúng thành viên nhóm đó
             if !appGroupEmails.isEmpty {
                 return appGroupEmails.contains(uEmail)
             }
-
             let uDept = u.departmentId.trimmingCharacters(in: .whitespacesAndNewlines)
             let uDonVi = u.donVi.trimmingCharacters(in: .whitespacesAndNewlines)
             let uKv = u.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -209,132 +248,122 @@ public struct DispatchTicketSheet: View {
             return isSpec || uTeam.uppercased().hasPrefix("TO_")
         }
 
-        let list = matched
-
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let workloadMap = viewModel.getActiveWorkloadMap()
-        return list.sorted { a, b in
+        let wm = workloadMap
+        displayedSpecs = Array(matched.sorted { a, b in
             let aOnline = a.isOnDuty || (a.isOnline && a.lastActiveAt > 0 && (nowMs - a.lastActiveAt <= 15 * 60 * 1000))
             let bOnline = b.isOnDuty || (b.isOnline && b.lastActiveAt > 0 && (nowMs - b.lastActiveAt <= 15 * 60 * 1000))
             if aOnline != bOnline { return aOnline && !bOnline }
-            let aWork = workloadMap[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-            let bWork = workloadMap[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            let aWork = wm[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            let bWork = wm[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
             if aWork != bWork { return aWork < bWork }
             return a.fullName < b.fullName
-        }
-    }
-
-    private func computeFilteredTechs(workloadMap: [String: Int]) -> [KtvOnlineLocation] {
-        let isLeaderScoped = !viewModel.user.isAdmin && !viewModel.user.isHelpDesk && viewModel.user.isClusterLeader
-        let leaderParent = viewModel.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
-        let fieldOnly = viewModel.ktvTechnicians.filter { tech in
-            if tech.isSpecialist { return false }
-            if isLeaderScoped && !leaderParent.isEmpty {
-                let tp = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
-                return tp == leaderParent
-            }
-            return true
-        }
-        let sel = selectedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let matched: [KtvOnlineLocation]
-        if sel.isEmpty || sel == "TẤT CẢ" {
-            matched = fieldOnly
-        } else {
-            matched = fieldOnly.filter { tech in
-                let u = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                if sel.contains("-") {
-                    return u == sel
-                } else {
-                    return u == sel || u.hasPrefix("\(sel)-")
-                }
-            }
-        }
-        return matched.sorted { a, b in
-            let aOnline = a.isOnline || a.isOnDuty
-            let bOnline = b.isOnline || b.isOnDuty
-            if aOnline != bOnline { return aOnline && !bOnline }
-            let aWork = workloadMap[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-            let bWork = workloadMap[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-            if aWork != bWork { return aWork < bWork }
-            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-        }
+        }.prefix(50))
     }
 
     public var body: some View {
         NavigationView {
-            ZStack {
-                Color.appBackground.ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        // 0. MỨC ĐỘ ƯU TIÊN (SLA)
+            VStack(spacing: 0) {
+                // Native UIKit-backed List: tái sử dụng cell 120Hz, cuộn siêu mượt, không tranh chấp cử chỉ .sheet
+                List {
+                    // 0. MỨC ĐỘ ƯU TIÊN (SLA) & TAB SWITCHER
+                    VStack(alignment: .leading, spacing: 14) {
                         prioritySelectionSection
-
-                        // 1. TABS SWITCHER: KTV Địa bàn vs Chuyên viên
                         switcherTabs
-
                         if targetRole == "TECH" {
-                            ktvSectionView
+                            ktvHeaderControls
                         } else {
-                            specialistSectionView
+                            specialistHeaderControls
                         }
-
-                        // Ghi chú điều phối + Quick Chips chọn nhanh
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(targetRole == "SPECIALIST" ? "Ghi chú cho Chuyên viên (tùy chọn):" : "Ghi chú điều phối (tùy chọn):")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(Color.appTextPrimary)
-
-                            let quickNotes: [String] = targetRole == "SPECIALIST"
-                                ? ["Ưu tiên xử lý gấp", "Kiểm tra log / dữ liệu", "Kiểm tra phân quyền / tài khoản", "Phối hợp đơn vị xác minh"]
-                                : ["Ưu tiên xử lý gấp", "Hỗ trợ từ xa (Remote) trước", "Liên hệ siêu thị trước khi qua", "Kiểm tra phần cứng tại chỗ"]
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(quickNotes, id: \.self) { chip in
-                                        Button(action: {
-                                            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            if trimmed.isEmpty {
-                                                note = chip
-                                            } else if !trimmed.contains(chip) {
-                                                note = "\(trimmed). \(chip)"
-                                            }
-                                        }) {
-                                            Text("+ \(chip)")
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundColor(targetRole == "SPECIALIST" ? Color(hex: "#0F766E") : Color(hex: "#1D4ED8"))
-                                                .padding(.horizontal, 9)
-                                                .padding(.vertical, 4)
-                                                .background(targetRole == "SPECIALIST" ? Color(hex: "#F0FDFA") : Color(hex: "#EFF6FF"))
-                                                .cornerRadius(12)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 12)
-                                                        .stroke(targetRole == "SPECIALIST" ? Color(hex: "#99F6E4") : Color(hex: "#BFDBFE"), lineWidth: 1)
-                                                )
-                                        }
-                                        .buttonStyle(PlainButtonStyle())
-                                    }
-                                }
-                            }
-
-                            TextEditor(text: $note)
-                                .font(.system(size: 13.5))
-                                .foregroundColor(Color.appTextPrimary)
-                                .frame(height: 70)
-                                .padding(6)
-                                .background(colorScheme == .dark ? Color(hex: "#161F2E") : Color(hex: "#F8FAFC"))
-                                .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
-                        }
-
-                        Spacer(minLength: 20)
-
-                        // Bottom Action Buttons
-                        bottomActionButtons
                     }
-                    .padding(16)
+                    .padding(.vertical, 6)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+
+                    // 1. DANH SÁCH KỸ THUẬT VIÊN HOẶC CHUYÊN VIÊN (MỖI DÒNG LÀ 1 LIST ROW TÁI SỬ DỤNG)
+                    if targetRole == "TECH" {
+                        if isLoadingList && displayedTechs.isEmpty {
+                            HStack {
+                                Spacer()
+                                ProgressView("Đang tải danh sách KTV...")
+                                Spacer()
+                            }
+                            .padding(.vertical, 16)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        } else if displayedTechs.isEmpty {
+                            Text("Không có KTV phù hợp với cụm đã chọn")
+                                .font(.system(size: 13))
+                                .foregroundColor(Color.appTextSecondary)
+                                .italic()
+                                .padding(.vertical, 8)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        } else {
+                            ForEach(displayedTechs, id: \.email) { tech in
+                                let w = workloadMap[tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+                                techRow(tech, workload: w)
+                                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
+                    } else {
+                        specialistTeamPoolRow
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+
+                        if isLoadingList && displayedSpecs.isEmpty {
+                            HStack {
+                                Spacer()
+                                ProgressView("Đang tải danh sách chuyên viên...")
+                                    .font(.system(size: 12))
+                                Spacer()
+                            }
+                            .padding(.vertical, 12)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        } else if displayedSpecs.isEmpty {
+                            Text("Chưa có chuyên viên cụ thể trong tổ này — hệ thống sẽ gửi thông báo chung cho cả Tổ.")
+                                .font(.system(size: 12))
+                                .foregroundColor(Color.appTextSecondary)
+                                .italic()
+                                .padding(.vertical, 4)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        } else {
+                            let specNowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            ForEach(displayedSpecs, id: \.email) { spec in
+                                let w = workloadMap[spec.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+                                specialistRow(spec, workload: w, nowMs: specNowMs)
+                                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
+                    }
+
+                    // 2. GHI CHÚ ĐIỀU PHỐI (Dùng TextField thay TextEditor để bỏ hoàn toàn UIScrollView lồng nhau)
+                    noteSectionView
+                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 16, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
+                .listStyle(.plain)
+                .background(Color.appBackground)
+
+                // Thanh nút hành động cố định dưới đáy — luôn bấm được ngay không cần cuộn xuống cuối!
+                Divider()
+                bottomActionButtons
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color.appSurface)
             }
+            .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Điều phối Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -344,10 +373,35 @@ public struct DispatchTicketSheet: View {
                 }
             }
             .onAppear(perform: handleSheetAppear)
-            .onChange(of: viewModel.companyUnits) { _ in
-                let detected = ticketCluster
-                if !detected.isEmpty && selectedCluster.isEmpty {
-                    selectedCluster = detected
+            // Chỉ lắng nghe đúng 3 luồng nhân sự/đơn vị (bỏ qua hoàn toàn SSE tickets / timers / locations gây giật)
+            .onReceive(viewModel.$ktvTechnicians) { newKtvs in
+                if newKtvs.count != ktvs.count || (ktvs.isEmpty && !newKtvs.isEmpty) {
+                    ktvs = newKtvs
+                    isLoadingList = false
+                    recomputeAllDerived()
+                }
+            }
+            .onReceive(viewModel.$allStaffList) { newStaff in
+                if newStaff.count != staff.count || (staff.isEmpty && !newStaff.isEmpty) {
+                    staff = newStaff
+                    isLoadingList = false
+                    recomputeSpecialists()
+                }
+            }
+            .onReceive(viewModel.$specialistTeams) { newTeams in
+                if !newTeams.isEmpty && newTeams.count != teams.count {
+                    teams = newTeams
+                    recomputeSpecialists()
+                }
+            }
+            .onReceive(viewModel.$companyUnits) { newUnits in
+                if newUnits.count != units.count {
+                    units = newUnits
+                    let detected = WorkingHoursHelper.resolveUnitCluster(units: newUnits, donViName: ticket.donVi)
+                    if !detected.isEmpty && selectedCluster.isEmpty {
+                        selectedCluster = detected
+                    }
+                    recomputeAllDerived()
                 }
             }
         }
@@ -355,14 +409,21 @@ public struct DispatchTicketSheet: View {
     }
 
     private func handleSheetAppear() {
-        // Dùng 1 API siêu nhẹ /api/companies/{comp}/dispatch-staff (~15KB trên luồng nền) thay vì tải 4MB users?pageSize=5000 trên MainActor
-        viewModel.fetchStaffAndSpecialistTeams()
-        if viewModel.companyUnits.isEmpty {
-            viewModel.fetchCompanyUnits()
+        ktvs = viewModel.ktvTechnicians
+        staff = viewModel.allStaffList
+        if !viewModel.specialistTeams.isEmpty {
+            teams = viewModel.specialistTeams
         }
-        let detected = ticketCluster
-        if !detected.isEmpty && selectedCluster.isEmpty {
-            selectedCluster = detected
+        units = viewModel.companyUnits
+        workloadMap = viewModel.getActiveWorkloadMap()
+        recomputeAllDerived()
+
+        if ktvs.isEmpty || staff.isEmpty {
+            isLoadingList = true
+        }
+        viewModel.fetchStaffAndSpecialistTeams()
+        if units.isEmpty {
+            viewModel.fetchCompanyUnits()
         }
     }
 
@@ -390,9 +451,7 @@ public struct DispatchTicketSheet: View {
 
                 ForEach(priorityList, id: \.0) { item in
                     let isSel = selectedPriority.caseInsensitiveCompare(item.0) == .orderedSame
-                    Button(action: {
-                        selectedPriority = item.0
-                    }) {
+                    Button(action: { selectedPriority = item.0 }) {
                         Text(item.1)
                             .font(.system(size: 11, weight: isSel ? .bold : .medium))
                             .lineLimit(1)
@@ -408,17 +467,17 @@ public struct DispatchTicketSheet: View {
                                     .stroke(isSel ? item.2 : Color.appCardBorder, lineWidth: 1)
                             )
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(BorderlessButtonStyle())
                 }
             }
         }
     }
 
-    // MARK: - 1. SWITCHER TABS (KTV ĐỊA BÀN vs CHUYÊN VIÊN)
+    // MARK: - 1. SWITCHER TABS (CHUYỂN TAB TỨC THÌ — KHÔNG withAnimation GÂY KHỰNG)
     private var switcherTabs: some View {
         HStack(spacing: 6) {
             Button(action: {
-                withAnimation { targetRole = "TECH" }
+                if targetRole != "TECH" { targetRole = "TECH" }
             }) {
                 HStack(spacing: 6) {
                     Text("🛵")
@@ -434,11 +493,11 @@ public struct DispatchTicketSheet: View {
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(targetRole == "TECH" ? Color.appSecondaryDarkBlue : Color.clear, lineWidth: 1)
                 )
-                .shadow(color: targetRole == "TECH" ? Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05) : Color.clear, radius: 2)
             }
+            .buttonStyle(BorderlessButtonStyle())
 
             Button(action: {
-                withAnimation { targetRole = "SPECIALIST" }
+                if targetRole != "SPECIALIST" { targetRole = "SPECIALIST" }
             }) {
                 HStack(spacing: 6) {
                     Text("💻")
@@ -454,19 +513,19 @@ public struct DispatchTicketSheet: View {
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(targetRole == "SPECIALIST" ? (colorScheme == .dark ? Color(hex: "#14B8A6") : Color(hex: "#99F6E4")) : Color.clear, lineWidth: 1)
                 )
-                .shadow(color: targetRole == "SPECIALIST" ? Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05) : Color.clear, radius: 2)
             }
+            .buttonStyle(BorderlessButtonStyle())
         }
         .padding(3)
         .background(Color.appSurfaceVariant)
         .cornerRadius(8)
     }
 
-    // MARK: - 2. KTV SECTION
-    private var ktvSectionView: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    // MARK: - 2. KTV HEADER CONTROLS
+    private var ktvHeaderControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
             // Phòng ban xử lý
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Phòng ban xử lý:")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
@@ -484,10 +543,10 @@ public struct DispatchTicketSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Color.appTextPrimary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
             }
 
-            // Chọn Cụm cha dạng Dropdown -> hiện Nhóm con dạng thẻ (Card) dễ thao tác
+            // Chọn Cụm cha dạng Dropdown
             VStack(alignment: .leading, spacing: 8) {
                 Text("Chọn Cụm khu vực:")
                     .font(.system(size: 13, weight: .semibold))
@@ -498,17 +557,19 @@ public struct DispatchTicketSheet: View {
                         selectedCluster = ""
                         selectedTechEmail = ""
                         selectedTechName = ""
+                        recomputeAllDerived()
                     }) {
                         Label("Tất cả Cụm", systemImage: (selectedCluster.isEmpty || selectedCluster == "Tất cả") ? "checkmark" : "globe")
                     }
 
-                    ForEach(parentClusters, id: \.self) { parent in
-                        let isHomeP = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
+                    ForEach(cachedParentClusters, id: \.self) { parent in
+                        let isHomeP = !cachedHomeParentCluster.isEmpty && cachedHomeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
                         let isSelP = activeParentCluster.caseInsensitiveCompare(parent) == .orderedSame
                         Button(action: {
                             selectedCluster = parent
                             selectedTechEmail = ""
                             selectedTechName = ""
+                            recomputeAllDerived()
                         }) {
                             Label((isHomeP ? "🎯 " : "") + parent, systemImage: isSelP ? "checkmark" : "mappin.and.ellipse")
                         }
@@ -516,7 +577,7 @@ public struct DispatchTicketSheet: View {
                 } label: {
                     HStack {
                         let isAllSel = selectedCluster.isEmpty || selectedCluster == "Tất cả"
-                        let isHomeAct = !homeParentCluster.isEmpty && homeParentCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
+                        let isHomeAct = !cachedHomeParentCluster.isEmpty && cachedHomeParentCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
                         Text(isAllSel ? "🌐 Tất cả Cụm" : ((isHomeAct ? "🎯 " : "") + activeParentCluster))
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(Color.appTextPrimary)
@@ -535,8 +596,8 @@ public struct DispatchTicketSheet: View {
                     )
                 }
 
-                // Thẻ (Card) Nhóm con xuất hiện ngay khi chọn Cụm cha
-                if !subClustersForActiveParent.isEmpty {
+                // Thẻ Nhóm con
+                if !cachedSubClusters.isEmpty {
                     let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
                     LazyVGrid(columns: cols, spacing: 8) {
                         let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
@@ -544,17 +605,16 @@ public struct DispatchTicketSheet: View {
                             selectedCluster = activeParentCluster
                             selectedTechEmail = ""
                             selectedTechName = ""
+                            recomputeAllDerived()
                         }) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text("Cả \(activeParentCluster)")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if isWholeParent {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 12))
-                                    }
+                            HStack {
+                                Text("Cả \(activeParentCluster)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
+                                Spacer()
+                                if isWholeParent {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 12))
                                 }
                             }
                             .foregroundColor(isWholeParent ? .white : Color.appTextPrimary)
@@ -568,15 +628,16 @@ public struct DispatchTicketSheet: View {
                                     .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
                             )
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(BorderlessButtonStyle())
 
-                        ForEach(subClustersForActiveParent, id: \.self) { sub in
+                        ForEach(cachedSubClusters, id: \.self) { sub in
                             let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
-                            let isHomeSub = !ticketCluster.isEmpty && ticketCluster.caseInsensitiveCompare(sub) == .orderedSame
+                            let isHomeSub = !cachedNormalizedTicketCluster.isEmpty && cachedNormalizedTicketCluster.caseInsensitiveCompare(sub) == .orderedSame
                             Button(action: {
                                 selectedCluster = sub
                                 selectedTechEmail = ""
                                 selectedTechName = ""
+                                recomputeAllDerived()
                             }) {
                                 HStack {
                                     Text((isHomeSub ? "🎯 " : "") + sub)
@@ -599,43 +660,16 @@ public struct DispatchTicketSheet: View {
                                         .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
                                 )
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(BorderlessButtonStyle())
                         }
                     }
                 }
             }
 
-            // Danh sách Kỹ thuật viên (tính sẵn workloadMap 1 lần O(M), dùng VStack phẳng + contentShape để cuộn mượt 60fps không xung đột cử chỉ .sheet)
-            let workloadMap = viewModel.getActiveWorkloadMap()
-            let techsToShow = Array(computeFilteredTechs(workloadMap: workloadMap).prefix(50))
-            let normalizedTicketCluster = WorkingHoursHelper.normalizeClusterCode(ticketCluster)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Kỹ thuật viên:")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(Color.appTextPrimary)
-
-                if viewModel.isLoadingKtvs && techsToShow.isEmpty {
-                    HStack {
-                        Spacer()
-                        ProgressView("Đang tải danh sách KTV...")
-                        Spacer()
-                    }
-                    .padding(.vertical, 16)
-                } else if techsToShow.isEmpty {
-                    Text("Không có KTV phù hợp với cụm đã chọn")
-                        .font(.system(size: 13))
-                        .foregroundColor(Color.appTextSecondary)
-                        .italic()
-                        .padding(.vertical, 8)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(techsToShow, id: \.email) { (tech: KtvOnlineLocation) in
-                            let w = workloadMap[tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-                            techRow(tech, workload: w, normalizedTicketCluster: normalizedTicketCluster)
-                        }
-                    }
-                }
-            }
+            Text("Kỹ thuật viên:")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(Color.appTextPrimary)
+                .padding(.top, 2)
         }
     }
 
@@ -651,98 +685,98 @@ public struct DispatchTicketSheet: View {
     }
 
     @ViewBuilder
-    private func techRow(_ tech: KtvOnlineLocation, workload: Int, normalizedTicketCluster: String) -> some View {
+    private func techRow(_ tech: KtvOnlineLocation, workload: Int) -> some View {
         let isSelected = selectedTechEmail == tech.email
-        let isMatchingCluster = !normalizedTicketCluster.isEmpty &&
-            WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == normalizedTicketCluster
+        let isMatchingCluster = !cachedNormalizedTicketCluster.isEmpty &&
+            WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == cachedNormalizedTicketCluster
 
-        HStack(spacing: 12) {
-            // Custom Radio
-            ZStack {
-                Circle()
-                    .stroke(isSelected ? Color.appPrimaryPink : Color.gray.opacity(0.5), lineWidth: 2)
-                    .frame(width: 20, height: 20)
-                if isSelected {
-                    Circle()
-                        .fill(Color.appPrimaryPink)
-                        .frame(width: 10, height: 10)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(tech.name)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(Color.appTextPrimary)
-                        .lineLimit(1)
-
-                    if isMatchingCluster {
-                        Text("💡 Cụm sở tại")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(Color(hex: "#1D4ED8"))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: "#DBEAFE"))
-                            .cornerRadius(4)
-                    }
-
-                    Circle()
-                        .fill(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
-                        .frame(width: 7, height: 7)
-
-                    Text(dutyStatusText(tech))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 8) {
-                    let statusText = tech.isOnline
-                        ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
-                        : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (\(workload) việc)")
-                    let statusColor = tech.isOnline
-                        ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
-                        : Color.gray
-
-                    Text(statusText)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(statusColor)
-
-                    if !tech.maKhuVuc.isEmpty {
-                        Text("• \(TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc))")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color.appTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
-        .contentShape(Rectangle())
-        .onTapGesture {
+        Button(action: {
             selectedTechEmail = tech.email
             selectedTechName = tech.name
+        }) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(isSelected ? Color.appPrimaryPink : Color.gray.opacity(0.5), lineWidth: 2)
+                        .frame(width: 20, height: 20)
+                    if isSelected {
+                        Circle()
+                            .fill(Color.appPrimaryPink)
+                            .frame(width: 10, height: 10)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(tech.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(Color.appTextPrimary)
+                            .lineLimit(1)
+
+                        if isMatchingCluster {
+                            Text("💡 Cụm sở tại")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: "#DBEAFE"))
+                                .cornerRadius(4)
+                        }
+
+                        Circle()
+                            .fill(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
+                            .frame(width: 7, height: 7)
+
+                        Text(dutyStatusText(tech))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
+                            .lineLimit(1)
+                    }
+
+                    HStack(spacing: 8) {
+                        let statusText = tech.isOnline
+                            ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
+                            : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (\(workload) việc)")
+                        let statusColor = tech.isOnline
+                            ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
+                            : Color.gray
+
+                        Text(statusText)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(statusColor)
+
+                        if !tech.maKhuVuc.isEmpty {
+                            Text("• \(TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc))")
+                                .font(.system(size: 11))
+                                .foregroundColor(Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PlainButtonStyle())
     }
 
-    // MARK: - 3. SPECIALIST SECTION
-    private var specialistSectionView: some View {
+    // MARK: - 3. SPECIALIST HEADER CONTROLS & ROWS
+    private var specialistHeaderControls: some View {
         let tealColor = colorScheme == .dark ? Color(hex: "#2DD4BF") : Color(hex: "#0D9488")
         let activeChipBg = colorScheme == .dark ? Color(hex: "#134E4A") : Color(hex: "#CCFBF1")
-        let teams = viewModel.specialistTeams.isEmpty ? SpecialistTeamDefaults.TEAMS : viewModel.specialistTeams
+        let teamList = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
 
-        return VStack(alignment: .leading, spacing: 14) {
-            // Tổ Chuyên Môn Phụ Trách
+        return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Tổ Chuyên Môn Phụ Trách (*):")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
 
-                VStack(spacing: 8) {
-                    ForEach(teams) { team in
+                VStack(spacing: 6) {
+                    ForEach(teamList) { team in
                         let isSelected = selectedSpecialistTeamId.caseInsensitiveCompare(team.id) == .orderedSame
                         Button(action: {
                             selectedSpecialistTeamId = team.id
@@ -751,6 +785,7 @@ public struct DispatchTicketSheet: View {
                             if !selectedApp.isEmpty && !team.applications.contains(where: { $0.caseInsensitiveCompare(selectedApp) == .orderedSame }) {
                                 selectedApp = ""
                             }
+                            recomputeSpecialists()
                         }) {
                             HStack(alignment: .top, spacing: 12) {
                                 ZStack {
@@ -773,18 +808,19 @@ public struct DispatchTicketSheet: View {
                                     Text(team.applications.joined(separator: ", "))
                                         .font(.system(size: 11))
                                         .foregroundColor(Color.appTextSecondary)
+                                        .lineLimit(2)
                                 }
 
-                                Spacer()
+                                Spacer(minLength: 0)
                             }
                             .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(BorderlessButtonStyle())
                     }
                 }
             }
 
-            // Ứng Dụng Nghiệp Vụ / Hệ Thống
             VStack(alignment: .leading, spacing: 8) {
                 Text("Ứng Dụng Nghiệp Vụ / Hệ Thống:")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -792,7 +828,10 @@ public struct DispatchTicketSheet: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        Button(action: { selectedApp = "" }) {
+                        Button(action: {
+                            selectedApp = ""
+                            recomputeSpecialists()
+                        }) {
                             Text("Tất cả ứng dụng")
                                 .font(.system(size: 12, weight: selectedApp.isEmpty ? .bold : .medium))
                                 .foregroundColor(selectedApp.isEmpty ? tealColor : Color.appTextSecondary)
@@ -803,8 +842,9 @@ public struct DispatchTicketSheet: View {
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 8)
                                         .stroke(selectedApp.isEmpty ? tealColor : Color.appCardBorder, lineWidth: 1)
-                                    )
+                                )
                         }
+                        .buttonStyle(BorderlessButtonStyle())
 
                         ForEach(currentSpecialistTeam.applications, id: \.self) { app in
                             let isSel = selectedApp.caseInsensitiveCompare(app) == .orderedSame
@@ -813,8 +853,8 @@ public struct DispatchTicketSheet: View {
                                     selectedApp = ""
                                 } else {
                                     selectedApp = app
-                                    let matchedTeam = teams.first { team in
-                                        team.applications.contains { $0.caseInsensitiveCompare(app) == .orderedSame }
+                                    let matchedTeam = teamList.first { t in
+                                        t.applications.contains { $0.caseInsensitiveCompare(app) == .orderedSame }
                                     }
                                     if let matched = matchedTeam, matched.id.caseInsensitiveCompare(selectedSpecialistTeamId) != .orderedSame {
                                         selectedSpecialistTeamId = matched.id
@@ -822,6 +862,7 @@ public struct DispatchTicketSheet: View {
                                         selectedSpecialistName = ""
                                     }
                                 }
+                                recomputeSpecialists()
                             }) {
                                 Text(app)
                                     .font(.system(size: 12, weight: isSel ? .bold : .medium))
@@ -835,155 +876,185 @@ public struct DispatchTicketSheet: View {
                                             .stroke(isSel ? tealColor : Color.appCardBorder, lineWidth: 1)
                                     )
                             }
+                            .buttonStyle(BorderlessButtonStyle())
                         }
                     }
                 }
             }
 
-            // Chuyên Viên Phụ Trách
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Chuyên Viên Phụ Trách:")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(Color.appTextPrimary)
-
-                if viewModel.isLoadingStaff {
-                    HStack {
-                        Spacer()
-                        ProgressView("Đang tải danh sách chuyên viên...")
-                            .font(.system(size: 12))
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                } else {
-                    // Tùy chọn Phương án 1: Phân công chung cho cả Tổ (thành viên tự nhận) — chỉ render 1 lần duy nhất
-                    let isTeamSelected = selectedSpecialistEmail.isEmpty
-                    Button(action: {
-                        selectedSpecialistEmail = ""
-                        selectedSpecialistName = "Tổ \(currentSpecialistTeam.name)"
-                    }) {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .stroke(isTeamSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
-                                    .frame(width: 20, height: 20)
-                                if isTeamSelected {
-                                    Circle()
-                                        .fill(tealColor)
-                                        .frame(width: 10, height: 10)
-                                }
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text("Phân công chung cho cả \(currentSpecialistTeam.name)")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundColor(isTeamSelected ? tealColor : Color.appTextPrimary)
-
-                                    Text("🎯 Team Pool")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                        .foregroundColor(Color(hex: "#0D9488"))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1.5)
-                                        .background(Color(hex: "#CCFBF1"))
-                                        .cornerRadius(4)
-                                }
-
-                                Text("Toàn bộ chuyên viên trong tổ đều nhận thông báo, ai online trước sẽ nhận xử lý")
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(Color.appTextSecondary)
-                            }
-
-                            Spacer()
-                        }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
-                        .background(isTeamSelected ? Color(hex: "#F0FDFA") : Color.clear)
-                        .cornerRadius(8)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-
-                    Divider().padding(.vertical, 2)
-
-                    let specWorkloadMap = viewModel.getActiveWorkloadMap()
-                    let specNowMs = Int64(Date().timeIntervalSince1970 * 1000)
-                    let specsToShow = Array(specialistsInTeam.prefix(50))
-
-                    if specsToShow.isEmpty {
-                        Text("Chưa có chuyên viên cụ thể trong tổ này — hệ thống sẽ gửi thông báo chung cho cả Tổ.")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color.appTextSecondary)
-                            .italic()
-                            .padding(.vertical, 4)
-                    }
-
-                    ForEach(specsToShow, id: \.email) { spec in
-                        let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
-                        let isOnline = spec.isOnline && (spec.lastActiveAt > 0) && (specNowMs - spec.lastActiveAt <= 15 * 60 * 1000)
-                        let workload = specWorkloadMap[spec.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-
-                        HStack(spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .stroke(isSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
-                                    .frame(width: 20, height: 20)
-                                if isSelected {
-                                    Circle()
-                                        .fill(tealColor)
-                                        .frame(width: 10, height: 10)
-                                }
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName)
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundColor(Color.appTextPrimary)
-                                        .lineLimit(1)
-
-                                    Circle()
-                                        .fill(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
-                                        .frame(width: 7, height: 7)
-
-                                    let onlineBadge = isOnline ? (spec.isOnDuty ? "Online • Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : "Online") : "Offline"
-                                    Text(onlineBadge)
-                                        .font(.system(size: 11))
-                                        .foregroundColor(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
-                                        .lineLimit(1)
-                                }
-
-                                let statusText = isOnline
-                                    ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
-                                    : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (dở dang \(workload) việc)")
-                                let statusColor = isOnline
-                                    ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
-                                    : Color.gray
-
-                                Text(statusText)
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(statusColor)
-                            }
-
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            selectedSpecialistEmail = spec.email
-                            selectedSpecialistName = spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName
-                        }
-                    }
-                }
-            }
+            Text("Chuyên Viên Phụ Trách:")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(Color.appTextPrimary)
+                .padding(.top, 2)
         }
     }
 
-    // MARK: - 4. BOTTOM ACTION BUTTONS
+    private var specialistTeamPoolRow: some View {
+        let tealColor = colorScheme == .dark ? Color(hex: "#2DD4BF") : Color(hex: "#0D9488")
+        let isTeamSelected = selectedSpecialistEmail.isEmpty
+        return Button(action: {
+            selectedSpecialistEmail = ""
+            selectedSpecialistName = "Tổ \(currentSpecialistTeam.name)"
+        }) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(isTeamSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
+                        .frame(width: 20, height: 20)
+                    if isTeamSelected {
+                        Circle()
+                            .fill(tealColor)
+                            .frame(width: 10, height: 10)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("Phân công chung cho cả \(currentSpecialistTeam.name)")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(isTeamSelected ? tealColor : Color.appTextPrimary)
+
+                        Text("🎯 Team Pool")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#0D9488"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color(hex: "#CCFBF1"))
+                            .cornerRadius(4)
+                    }
+
+                    Text("Toàn bộ chuyên viên trong tổ đều nhận thông báo, ai online trước sẽ nhận xử lý")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color.appTextSecondary)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .background(isTeamSelected ? Color(hex: "#F0FDFA") : Color.clear)
+            .cornerRadius(8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    @ViewBuilder
+    private func specialistRow(_ spec: User, workload: Int, nowMs: Int64) -> some View {
+        let tealColor = colorScheme == .dark ? Color(hex: "#2DD4BF") : Color(hex: "#0D9488")
+        let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
+        let isOnline = spec.isOnline && (spec.lastActiveAt > 0) && (nowMs - spec.lastActiveAt <= 15 * 60 * 1000)
+
+        Button(action: {
+            selectedSpecialistEmail = spec.email
+            selectedSpecialistName = spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName
+        }) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(isSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
+                        .frame(width: 20, height: 20)
+                    if isSelected {
+                        Circle()
+                            .fill(tealColor)
+                            .frame(width: 10, height: 10)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(Color.appTextPrimary)
+                            .lineLimit(1)
+
+                        Circle()
+                            .fill(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
+                            .frame(width: 7, height: 7)
+
+                        let onlineBadge = isOnline ? (spec.isOnDuty ? "Online • Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : "Online") : "Offline"
+                        Text(onlineBadge)
+                            .font(.system(size: 11))
+                            .foregroundColor(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
+                            .lineLimit(1)
+                    }
+
+                    let statusText = isOnline
+                        ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
+                        : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (dở dang \(workload) việc)")
+                    let statusColor = isOnline
+                        ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
+                        : Color.gray
+
+                    Text(statusText)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(statusColor)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    // MARK: - 4. NOTE SECTION (KHÔNG LỒNG UIScrollView/TextEditor)
+    private var noteSectionView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(targetRole == "SPECIALIST" ? "Ghi chú cho Chuyên viên (tùy chọn):" : "Ghi chú điều phối (tùy chọn):")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color.appTextPrimary)
+
+            let quickNotes: [String] = targetRole == "SPECIALIST"
+                ? ["Ưu tiên xử lý gấp", "Kiểm tra log / dữ liệu", "Kiểm tra phân quyền / tài khoản", "Phối hợp đơn vị xác minh"]
+                : ["Ưu tiên xử lý gấp", "Hỗ trợ từ xa (Remote) trước", "Liên hệ siêu thị trước khi qua", "Kiểm tra phần cứng tại chỗ"]
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(quickNotes, id: \.self) { chip in
+                        Button(action: {
+                            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed.isEmpty {
+                                note = chip
+                            } else if !trimmed.contains(chip) {
+                                note = "\(trimmed). \(chip)"
+                            }
+                        }) {
+                            Text("+ \(chip)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(targetRole == "SPECIALIST" ? Color(hex: "#0F766E") : Color(hex: "#1D4ED8"))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(targetRole == "SPECIALIST" ? Color(hex: "#F0FDFA") : Color(hex: "#EFF6FF"))
+                                .cornerRadius(12)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(targetRole == "SPECIALIST" ? Color(hex: "#99F6E4") : Color(hex: "#BFDBFE"), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(BorderlessButtonStyle())
+                    }
+                }
+            }
+
+            TextField("Nhập ghi chú điều phối...", text: $note)
+                .font(.system(size: 13.5))
+                .foregroundColor(Color.appTextPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+                .background(colorScheme == .dark ? Color(hex: "#161F2E") : Color(hex: "#F8FAFC"))
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+        }
+    }
+
+    // MARK: - 5. BOTTOM ACTION BUTTONS
     private var bottomActionButtons: some View {
         HStack(spacing: 16) {
             Spacer()
 
-            // Nút Hủy
             Button(action: onDismiss) {
                 Text("Hủy")
                     .font(.system(size: 14, weight: .bold))
@@ -993,7 +1064,6 @@ public struct DispatchTicketSheet: View {
             }
             .disabled(isSubmitting)
 
-            // Nút Điều phối
             Button(action: handleDispatch) {
                 HStack(spacing: 6) {
                     if isSubmitting {
@@ -1012,14 +1082,14 @@ public struct DispatchTicketSheet: View {
             }
             .disabled(isSubmitting)
         }
-        .padding(.top, 8)
     }
 
     // MARK: - DISPATCH LOGIC
     private func handleDispatch() {
         isSubmitting = true
         if targetRole == "SPECIALIST" {
-            let specUser = viewModel.allStaffList.first { $0.email.caseInsensitiveCompare(selectedSpecialistEmail) == .orderedSame }
+            let specUser = staff.first { $0.email.caseInsensitiveCompare(selectedSpecialistEmail) == .orderedSame }
+                ?? viewModel.allStaffList.first { $0.email.caseInsensitiveCompare(selectedSpecialistEmail) == .orderedSame }
             let specName: String
             if let user = specUser, !user.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                user.fullName.lowercased() != "admin", user.fullName.lowercased() != "user" {
@@ -1037,8 +1107,8 @@ public struct DispatchTicketSheet: View {
                 effectiveTeamId = selectedSpecialistTeamId
             }
 
-            let teams = viewModel.specialistTeams.isEmpty ? SpecialistTeamDefaults.TEAMS : viewModel.specialistTeams
-            let effectiveTeamObj = teams.first { $0.id.caseInsensitiveCompare(effectiveTeamId) == .orderedSame } ?? currentSpecialistTeam
+            let teamList = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
+            let effectiveTeamObj = teamList.first { $0.id.caseInsensitiveCompare(effectiveTeamId) == .orderedSame } ?? currentSpecialistTeam
             let resolvedName = SpecialistTeamDefaults.resolveTeamDisplayName(effectiveTeamId)
             let effectiveTeamName = resolvedName.isEmpty ? effectiveTeamObj.name : resolvedName
 
@@ -1061,7 +1131,8 @@ public struct DispatchTicketSheet: View {
                 }
             }
         } else {
-            let matchedKtv = viewModel.ktvTechnicians.first(where: { $0.email.caseInsensitiveCompare(selectedTechEmail) == .orderedSame })
+            let matchedKtv = ktvs.first(where: { $0.email.caseInsensitiveCompare(selectedTechEmail) == .orderedSame })
+                ?? viewModel.ktvTechnicians.first(where: { $0.email.caseInsensitiveCompare(selectedTechEmail) == .orderedSame })
             let techName = !selectedTechName.isEmpty ? selectedTechName : (matchedKtv?.name ?? selectedTechEmail)
             let clusterFromFilter = (selectedCluster == "Tất cả") ? "" : selectedCluster
             let effectiveCluster = !(matchedKtv?.maKhuVuc.isEmpty ?? true) ? (matchedKtv?.maKhuVuc ?? clusterFromFilter) : clusterFromFilter
