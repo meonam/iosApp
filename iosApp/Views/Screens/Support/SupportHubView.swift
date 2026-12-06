@@ -535,7 +535,7 @@ public struct SupportHubView: View {
                         .contentShape(Rectangle())
                 }
 
-                Text("Hỗ trợ trực tuyến")
+                Text("Hỗ trợ sự cố")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(.white)
 
