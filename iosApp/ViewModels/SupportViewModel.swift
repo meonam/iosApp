@@ -105,6 +105,21 @@ public class SupportViewModel: ObservableObject {
     @Published public var totalRatedTickets: Int = 0
     @Published public var isLoadingStats: Bool = false
 
+    public func getActiveWorkloadMap() -> [String: Int] {
+        var map: [String: Int] = [:]
+        for t in rawTickets {
+            if t.isClosed || t.isResolved || t.rating != 0 { continue }
+            let e1 = t.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !e1.isEmpty {
+                map[e1, default: 0] += 1
+            } else {
+                let e2 = t.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !e2.isEmpty { map[e2, default: 0] += 1 }
+            }
+        }
+        return map
+    }
+
     public func getActiveTicketCount(email: String) -> Int {
         guard !email.isEmpty else { return 0 }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -3349,6 +3364,9 @@ public class SupportViewModel: ObservableObject {
         if allStaffList.isEmpty {
             isLoadingStaff = true
         }
+        if ktvTechnicians.isEmpty {
+            isLoadingKtvs = true
+        }
         lastStaffFetchAtMs = nowCheck
         let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let tok = self.idToken
@@ -3461,6 +3479,7 @@ public class SupportViewModel: ObservableObject {
                         if !fastKtvs.isEmpty { self.ktvTechnicians = fastKtvs }
                         if !fastTeams.isEmpty { self.specialistTeams = fastTeams }
                         self.isLoadingStaff = false
+                        self.isLoadingKtvs = false
                     }
                     return
                 }

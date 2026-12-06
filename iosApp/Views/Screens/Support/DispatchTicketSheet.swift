@@ -150,10 +150,7 @@ public struct DispatchTicketSheet: View {
     private var clusterSuggestion: ClusterTechSuggestion? {
         let cl = ticketCluster
         if cl.isEmpty { return nil }
-        var workloadMap: [String: Int] = [:]
-        for ktv in viewModel.ktvTechnicians {
-            workloadMap[ktv.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = viewModel.getActiveTicketCount(email: ktv.email)
-        }
+        let workloadMap = viewModel.getActiveWorkloadMap()
         return WorkingHoursHelper.suggestClusterTechnician(ktvList: viewModel.ktvTechnicians, targetCluster: cl, workloadMap: workloadMap)
     }
 
@@ -215,18 +212,19 @@ public struct DispatchTicketSheet: View {
         let list = matched
 
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let workloadMap = viewModel.getActiveWorkloadMap()
         return list.sorted { a, b in
             let aOnline = a.isOnDuty || (a.isOnline && a.lastActiveAt > 0 && (nowMs - a.lastActiveAt <= 15 * 60 * 1000))
             let bOnline = b.isOnDuty || (b.isOnline && b.lastActiveAt > 0 && (nowMs - b.lastActiveAt <= 15 * 60 * 1000))
             if aOnline != bOnline { return aOnline && !bOnline }
-            let aWork = viewModel.getActiveTicketCount(email: a.email)
-            let bWork = viewModel.getActiveTicketCount(email: b.email)
+            let aWork = workloadMap[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            let bWork = workloadMap[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
             if aWork != bWork { return aWork < bWork }
             return a.fullName < b.fullName
         }
     }
 
-    private var filteredTechs: [KtvOnlineLocation] {
+    private func computeFilteredTechs(workloadMap: [String: Int]) -> [KtvOnlineLocation] {
         let isLeaderScoped = !viewModel.user.isAdmin && !viewModel.user.isHelpDesk && viewModel.user.isClusterLeader
         let leaderParent = viewModel.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
         let fieldOnly = viewModel.ktvTechnicians.filter { tech in
@@ -255,8 +253,8 @@ public struct DispatchTicketSheet: View {
             let aOnline = a.isOnline || a.isOnDuty
             let bOnline = b.isOnline || b.isOnDuty
             if aOnline != bOnline { return aOnline && !bOnline }
-            let aWork = viewModel.getActiveTicketCount(email: a.email)
-            let bWork = viewModel.getActiveTicketCount(email: b.email)
+            let aWork = workloadMap[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+            let bWork = workloadMap[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
             if aWork != bWork { return aWork < bWork }
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
@@ -357,9 +355,7 @@ public struct DispatchTicketSheet: View {
     }
 
     private func handleSheetAppear() {
-        if viewModel.ktvTechnicians.isEmpty {
-            viewModel.fetchKtvTechnicians()
-        }
+        // Dùng 1 API siêu nhẹ /api/companies/{comp}/dispatch-staff (~15KB trên luồng nền) thay vì tải 4MB users?pageSize=5000 trên MainActor
         viewModel.fetchStaffAndSpecialistTeams()
         if viewModel.companyUnits.isEmpty {
             viewModel.fetchCompanyUnits()
@@ -609,29 +605,33 @@ public struct DispatchTicketSheet: View {
                 }
             }
 
-            // Danh sách Kỹ thuật viên
+            // Danh sách Kỹ thuật viên (tính sẵn workloadMap 1 lần O(M), dùng VStack phẳng + contentShape để cuộn mượt 60fps không xung đột cử chỉ .sheet)
+            let workloadMap = viewModel.getActiveWorkloadMap()
+            let techsToShow = Array(computeFilteredTechs(workloadMap: workloadMap).prefix(50))
+            let normalizedTicketCluster = WorkingHoursHelper.normalizeClusterCode(ticketCluster)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Kỹ thuật viên:")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(Color.appTextPrimary)
 
-                if viewModel.isLoadingKtvs {
+                if viewModel.isLoadingKtvs && techsToShow.isEmpty {
                     HStack {
                         Spacer()
                         ProgressView("Đang tải danh sách KTV...")
                         Spacer()
                     }
                     .padding(.vertical, 16)
-                } else if filteredTechs.isEmpty {
+                } else if techsToShow.isEmpty {
                     Text("Không có KTV phù hợp với cụm đã chọn")
                         .font(.system(size: 13))
                         .foregroundColor(Color.appTextSecondary)
                         .italic()
                         .padding(.vertical, 8)
                 } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(Array(filteredTechs.prefix(50)), id: \.email) { (tech: KtvOnlineLocation) in
-                            techRow(tech)
+                    VStack(spacing: 6) {
+                        ForEach(techsToShow, id: \.email) { (tech: KtvOnlineLocation) in
+                            let w = workloadMap[tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+                            techRow(tech, workload: w, normalizedTicketCluster: normalizedTicketCluster)
                         }
                     }
                 }
@@ -651,80 +651,81 @@ public struct DispatchTicketSheet: View {
     }
 
     @ViewBuilder
-    private func techRow(_ tech: KtvOnlineLocation) -> some View {
-                            let isSelected = selectedTechEmail == tech.email
-                            let workload = viewModel.getActiveTicketCount(email: tech.email)
-                            let isMatchingCluster = !ticketCluster.isEmpty &&
-                                WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == WorkingHoursHelper.normalizeClusterCode(ticketCluster)
+    private func techRow(_ tech: KtvOnlineLocation, workload: Int, normalizedTicketCluster: String) -> some View {
+        let isSelected = selectedTechEmail == tech.email
+        let isMatchingCluster = !normalizedTicketCluster.isEmpty &&
+            WorkingHoursHelper.normalizeClusterCode(tech.maKhuVuc) == normalizedTicketCluster
 
-                            Button(action: {
-                                selectedTechEmail = tech.email
-                                selectedTechName = tech.name
-                            }) {
-                                HStack(spacing: 12) {
-                                    // Custom Radio
-                                    ZStack {
-                                        Circle()
-                                            .stroke(isSelected ? Color.appPrimaryPink : Color.gray.opacity(0.5), lineWidth: 2)
-                                            .frame(width: 20, height: 20)
-                                        if isSelected {
-                                            Circle()
-                                                .fill(Color.appPrimaryPink)
-                                                .frame(width: 10, height: 10)
-                                        }
-                                    }
+        HStack(spacing: 12) {
+            // Custom Radio
+            ZStack {
+                Circle()
+                    .stroke(isSelected ? Color.appPrimaryPink : Color.gray.opacity(0.5), lineWidth: 2)
+                    .frame(width: 20, height: 20)
+                if isSelected {
+                    Circle()
+                        .fill(Color.appPrimaryPink)
+                        .frame(width: 10, height: 10)
+                }
+            }
 
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(tech.name)
-                                                .font(.system(size: 14, weight: .semibold))
-                                                .foregroundColor(Color.appTextPrimary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(tech.name)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(Color.appTextPrimary)
+                        .lineLimit(1)
 
-                                            if isMatchingCluster {
-                                                Text("💡 Cụm sở tại")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .foregroundColor(Color(hex: "#1D4ED8"))
-                                                    .padding(.horizontal, 5)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color(hex: "#DBEAFE"))
-                                                    .cornerRadius(4)
-                                            }
+                    if isMatchingCluster {
+                        Text("💡 Cụm sở tại")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(Color(hex: "#1D4ED8"))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: "#DBEAFE"))
+                            .cornerRadius(4)
+                    }
 
-                                            Circle()
-                                                .fill(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
-                                                .frame(width: 7, height: 7)
+                    Circle()
+                        .fill(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
+                        .frame(width: 7, height: 7)
 
-                                            Text(dutyStatusText(tech))
-                                                .font(.system(size: 11.5, weight: .medium))
-                                                .foregroundColor(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
-                                        }
+                    Text(dutyStatusText(tech))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(tech.isOnline ? Color(hex: "#10B981") : Color.gray)
+                        .lineLimit(1)
+                }
 
-                                        HStack(spacing: 8) {
-                                            let statusText = tech.isOnline
-                                                ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
-                                                : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (\(workload) việc)")
-                                            let statusColor = tech.isOnline
-                                                ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
-                                                : Color.gray
+                HStack(spacing: 8) {
+                    let statusText = tech.isOnline
+                        ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
+                        : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (\(workload) việc)")
+                    let statusColor = tech.isOnline
+                        ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
+                        : Color.gray
 
-                                            Text(statusText)
-                                                .font(.system(size: 11.5))
-                                                .foregroundColor(statusColor)
+                    Text(statusText)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(statusColor)
 
-                                            if !tech.maKhuVuc.isEmpty {
-                                                Text("• \(TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc))")
-                                                    .font(.system(size: 11))
-                                                    .foregroundColor(Color.appTextSecondary)
-                                            }
-                                        }
-                                    }
+                    if !tech.maKhuVuc.isEmpty {
+                        Text("• \(TicketChatDetailView.formatClusterOrTeamName(tech.maKhuVuc))")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color.appTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
 
-                                    Spacer()
-                                }
-                                .padding(.vertical, 8)
-                                .padding(.horizontal, 4)
-                            }
-                            .buttonStyle(PlainButtonStyle())
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            selectedTechEmail = tech.email
+            selectedTechName = tech.name
+        }
     }
 
     // MARK: - 3. SPECIALIST SECTION
@@ -903,7 +904,11 @@ public struct DispatchTicketSheet: View {
 
                     Divider().padding(.vertical, 2)
 
-                    if specialistsInTeam.isEmpty {
+                    let specWorkloadMap = viewModel.getActiveWorkloadMap()
+                    let specNowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    let specsToShow = Array(specialistsInTeam.prefix(50))
+
+                    if specsToShow.isEmpty {
                         Text("Chưa có chuyên viên cụ thể trong tổ này — hệ thống sẽ gửi thông báo chung cho cả Tổ.")
                             .font(.system(size: 12))
                             .foregroundColor(Color.appTextSecondary)
@@ -911,62 +916,62 @@ public struct DispatchTicketSheet: View {
                             .padding(.vertical, 4)
                     }
 
-                    ForEach(Array(specialistsInTeam.prefix(50)), id: \.email) { spec in
+                    ForEach(specsToShow, id: \.email) { spec in
                         let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
-                        let isAppOnline = spec.isOnline && (spec.lastActiveAt > 0) && (Int64(Date().timeIntervalSince1970 * 1000) - spec.lastActiveAt <= 15 * 60 * 1000)
-                        let isOnline = isAppOnline
-                        let workload = viewModel.getActiveTicketCount(email: spec.email)
+                        let isOnline = spec.isOnline && (spec.lastActiveAt > 0) && (specNowMs - spec.lastActiveAt <= 15 * 60 * 1000)
+                        let workload = specWorkloadMap[spec.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
 
-                        Button(action: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .stroke(isSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
+                                    .frame(width: 20, height: 20)
+                                if isSelected {
+                                    Circle()
+                                        .fill(tealColor)
+                                        .frame(width: 10, height: 10)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(Color.appTextPrimary)
+                                        .lineLimit(1)
+
+                                    Circle()
+                                        .fill(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
+                                        .frame(width: 7, height: 7)
+
+                                    let onlineBadge = isOnline ? (spec.isOnDuty ? "Online • Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : "Online") : "Offline"
+                                    Text(onlineBadge)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
+                                        .lineLimit(1)
+                                }
+
+                                let statusText = isOnline
+                                    ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
+                                    : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (dở dang \(workload) việc)")
+                                let statusColor = isOnline
+                                    ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
+                                    : Color.gray
+
+                                Text(statusText)
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(statusColor)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
                             selectedSpecialistEmail = spec.email
                             selectedSpecialistName = spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName
-                        }) {
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .stroke(isSelected ? tealColor : Color.gray.opacity(0.5), lineWidth: 2)
-                                        .frame(width: 20, height: 20)
-                                    if isSelected {
-                                        Circle()
-                                            .fill(tealColor)
-                                            .frame(width: 10, height: 10)
-                                    }
-                                }
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(spec.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? spec.email : spec.fullName)
-                                            .font(.system(size: 13.5, weight: .semibold))
-                                            .foregroundColor(Color.appTextPrimary)
-
-                                        Circle()
-                                            .fill(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
-                                            .frame(width: 7, height: 7)
-
-                                        let onlineBadge = isOnline ? (spec.isOnDuty ? "Online • Đang trực (\(spec.onDutyShift.isEmpty ? "Ca" : spec.onDutyShift))" : "Online") : "Offline"
-                                        Text(onlineBadge)
-                                            .font(.system(size: 11))
-                                            .foregroundColor(isOnline ? (spec.isOnDuty ? Color(hex: "#2563EB") : Color(hex: "#10B981")) : Color.gray)
-                                    }
-
-                                    let statusText = isOnline
-                                        ? (workload == 0 ? "🟢 Đang rảnh (0 việc)" : "🔴 Bận (\(workload) việc)")
-                                        : (workload == 0 ? "⚪ Ngoại tuyến" : "⚪ Ngoại tuyến (dở dang \(workload) việc)")
-                                    let statusColor = isOnline
-                                        ? (workload == 0 ? Color(hex: "#10B981") : Color(hex: "#EF4444"))
-                                        : Color.gray
-
-                                    Text(statusText)
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(statusColor)
-                                }
-
-                                Spacer()
-                            }
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 4)
                         }
-                        .buttonStyle(PlainButtonStyle())
                     }
                 }
             }
