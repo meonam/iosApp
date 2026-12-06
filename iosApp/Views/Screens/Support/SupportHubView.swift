@@ -561,36 +561,6 @@ public struct SupportHubView: View {
                         .contentShape(Rectangle())
                 }
 
-                // Nút 2: Giám sát lộ trình KTV 🚲 (Đồng bộ 1:1 Android StaffSupportScreen / AdminTicketListScreen)
-                let movingTicket = viewModel.scopedTickets.first(where: {
-                    $0.tracking?.status == "EN_ROUTE" &&
-                    !$0.isClosed &&
-                    !$0.isResolved &&
-                    $0.handlingMethod.uppercased() != "REMOTE" &&
-                    $0.scope.uppercased() != "DEPARTMENT" &&
-                    !$0.assignedRole.uppercased().contains("SPECIALIST")
-                })
-                let isManagerOrAdmin = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isManager
-                if let moving = movingTicket {
-                    Button(action: { activeSheet = .liveTracking(moving) }) {
-                        Image(systemName: "bicycle")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(Color(hex: "#10B981"))
-                            .frame(width: 38, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                } else if isManagerOrAdmin {
-                    Button(action: { activeSheet = .ktvMonitor }) {
-                        Image(systemName: "bicycle")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 38, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                }
-
-
-
                 // Nút 4: Báo cáo SLA / Đánh giá 📊 (Chỉ dành cho Admin, HelpDesk, Quản lý, KTV / Chuyên viên)
                 let canViewRatingReport = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isManager || viewModel.user.isTechnician || viewModel.user.isSpecialist
                 if canViewRatingReport {
