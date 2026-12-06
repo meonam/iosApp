@@ -49,6 +49,7 @@ public struct TicketChatDetailView: View {
     @State private var showCallView: Bool = false
     @State private var selfResolvedReason: String = ""
     @State private var selectedPreviewImageUrl: String? = nil
+    @State private var selectedPreviewDoc: PreviewDocTarget? = nil
     @State private var techResolutionNote: String = ""
     @State private var reopenReason: String = ""
     @State private var selectedRating: Int = 0
@@ -362,6 +363,11 @@ public struct TicketChatDetailView: View {
         .fullScreenCover(isPresented: $showDispatchScreen) {
             DispatchTicketSheet(ticket: currentTicket, viewModel: viewModel, onDismiss: {
                 showDispatchScreen = false
+            })
+        }
+        .fullScreenCover(item: $selectedPreviewDoc) { doc in
+            IosDocumentPreviewSheet(url: doc.url, fileName: doc.name, onDismiss: {
+                selectedPreviewDoc = nil
             })
         }
         // ĐIỀU PHỐI SHEET ĐƠN LẺ CHÍNH THỨC TRÊN SWIFTUI (TRÁNH XUNG ĐỘT)
@@ -1634,16 +1640,24 @@ public struct TicketChatDetailView: View {
                                 let scanUp = att.scanStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                                 let isInfected = scanUp == "INFECTED"
                                 let isPending = scanUp == "PENDING"
+                                let docKind = iosDetectDocKind(url: att.url, name: att.name)
+                                let canPreviewDoc = !isInfected && docKind != "other" && !att.url.isEmpty
                                 Button(action: {
                                     guard !isInfected else { return }
-                                    if let url = URL(string: att.url) {
+                                    if canPreviewDoc {
+                                        selectedPreviewDoc = PreviewDocTarget(url: att.url, name: att.name)
+                                    } else if let url = URL(string: att.url) {
                                         UIApplication.shared.open(url)
                                     }
                                 }) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: documentIconName(att.type))
-                                            .foregroundColor(Color.appSecondaryDarkBlue)
-                                            .font(.system(size: 13))
+                                    HStack(spacing: 8) {
+                                        if canPreviewDoc {
+                                            IosDocumentThumbnail(url: att.url, name: att.name, kind: docKind)
+                                        } else {
+                                            Image(systemName: documentIconName(att.type))
+                                                .foregroundColor(Color.appSecondaryDarkBlue)
+                                                .font(.system(size: 13))
+                                        }
                                         Text(att.name)
                                             .font(.system(size: 11, weight: .medium))
                                             .foregroundColor(Color.appTextPrimary)
@@ -3226,6 +3240,434 @@ fileprivate struct TicketMessageBubbleContentView: View {
                 UIPasteboard.general.string = text
             } label: {
                 Label("Sao chép", systemImage: "doc.on.doc")
+            }
+        }
+    }
+}
+
+// MARK: - Xem trước tài liệu Excel (lưới ô + Sheet tabs) & Word/PDF/PPT (ảnh trang) đồng bộ 4 nền tảng
+struct PreviewDocTarget: Identifiable {
+    let id = UUID()
+    let url: String
+    let name: String
+}
+
+func iosDetectDocKind(url: String, name: String) -> String {
+    let candidates = [name, url].map { ($0.components(separatedBy: "?").first ?? $0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    for s in candidates {
+        if s.hasSuffix(".xlsx") || s.hasSuffix(".xls") || s.hasSuffix(".xlsm") || s.hasSuffix(".csv") || s.hasSuffix(".ods") { return "excel" }
+        if s.hasSuffix(".docx") || s.hasSuffix(".doc") || s.hasSuffix(".rtf") || s.hasSuffix(".odt") { return "word" }
+        if s.hasSuffix(".pptx") || s.hasSuffix(".ppt") || s.hasSuffix(".odp") { return "ppt" }
+        if s.hasSuffix(".pdf") { return "pdf" }
+    }
+    return "other"
+}
+
+private func iosColLetter(_ idx: Int) -> String {
+    var n = idx
+    var out = ""
+    while n >= 0 {
+        if let scalar = UnicodeScalar(65 + (n % 26)) {
+            out = String(Character(scalar)) + out
+        }
+        n = n / 26 - 1
+    }
+    return out
+}
+
+struct IosDocumentThumbnail: View {
+    let url: String
+    let name: String
+    let kind: String
+
+    private var badgeInfo: (label: String, bg: Color, soft: Color) {
+        switch kind {
+        case "excel": return ("XLS", Color(hex: "#16A34A"), Color(hex: "#DCFCE7"))
+        case "word": return ("DOC", Color(hex: "#2563EB"), Color(hex: "#DBEAFE"))
+        case "ppt": return ("PPT", Color(hex: "#EA580C"), Color(hex: "#FFEDD5"))
+        default: return ("PDF", Color(hex: "#DC2626"), Color(hex: "#FEE2E2"))
+        }
+    }
+
+    private var thumbURL: URL? {
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let token = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
+        var comps = URLComponents(string: "\(base)/api/attachments/thumbnail")
+        var items = [
+            URLQueryItem(name: "url", value: url),
+            URLQueryItem(name: "name", value: name)
+        ]
+        if !token.isEmpty { items.append(URLQueryItem(name: "token", value: token)) }
+        comps?.queryItems = items
+        return comps?.url
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if let tUrl = thumbURL {
+                AsyncImage(url: tUrl) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    default:
+                        badgeInfo.soft.overlay(
+                            Text(badgeInfo.label)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(badgeInfo.bg)
+                        )
+                    }
+                }
+            } else {
+                badgeInfo.soft
+            }
+            Text(badgeInfo.label)
+                .font(.system(size: 7, weight: .heavy))
+                .foregroundColor(.white)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 1)
+                .background(badgeInfo.bg)
+                .cornerRadius(3)
+        }
+        .frame(width: 36, height: 36)
+        .background(Color.white)
+        .cornerRadius(6)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+        .clipped()
+    }
+}
+
+private struct IosExcelSheetModel: Identifiable {
+    let id = UUID()
+    let name: String
+    let rows: [[String]]
+    let colCount: Int
+    let colWidths: [CGFloat]
+}
+
+struct IosDocumentPreviewSheet: View {
+    let url: String
+    let fileName: String
+    let onDismiss: () -> Void
+
+    @State private var viewMode: String = "auto"
+    @State private var isLoading: Bool = true
+    @State private var errorMsg: String? = nil
+    @State private var kind: String = "document"
+    @State private var sheets: [IosExcelSheetModel] = []
+    @State private var pages: [String] = []
+    @State private var activeSheetIdx: Int = 0
+    @State private var selectedCell: (r: Int, c: Int, val: String)? = nil
+    @State private var copiedToast: Bool = false
+
+    private var fileKind: String { iosDetectDocKind(url: url, name: fileName) }
+    private var headerColor: Color {
+        switch fileKind {
+        case "excel": return Color(hex: "#047857")
+        case "word": return Color(hex: "#1D4ED8")
+        case "ppt": return Color(hex: "#C2410C")
+        default: return Color(hex: "#1E293B")
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // TopBar
+            HStack(spacing: 8) {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 36, height: 36)
+                }
+                Text(fileName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                if fileKind == "excel" {
+                    Button(action: {
+                        viewMode = (viewMode == "pages") ? "auto" : "pages"
+                        Task { await loadPreview() }
+                    }) {
+                        Text(viewMode == "pages" ? "Bảng ô" : "Trang in")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.2))
+                            .cornerRadius(8)
+                    }
+                }
+                Button(action: {
+                    if let dl = URL(string: url) { UIApplication.shared.open(dl) }
+                }) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 34)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(headerColor)
+
+            // Body
+            ZStack {
+                Color(hex: "#F1F5F9").ignoresSafeArea()
+                if isLoading {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Đang chuẩn bị bản xem trước...")
+                            .font(.system(size: 13))
+                            .foregroundColor(Color(hex: "#475569"))
+                    }
+                } else if let err = errorMsg {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 32))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                        Text(err)
+                            .font(.system(size: 13))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        Button("Mở / Tải file gốc") {
+                            if let dl = URL(string: url) { UIApplication.shared.open(dl) }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(headerColor)
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                    }
+                } else if kind == "excel" {
+                    excelGridView
+                } else {
+                    documentPagesView
+                }
+            }
+        }
+        .task { await loadPreview() }
+    }
+
+    @ViewBuilder
+    private var excelGridView: some View {
+        let activeSheet = sheets.indices.contains(activeSheetIdx) ? sheets[activeSheetIdx] : sheets.first
+        VStack(spacing: 0) {
+            // Selected Cell & Copy bar
+            HStack(spacing: 8) {
+                Text(selectedCell.map { "\(iosColLetter($0.c))\($0.r + 1)" } ?? "Ô")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(Color(hex: "#047857"))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color(hex: "#ECFDF5"))
+                    .cornerRadius(5)
+                Text(selectedCell?.val.isEmpty == false ? selectedCell!.val : "Chạm vào ô bất kỳ để sao chép nhanh")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: "#1E293B"))
+                    .lineLimit(1)
+                Spacer()
+                if copiedToast {
+                    Text("Đã chép!")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "#059669"))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(hex: "#F8FAFC"))
+            Divider()
+
+            if let sheet = activeSheet, !sheet.rows.isEmpty {
+                ScrollView([.horizontal, .vertical]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        // Header A, B, C...
+                        HStack(spacing: 0) {
+                            Text("#")
+                                .font(.system(size: 10, weight: .bold))
+                                .frame(width: 36, height: 28)
+                                .background(Color(hex: "#E2E8F0"))
+                                .border(Color(hex: "#CBD5E1"), width: 0.5)
+                            ForEach(0..<sheet.colCount, id: \.self) { c in
+                                let w = c < sheet.colWidths.count ? sheet.colWidths[c] : 100
+                                Text(iosColLetter(c))
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .frame(width: w, height: 28)
+                                    .background(Color(hex: "#E2E8F0"))
+                                    .border(Color(hex: "#CBD5E1"), width: 0.5)
+                            }
+                        }
+                        ForEach(0..<sheet.rows.count, id: \.self) { rIdx in
+                            let row = sheet.rows[rIdx]
+                            HStack(spacing: 0) {
+                                Text("\(rIdx + 1)")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Color(hex: "#64748B"))
+                                    .frame(width: 36, height: 30)
+                                    .background(Color(hex: "#F1F5F9"))
+                                    .border(Color(hex: "#E2E8F0"), width: 0.5)
+                                ForEach(0..<sheet.colCount, id: \.self) { cIdx in
+                                    let val = cIdx < row.count ? row[cIdx] : ""
+                                    let w = cIdx < sheet.colWidths.count ? sheet.colWidths[cIdx] : 100
+                                    let isSel = selectedCell?.r == rIdx && selectedCell?.c == cIdx
+                                    Text(val)
+                                        .font(.system(size: 11.5, weight: (rIdx == 0 || isSel) ? .semibold : .regular))
+                                        .foregroundColor(Color(hex: "#0F172A"))
+                                        .lineLimit(2)
+                                        .frame(width: w, height: 30, alignment: .leading)
+                                        .padding(.horizontal, 6)
+                                        .background(isSel ? Color(hex: "#D1FAE5") : (rIdx == 0 ? Color(hex: "#F8FAFC") : Color.white))
+                                        .border(isSel ? Color(hex: "#059669") : Color(hex: "#E2E8F0"), width: isSel ? 1.2 : 0.5)
+                                        .onTapGesture {
+                                            selectedCell = (r: rIdx, c: cIdx, val: val)
+                                            if !val.isEmpty {
+                                                UIPasteboard.general.string = val
+                                                copiedToast = true
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { copiedToast = false }
+                                            }
+                                        }
+                                }
+                            }
+                        }
+                    }
+                }
+                .background(Color.white)
+            } else {
+                Spacer()
+                Text("Sheet này chưa có dữ liệu.")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+                Spacer()
+            }
+
+            // Sheet Tabs
+            if !sheets.isEmpty {
+                Divider()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(sheets.enumerated()), id: \.offset) { idx, sh in
+                            let active = idx == activeSheetIdx
+                            Button(action: {
+                                activeSheetIdx = idx
+                                selectedCell = nil
+                            }) {
+                                Text(sh.name)
+                                    .font(.system(size: 12, weight: active ? .bold : .medium))
+                                    .foregroundColor(active ? Color(hex: "#047857") : Color(hex: "#475569"))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(active ? Color.white : Color.clear)
+                                    .cornerRadius(6)
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? Color(hex: "#059669") : Color.clear, lineWidth: 1))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                }
+                .background(Color(hex: "#F1F5F9"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var documentPagesView: some View {
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let token = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(Array(pages.enumerated()), id: \.offset) { idx, pPath in
+                    let tokQ = token.isEmpty ? "" : "?token=\(token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token)"
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Trang \(idx + 1) / \(pages.count)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(hex: "#64748B"))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(hex: "#F8FAFC"))
+                        if let pageUrl = URL(string: "\(base)\(pPath)\(tokQ)") {
+                            AsyncImage(url: pageUrl) { phase in
+                                switch phase {
+                                case .success(let image):
+                                    image.resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity)
+                                case .failure:
+                                    Text("Không thể tải trang \(idx + 1)")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.red)
+                                        .frame(maxWidth: .infinity, minHeight: 120)
+                                default:
+                                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                                }
+                            }
+                        }
+                    }
+                    .background(Color.white)
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private func loadPreview() async {
+        await MainActor.run {
+            isLoading = true
+            errorMsg = nil
+        }
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let token = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
+        var comps = URLComponents(string: "\(base)/api/attachments/preview")
+        var items = [
+            URLQueryItem(name: "url", value: url),
+            URLQueryItem(name: "name", value: fileName)
+        ]
+        if viewMode == "pages" { items.append(URLQueryItem(name: "mode", value: "pages")) }
+        comps?.queryItems = items
+        guard let reqUrl = comps?.url else {
+            await MainActor.run { errorMsg = "URL tệp không hợp lệ"; isLoading = false }
+            return
+        }
+        var req = URLRequest(url: reqUrl)
+        req.timeoutInterval = 45
+        if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        do {
+            let (respData, resp) = try await URLSession.shared.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let json = (try? JSONSerialization.jsonObject(with: respData) as? [String: Any]) ?? [:]
+            if status < 200 || status >= 300 || (json["ok"] as? Bool) != true {
+                let err = (json["error"] as? String) ?? "Không thể tải bản xem trước (HTTP \(status))"
+                await MainActor.run { errorMsg = err; isLoading = false }
+                return
+            }
+            let k = (json["kind"] as? String) ?? "document"
+            if k == "excel" {
+                let rawSheets = (json["sheets"] as? [[String: Any]]) ?? []
+                let parsed = rawSheets.map { s -> IosExcelSheetModel in
+                    let rList = (s["rows"] as? [[Any]])?.map { row in row.map { "\($0)" } } ?? []
+                    let wList = (s["colWidths"] as? [NSNumber])?.map { CGFloat(min(220, max(76, $0.intValue))) } ?? []
+                    let cCount = (s["colCount"] as? Int) ?? (rList.map { $0.count }.max() ?? 0)
+                    return IosExcelSheetModel(name: (s["name"] as? String) ?? "Sheet", rows: rList, colCount: cCount, colWidths: wList)
+                }
+                await MainActor.run {
+                    kind = "excel"
+                    sheets = parsed
+                    isLoading = false
+                }
+            } else {
+                let pList = (json["pages"] as? [String]) ?? []
+                await MainActor.run {
+                    kind = "document"
+                    pages = pList
+                    isLoading = false
+                }
+            }
+        } catch {
+            await MainActor.run {
+                errorMsg = error.localizedDescription
+                isLoading = false
             }
         }
     }
