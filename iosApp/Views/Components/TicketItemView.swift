@@ -35,8 +35,9 @@ struct UserAvatarView: View {
     }
 }
 
-// MARK: - 1:1 TICKET ITEM CARD VIEW (ĐỒNG BỘ 1:1 ANDROID TICKET ITEM CARD & DESKTOP)
+// MARK: - 1:1 TICKET ITEM CARD VIEW (ĐỒNG BỘ 3 DÒNG GỌN CHUẨN WEB / DESKTOP / ANDROID)
 public struct TicketItemView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let ticket: SupportTicket
     let isHidden: Bool
     let onClick: () -> Void
@@ -59,6 +60,8 @@ public struct TicketItemView: View {
         self.onDelete = onDelete
         self.onOpenTracking = onOpenTracking
     }
+
+    private var isDark: Bool { colorScheme == .dark }
 
     private var isRejected: Bool {
         ticket.isRejected || ticket.status.uppercased() == "REJECTED" || ticket.status.uppercased() == "TU_CHOI"
@@ -86,14 +89,31 @@ public struct TicketItemView: View {
         )
     }
 
-    private var isOpen: Bool {
-        !isClosed
+    private var isOpen: Bool { !isClosed }
+
+    private var isAssigned: Bool {
+        !ticket.assignedToEmail.isEmpty ||
+        !ticket.assignedToName.isEmpty ||
+        !ticket.assignedCluster.isEmpty ||
+        (!ticket.assignedDepartmentName.isEmpty && ticket.assignedAt > 0)
+    }
+
+    private var isNewTicket: Bool {
+        isOpen && !isAssigned && !isResolved && !ticket.hasReplies
+    }
+
+    private var isEmailTicket: Bool {
+        ticket.source.trimmingCharacters(in: .whitespaces).uppercased() == "EMAIL" ||
+        ticket.externalSenderId.contains("@")
+    }
+
+    private var isZaloTicket: Bool {
+        ticket.source.trimmingCharacters(in: .whitespaces).uppercased() == "ZALO" ||
+        ticket.externalChannelName.localizedCaseInsensitiveContains("zalo")
     }
 
     private var isDeptTicket: Bool {
-        if ticket.source.uppercased() == "EMAIL" || ticket.source.uppercased() == "ZALO" || ticket.externalSenderId.contains("@") {
-            return false
-        }
+        if isEmailTicket || isZaloTicket { return false }
         return ticket.scope.uppercased() == "DEPARTMENT" ||
             ticket.source.uppercased() == "DEPARTMENT" ||
             ticket.isSpecialistAssigned ||
@@ -104,7 +124,6 @@ public struct TicketItemView: View {
             ticket.subject.localizedCaseInsensitiveContains("kênh phòng ban")
     }
 
-    // Stripe color (4dp left border đồng bộ 1:1 Android)
     private var stripeColor: Color {
         if isClosed {
             return Color(hex: "#94A3B8")
@@ -115,94 +134,168 @@ public struct TicketItemView: View {
         } else {
             switch ticket.priority.uppercased() {
             case "URGENT", "CRITICAL", "KHAN_CAP": return Color(hex: "#EF4444")
-            case "HIGH", "CAO":   return Color(hex: "#F59E0B")
-            case "LOW", "THAP":   return Color(hex: "#94A3B8")
-            default:       return Color(hex: "#10B981")
+            case "HIGH", "CAO": return Color(hex: "#F59E0B")
+            case "LOW", "THAP": return Color(hex: "#94A3B8")
+            default: return Color(hex: "#10B981")
             }
         }
     }
 
-    private var categoryText: String {
-        switch ticket.category.uppercased() {
-        case "HARDWARE", "PRINTER": return "🖥️ Phần cứng"
-        case "SOFTWARE", "ACCOUNT": return "💾 Phần mềm"
-        case "NETWORK":  return "🌐 Mạng/Internet"
-        case "OTHER":    return "➕ Khác"
-        default:
-            return ticket.category.isEmpty ? "💾 Phần mềm" : "➕ \(ticket.category)"
+    private var channelStyle: (label: String, bg: Color, border: Color, fg: Color) {
+        if isEmailTicket {
+            return (
+                "✉️ Email",
+                isDark ? Color(hex: "#4C0519") : Color(hex: "#FFF1F2"),
+                isDark ? Color(hex: "#881337") : Color(hex: "#FECDD3"),
+                isDark ? Color(hex: "#FDA4AF") : Color(hex: "#BE123C")
+            )
+        } else if isZaloTicket {
+            return (
+                "💬 Zalo",
+                isDark ? Color(hex: "#0C4A6E") : Color(hex: "#F0F9FF"),
+                isDark ? Color(hex: "#0369A1") : Color(hex: "#BAE6FD"),
+                isDark ? Color(hex: "#7DD3FC") : Color(hex: "#0369A1")
+            )
+        } else if isDeptTicket {
+            return (
+                "🏢 Phòng ban",
+                isDark ? Color(hex: "#1E1B4B") : Color(hex: "#EEF2FF"),
+                isDark ? Color(hex: "#3730A3") : Color(hex: "#C7D2FE"),
+                isDark ? Color(hex: "#A5B4FC") : Color(hex: "#4338CA")
+            )
+        } else {
+            return (
+                "📱 App",
+                isDark ? Color(hex: "#064E3B") : Color(hex: "#ECFDF5"),
+                isDark ? Color(hex: "#065F46") : Color(hex: "#A7F3D0"),
+                isDark ? Color(hex: "#6EE7B7") : Color(hex: "#047857")
+            )
         }
     }
 
-    private var priorityInfo: (text: String, bg: Color, fg: Color) {
-        let sla = LiveSlaConfigHolder.current
-        func fmtM(_ m: Int) -> String { m >= 60 ? "\(m / 60)h" : "\(m)p" }
-        switch ticket.priority.uppercased() {
-        case "URGENT", "CRITICAL", "KHAN_CAP":
-            return ("🔴 Khẩn cấp (\(fmtM(sla.resolveMinutesUrgent)))", Color(hex: "#FEE2E2"), Color(hex: "#DC2626"))
-        case "HIGH", "CAO":
-            return ("🟡 Cần gấp (\(fmtM(sla.resolveMinutesHigh)))", Color(hex: "#FEF3C7"), Color(hex: "#D97706"))
-        case "LOW", "THAP":
-            return ("⚪ Thấp (\(fmtM(sla.resolveMinutesLow)))", Color(hex: "#F1F5F9"), Color(hex: "#475569"))
-        default:
-            return ("🟢 Bình thường (\(fmtM(sla.resolveMinutesNormal)))", Color(hex: "#DCFCE7"), Color(hex: "#16A34A"))
+    private var statusStyle: (label: String, bg: Color, border: Color, fg: Color) {
+        if isRejected {
+            return (
+                "Đã từ chối",
+                isDark ? Color(hex: "#4C0519") : Color(hex: "#FFF1F2"),
+                isDark ? Color(hex: "#881337") : Color(hex: "#FECDD3"),
+                isDark ? Color(hex: "#FDA4AF") : Color(hex: "#BE123C")
+            )
+        } else if isInvalid {
+            return (
+                "Không hợp lệ",
+                isDark ? Color(hex: "#451A03") : Color(hex: "#FFFBEB"),
+                isDark ? Color(hex: "#78350F") : Color(hex: "#FDE68A"),
+                isDark ? Color(hex: "#FCD34D") : Color(hex: "#B45309")
+            )
+        } else if isClosed {
+            return (
+                "Đã đóng",
+                isDark ? Color(hex: "#1E293B") : Color(hex: "#F1F5F9"),
+                isDark ? Color(hex: "#475569") : Color(hex: "#CBD5E1"),
+                isDark ? Color(hex: "#CBD5E1") : Color(hex: "#475569")
+            )
+        } else if isResolved {
+            return (
+                "Đã xử lý",
+                isDark ? Color(hex: "#064E3B") : Color(hex: "#ECFDF5"),
+                isDark ? Color(hex: "#065F46") : Color(hex: "#A7F3D0"),
+                isDark ? Color(hex: "#6EE7B7") : Color(hex: "#047857")
+            )
+        } else if isAssigned {
+            return (
+                "Đang xử lý",
+                isDark ? Color(hex: "#1E3A8A") : Color(hex: "#EFF6FF"),
+                isDark ? Color(hex: "#1D4ED8") : Color(hex: "#BFDBFE"),
+                isDark ? Color(hex: "#93C5FD") : Color(hex: "#1D4ED8")
+            )
+        } else {
+            return (
+                "Chưa điều phối",
+                isDark ? Color(hex: "#4C0519") : Color(hex: "#FFF1F2"),
+                isDark ? Color(hex: "#881337") : Color(hex: "#FECDD3"),
+                isDark ? Color(hex: "#FDA4AF") : Color(hex: "#BE123C")
+            )
         }
     }
 
     private var creatorText: String {
-        let text = ticket.creatorName.isEmpty ? (ticket.creatorEmail.components(separatedBy: "@").first ?? ticket.creatorEmail) : ticket.creatorName
-        return text.isEmpty ? "Người yêu cầu" : text
+        let trimmed = ticket.creatorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        let emailPrefix = ticket.creatorEmail.components(separatedBy: "@").first ?? ticket.creatorEmail
+        return emailPrefix.isEmpty ? "Người yêu cầu" : emailPrefix
     }
 
-    // Dòng phụ: Đơn vị • Phòng ban (chuẩn Android & Desktop)
-    private var unitDeptInfoString: String {
-        let cLower = ticket.creatorName.lowercased()
-        let effectiveDonVi: String = {
-            if ticket.donVi.localizedCaseInsensitiveContains("Điện Biên Phủ") &&
-                (cLower.contains("co.op") || cLower.contains("coop") || cLower.contains("chi nhánh") || cLower.contains("cửa hàng")) {
-                return ticket.creatorName
-            }
-            return ticket.donVi
-        }()
-        var parts: [String] = []
-        if !effectiveDonVi.isEmpty && effectiveDonVi.caseInsensitiveCompare(creatorText) != .orderedSame {
-            parts.append("🏬 \(effectiveDonVi)")
+    private var displayUnit: String {
+        let raw = ticket.donVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = raw.lowercased()
+        if raw.isEmpty ||
+            lower == "co.op sg" ||
+            lower == "sgcoop" ||
+            lower == "saigon co.op" ||
+            lower == "chưa gán" ||
+            lower.contains("điện biên phủ") ||
+            lower.contains("khách hàng / đơn vị nội bộ") ||
+            raw.caseInsensitiveCompare(creatorText) == .orderedSame {
+            return ""
         }
-        if !ticket.departmentId.isEmpty && ticket.departmentId.caseInsensitiveCompare(creatorText) != .orderedSame {
-            parts.append("🏛️ \(ticket.departmentId)")
-        }
-        return parts.joined(separator: " • ")
+        return raw
+    }
+
+    private var totalAttachments: Int {
+        ticket.images.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count + ticket.attachments.count
     }
 
     public var body: some View {
         Button(action: onClick) {
             HStack(spacing: 0) {
-                // 1. Dải màu nhận diện mép trái 4dp chuẩn Android
+                // Dải màu nhận diện mép trái 4pt
                 Rectangle()
                     .fill(stripeColor)
                     .frame(width: 4)
 
-                // 2. Nội dung phân tầng chuẩn Android Image 3 & Desktop
-                VStack(alignment: .leading, spacing: 4) {
-                    // ── TẦNG 1: Avatar nhỏ + Tên người gửi (riêng 1 hàng) + Giờ + Nút Ẩn/Hiện / Xóa ──
+                // Nội dung rút gọn 3 dòng chuẩn Web/Desktop/Android
+                VStack(alignment: .leading, spacing: 5) {
+                    // ── DÒNG 1: Chấm trạng thái + #Mã + Kênh + [Mới hoặc 5 Sao] + Giờ + Xóa ──
                     HStack(spacing: 5) {
-                        UserAvatarView(
-                            avatarUrl: nil,
-                            size: 18,
-                            borderColor: isOpen ? Color.appPrimaryPink.opacity(0.35) : Color(hex: "#CBD5E1"),
-                            borderWidth: 0.75
-                        )
+                        Circle()
+                            .fill(isOpen ? Color(hex: "#10B981") : Color(hex: "#94A3B8"))
+                            .frame(width: 7, height: 7)
 
-                        Text(creatorText)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(isOpen ? Color.appTextPrimary : Color.appTextSecondary)
-                            .lineLimit(1)
+                        let displayCode = ticket.cleanDisplayCode
+                        if !displayCode.isEmpty {
+                            Text("#\(displayCode)")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundColor(Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+
+                        let ch = channelStyle
+                        badgeItem(text: ch.label, bgColor: ch.bg, textColor: ch.fg, borderColor: ch.border)
+
+                        if isClosed && ticket.rating > 0 {
+                            let clamped = min(max(ticket.rating, 1), 5)
+                            HStack(spacing: 0.5) {
+                                ForEach(1...5, id: \.self) { i in
+                                    Text(i <= clamped ? "★" : "☆")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(i <= clamped ? Color(hex: "#F59E0B") : Color(hex: "#94A3B8"))
+                                }
+                            }
+                        } else if isNewTicket {
+                            badgeItem(
+                                text: "Mới",
+                                bgColor: isDark ? Color(hex: "#451A03") : Color(hex: "#FFFBEB"),
+                                textColor: isDark ? Color(hex: "#FCD34D") : Color(hex: "#B45309"),
+                                borderColor: isDark ? Color(hex: "#78350F") : Color(hex: "#FDE68A")
+                            )
+                        }
 
                         Spacer(minLength: 4)
 
-                        // Giờ gửi (DD/MM HH:mm hoặc HH:mm)
                         let timeMs = ticket.lastMessageAt > 0 ? ticket.lastMessageAt : ticket.createdAt
-                        Text(formatDateTime(timeMs))
-                            .font(.system(size: 10, weight: .medium))
+                        Text(formatTime(timeMs))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundColor(Color.appTextMuted)
 
                         if let del = onDelete {
@@ -213,249 +306,50 @@ public struct TicketItemView: View {
                                     .frame(width: 20, height: 20)
                             }
                         }
-
-
                     }
 
-                    // ── DÒNG PHỤ: Đơn vị & Phòng ban (dời xuống hàng dưới, thụt lề 23pt dưới tên người dùng) ──
-                    if !unitDeptInfoString.isEmpty {
-                        Text(unitDeptInfoString)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(Color.appTextSecondary)
-                            .lineLimit(1)
-                            .padding(.leading, 23)
-                    }
+                    // ── DÒNG 2: Tiêu đề sự cố (tối đa 2 dòng, chữ đậm rõ) ──
+                    Text(ticket.subject.isEmpty ? "Yêu cầu hỗ trợ kỹ thuật" : ticket.subject)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(isOpen ? Color.appTextPrimary : Color.appTextSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    // ── TẦNG 2: Hero Title chiếm trọn chiều ngang, chữ đậm #002A8F (hoặc sáng trong Dark mode) ──
-                    HStack(spacing: 5) {
-                        let displayCode = ticket.cleanDisplayCode
-                        if !displayCode.isEmpty {
-                            Text("#\(displayCode)")
-                                .font(.system(size: 10.5, weight: .black, design: .monospaced))
-                                .foregroundColor(Color.appTextSecondary)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1.5)
-                                .background(Color.appSurfaceVariant)
-                                .cornerRadius(4)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .stroke(Color.appCardBorder, lineWidth: 0.8)
-                                )
-                        }
-                        Text(ticket.subject.isEmpty ? "Yêu cầu hỗ trợ & xử lý sự cố" : ticket.subject)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(isOpen ? Color.appSecondaryDarkBlue : Color.appTextPrimary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    // ── TẦNG 3: Badges Row 1 (Trạng thái, Phân công KTV/Chuyên viên, NEW / Mở lại / Báo xong) ──
-                    HStack(spacing: 4.5) {
-                        // 1. Status Badge
-                        if isRejected {
-                            badgeItem(
-                                text: "🚫 ĐÃ TỪ CHỐI",
-                                bgColor: Color(hex: "#FFE4E6"),
-                                textColor: Color(hex: "#E11D48"),
-                                borderColor: Color(hex: "#FECDD3")
-                            )
-                        } else if isInvalid {
-                            badgeItem(
-                                text: "⚠️ KHÔNG HỢP LỆ",
-                                bgColor: Color(hex: "#FEF3C7"),
-                                textColor: Color(hex: "#D97706"),
-                                borderColor: Color(hex: "#FDE68A")
-                            )
-                        } else {
-                            badgeItem(
-                                text: isClosed ? "ĐÃ ĐÓNG" : "ĐANG MỞ",
-                                bgColor: isClosed ? Color.appSurfaceVariant : Color(hex: "#DCFCE7"),
-                                textColor: isClosed ? Color.appTextSecondary : Color(hex: "#15803D")
-                            )
-                        }
-
-                        // 2. Assignment Badge
-                        let hasTech = !ticket.assignedToName.isEmpty || !ticket.assignedToEmail.isEmpty
-                        if hasTech {
-                            let isSpec = ticket.isSpecialistAssigned
-                            let techName = ticket.assignedToName.isEmpty ? (ticket.assignedToEmail.components(separatedBy: "@").first ?? "") : ticket.assignedToName
-                            badgeItem(
-                                text: isSpec ? "💻 Chuyên viên: \(techName)" : "👤 KTV: \(techName)",
-                                bgColor: isSpec ? Color(hex: "#FAF5FF") : Color(hex: "#EFF6FF"),
-                                textColor: isSpec ? Color(hex: "#7E22CE") : Color(hex: "#1D4ED8"),
-                                borderColor: isSpec ? Color(hex: "#DDD6FE") : Color(hex: "#BFDBFE")
-                            )
-                        } else if isOpen {
-                            badgeItem(
-                                text: "⚡ Chưa điều phối",
-                                bgColor: Color(hex: "#FEF2F2"),
-                                textColor: Color(hex: "#DC2626"),
-                                borderColor: Color(hex: "#FECACA")
-                            )
-                        }
-
-                        // 3. Special Badge (Reopened / Resolved / NEW)
-                        if isReopenedActive {
-                            badgeItem(
-                                text: "🔄 MỞ LẠI (\(ticket.reopenCount)/2)",
-                                bgColor: Color(hex: "#FEF3C7"),
-                                textColor: Color(hex: "#B45309"),
-                                borderColor: Color(hex: "#FDE68A")
-                            )
-                        } else if isResolved {
-                            badgeItem(
-                                text: ticket.isSpecialistAssigned ? "💻 CHUYÊN VIÊN ĐÃ XỬ LÝ" : "🛠️ KTV ĐÃ XỬ LÝ",
-                                bgColor: Color(hex: "#DCFCE7"),
-                                textColor: Color(hex: "#15803D"),
-                                borderColor: Color(hex: "#86EFAC")
-                            )
-                        } else if ticket.hasReplies {
-                            badgeItem(
-                                text: ticket.messageCount > 1 ? "🔄 Đang trao đổi (\(ticket.messageCount))" : "🔄 Đang trao đổi",
-                                bgColor: Color(hex: "#E0F2FE"),
-                                textColor: Color(hex: "#0369A1"),
-                                borderColor: Color(hex: "#BAE6FD")
-                            )
-                            if ticket.hasNewReply {
-                                badgeItem(
-                                    text: "💬 Phản hồi mới",
-                                    bgColor: Color(hex: "#FEF3C7"),
-                                    textColor: Color(hex: "#B45309"),
-                                    borderColor: Color(hex: "#FDE68A")
-                                )
+                    // ── DÒNG 3: Tên người gửi nổi bật · Đơn vị thực tế + [📎 N] + Trạng thái ──
+                    HStack(spacing: 6) {
+                        HStack(spacing: 0) {
+                            Text(creatorText)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(isDark ? Color(hex: "#38BDF8") : Color(hex: "#2563EB"))
+                                .lineLimit(1)
+                            if !displayUnit.isEmpty {
+                                Text(" · \(displayUnit)")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(Color.appTextSecondary)
+                                    .lineLimit(1)
                             }
-                        } else if isOpen && !ticket.isAcknowledged && ticket.assignedToEmail.isEmpty {
-                            HStack(spacing: 2.5) {
-                                Circle().fill(Color(hex: "#EF4444")).frame(width: 3.5, height: 3.5)
-                                Text("NEW")
-                                    .font(.system(size: 8.5, weight: .heavy))
-                                    .foregroundColor(Color(hex: "#DC2626"))
-                            }
-                            .padding(.horizontal, 4.5)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: "#FEE2E2"))
-                            .cornerRadius(4)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Spacer(minLength: 0)
-                    }
-
-                    // ── TẦNG 4: Badges Row 2 (Kênh, Loại sự cố, Mức ưu tiên SLA, Giám sát lộ trình) ──
-                    HStack(spacing: 4.5) {
-                        // Channel Badge
-                        let isEmail = ticket.source.uppercased() == "EMAIL" || ticket.externalSenderId.contains("@")
-                        let isZalo = ticket.source.uppercased() == "ZALO" || ticket.externalChannelName.localizedCaseInsensitiveContains("zalo")
-                        if isEmail {
+                        if totalAttachments > 0 {
                             badgeItem(
-                                text: "✉️ Email",
-                                bgColor: Color(hex: "#EA4335").opacity(0.12),
-                                textColor: Color(hex: "#EA4335"),
-                                borderColor: Color(hex: "#EA4335").opacity(0.35)
-                            )
-                        } else if isZalo {
-                            badgeItem(
-                                text: "💬 Zalo OA",
-                                bgColor: Color(hex: "#0068FF").opacity(0.12),
-                                textColor: Color(hex: "#0068FF"),
-                                borderColor: Color(hex: "#0068FF").opacity(0.35)
-                            )
-                        } else if isDeptTicket {
-                            badgeItem(
-                                text: "🏢 Phòng ban",
-                                bgColor: Color(hex: "#0D9488").opacity(0.12),
-                                textColor: Color(hex: "#0D9488"),
-                                borderColor: Color(hex: "#0D9488").opacity(0.35)
-                            )
-                        } else {
-                            badgeItem(
-                                text: "📱 App",
-                                bgColor: Color(hex: "#F0FDFA"),
-                                textColor: Color(hex: "#0F766E"),
-                                borderColor: Color(hex: "#99F6E4")
+                                text: "📎 \(totalAttachments)",
+                                bgColor: isDark ? Color(hex: "#1E293B") : Color(hex: "#F1F5F9"),
+                                textColor: isDark ? Color(hex: "#CBD5E1") : Color(hex: "#475569"),
+                                borderColor: isDark ? Color(hex: "#334155") : Color(hex: "#CBD5E1")
                             )
                         }
 
-                        // Category Chip
-                        badgeItem(
-                            text: categoryText,
-                            bgColor: isOpen ? Color(hex: "#E0F2FE") : Color.appSurfaceVariant,
-                            textColor: isOpen ? Color(hex: "#0369A1") : Color.appTextSecondary
-                        )
-
-                        // Priority Chip
-                        badgeItem(
-                            text: priorityInfo.text,
-                            bgColor: isOpen ? priorityInfo.bg : Color.appSurfaceVariant,
-                            textColor: isOpen ? priorityInfo.fg : Color.appTextSecondary
-                        )
-
-                        // Tracking badge (nếu KTV đang di chuyển)
-                        if let tracking = ticket.tracking, tracking.status == "EN_ROUTE" {
-                            let dist = tracking.distanceKm
-                            let eta = tracking.etaMinutes
-                            let textDisplay: String = {
-                                if dist > 0.05 && eta > 0 {
-                                    return "🛵 Đang đến (\(String(format: "%.1f", dist))km • ~\(eta)p)"
-                                } else if dist > 0.05 {
-                                    return "🛵 Đang đến (\(String(format: "%.1f", dist))km)"
-                                } else if eta > 0 {
-                                    return "🛵 Đang đến (~\(eta)p)"
-                                } else {
-                                    return "🛵 Đang di chuyển"
-                                }
-                            }()
-                            if let openTrack = onOpenTracking {
-                                Button(action: openTrack) {
-                                    HStack(spacing: 3) {
-                                        Text(textDisplay)
-                                            .font(.system(size: 9.5, weight: .bold))
-                                        Image(systemName: "map.fill")
-                                            .font(.system(size: 8))
-                                    }
-                                    .foregroundColor(Color(hex: "#047857"))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(Color(hex: "#DCFCE7"))
-                                    .cornerRadius(4)
-                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: "#10B981"), lineWidth: 0.8))
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            } else {
-                                badgeItem(
-                                    text: textDisplay,
-                                    bgColor: Color(hex: "#DCFCE7"),
-                                    textColor: Color(hex: "#047857"),
-                                    borderColor: Color(hex: "#10B981")
-                                )
-                            }
-                        } else if let tracking = ticket.tracking, tracking.status == "ARRIVED" {
-                            badgeItem(
-                                text: "📍 Đã đến nơi",
-                                bgColor: Color(hex: "#E0F2FE"),
-                                textColor: Color(hex: "#0369A1"),
-                                borderColor: Color(hex: "#0284C7")
-                            )
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-
-                    // ── TẦNG 5: Footer Message Preview (11.5sp) chuẩn Android Image 3 ──
-                    let previewMsg = ticket.lastMessage.isEmpty ? ticket.initialMessage : ticket.lastMessage
-                    if !previewMsg.isEmpty {
-                        let displayText = (!ticket.lastSenderName.isEmpty && ticket.hasReplies) ? "✉️ \(ticket.lastSenderName): \(previewMsg)" : "💬 \(previewMsg)"
-                        Text(displayText)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(isOpen ? Color.appTextSecondary : Color.appTextMuted)
-                            .lineLimit(1)
-                            .padding(.top, 1)
+                        let st = statusStyle
+                        badgeItem(text: st.label, bgColor: st.bg, textColor: st.fg, borderColor: st.border)
                     }
                 }
                 .padding(.horizontal, 11)
-                .padding(.vertical, 8)
+                .padding(.vertical, 9)
             }
             .background(isOpen ? Color.appSurface : Color.appSurfaceVariant)
+            .opacity(isOpen ? 1.0 : 0.9)
             .cornerRadius(12)
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
@@ -468,26 +362,27 @@ public struct TicketItemView: View {
 
     private func badgeItem(text: String, bgColor: Color, textColor: Color, borderColor: Color? = nil) -> some View {
         Text(text)
-            .font(.system(size: 9.5, weight: .bold))
+            .font(.system(size: 10, weight: .bold))
             .foregroundColor(textColor)
-            .padding(.horizontal, 5)
+            .lineLimit(1)
+            .padding(.horizontal, 5.5)
             .padding(.vertical, 2)
             .background(bgColor)
-            .cornerRadius(4)
+            .cornerRadius(6)
             .overlay(
                 Group {
                     if let borderColor = borderColor {
-                        RoundedRectangle(cornerRadius: 4).stroke(borderColor, lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: 6).stroke(borderColor, lineWidth: 0.8)
                     }
                 }
             )
     }
 
-    private func formatDateTime(_ ms: Int64) -> String {
+    private func formatTime(_ ms: Int64) -> String {
         guard ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
         let f = DateFormatter()
-        f.dateFormat = "dd/MM HH:mm"
+        f.dateFormat = "HH:mm"
         return f.string(from: date)
     }
 }

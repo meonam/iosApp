@@ -61,6 +61,7 @@ public struct TicketChatDetailView: View {
     @State private var isHeaderExpanded: Bool = false
     @State private var showNotifLogPanel: Bool = false
     @State private var overviewCollapsed: Bool = false
+    @State private var overviewManualToggled: Bool = false
     @State private var chatFilterOnlySystem: Bool = false
     @State private var objExclEnabled: Bool = false
     @State private var objExclReason: String = ""
@@ -1340,7 +1341,10 @@ public struct TicketChatDetailView: View {
         }
 
         let sysNotifMessages = displayMessages.filter { isSysNotifMsg($0) }
-        let visibleDisplayMessages = chatFilterOnlySystem ? sysNotifMessages : displayMessages
+        // Ẩn mặc định các dòng thông báo hệ thống lặp lại trong khung chat (đã gom gọn trong thanh Nhật ký phía trên), giữ tin nhắn trao đổi & thẻ cuộc gọi
+        let humanChatMessages = displayMessages.filter { $0.messageType.uppercased() == "CALL_LOG" || !isSysNotifMsg($0) }
+        let visibleDisplayMessages = chatFilterOnlySystem ? sysNotifMessages : humanChatMessages
+        let humanChatCount = humanChatMessages.count
 
         return VStack(spacing: 0) {
             // Thanh Ghim Thông Báo Hệ Thống Cố Định (Phương án 3: 1 dòng mới nhất + xổ Nhật ký + lọc Chỉ thông báo)
@@ -1374,7 +1378,7 @@ public struct TicketChatDetailView: View {
                         }
                         }
                         Button(action: { chatFilterOnlySystem.toggle() }) {
-                            Text(chatFilterOnlySystem ? "💬 Tất cả" : "🔔 Chỉ TB")
+                            Text(chatFilterOnlySystem ? "💬 Về chat" : "🔔 Chỉ TB")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(chatFilterOnlySystem ? .white : Color(hex: "#475569"))
                                 .padding(.horizontal, 6)
@@ -1478,6 +1482,16 @@ public struct TicketChatDetailView: View {
             }
         }
         }
+        .onAppear {
+            if !overviewManualToggled {
+                overviewCollapsed = humanChatCount > 0
+            }
+        }
+        .onChange(of: humanChatCount) { newHumanCount in
+            if !overviewManualToggled {
+                overviewCollapsed = newHumanCount > 0
+            }
+        }
     }
 
     private var initialMessageCard: some View {
@@ -1554,7 +1568,12 @@ public struct TicketChatDetailView: View {
 
             // Tiêu đề & Nội dung mô tả sự cố (LẤY NỘI DUNG GỐC CỦA NGƯỜI YÊU CẦU, TUYỆT ĐỐI KHÔNG LẤY TIN ĐIỀU PHỐI / HỆ THỐNG)
             VStack(alignment: .leading, spacing: 4) {
-                Button(action: { withAnimation { overviewCollapsed.toggle() } }) {
+                Button(action: {
+                    withAnimation {
+                        overviewManualToggled = true
+                        overviewCollapsed.toggle()
+                    }
+                }) {
                     Text(overviewCollapsed ? "📝 Xem nội dung gốc ▾" : "⤢ Thu gọn nội dung gốc ▴")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(Color(hex: "#0369A1"))
@@ -3160,7 +3179,11 @@ public struct TicketChatDetailView: View {
 
 // MARK: - EMAIL QUOTE SPLITTER & MESSAGE BUBBLE VIEW
 fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: String) {
-    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalized = raw
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
+        .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+    let text = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { return ("", "") }
 
     let pattern = #"(?:\r?\n|\r)\s*(?:_{5,}|-{5,}(?:Original Message|Thư gốc|Forwarded Message)-{5,}|(?:From|Từ):\s+[^\n\r]+(?:\r?\n|\r)\s*(?:Sent|Ngày gửi|Date):|Vào\s+[^\n\r]+đã\s+viết:|On\s+[^\n\r]+wrote:)"#
