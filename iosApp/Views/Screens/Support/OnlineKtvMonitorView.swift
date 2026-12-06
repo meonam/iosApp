@@ -666,13 +666,13 @@ public struct OnlineKtvMonitorView: View {
                     if selectedTab == 2 {
                         ZStack(alignment: .bottomLeading) {
                             KtvGoogleMapView(
-                                region: $region,
                                 ktvs: ktvsWithLocation,
-                                selectedKtv: selectedKtvForMap,
-                                onSelectKtv: { ktv in
-                                    selectedKtvForMap = ktv
-                                    selectedKtvForDetail = ktv
-                                }
+                                selectedTech: selectedTechForMap,
+                                onSelectTech: { ktv in
+                                    selectedTechForMap = ktv
+                                    selectedKtv = ktv
+                                },
+                                fitBoundsTrigger: fitBoundsTrigger
                             )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
