@@ -273,63 +273,66 @@ public struct SystemNotificationsView: View {
                     // TopBar
                     VStack(spacing: 0) {
                         Color.clear.frame(height: SafeAreaHelper.top(geometry))
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 40, height: 44)
+                                    .contentShape(Rectangle())
+                            }
 
                             Text("Thông báo hệ thống")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundColor(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .truncationMode(.tail)
+                                .layoutPriority(1)
 
                             if unreadCount > 0 {
                                 Text("\(unreadCount)")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(Color.appPrimaryPink)
-                                    .padding(.horizontal, 8)
+                                    .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
                                     .background(Color.white)
                                     .clipShape(Capsule())
+                                    .fixedSize()
                             }
 
-                            Spacer()
+                            Spacer(minLength: 4)
 
                             // Nút Phát thông báo & Quản lý Banner cho Admin / HelpDesk / Manager
                             if canBroadcast {
                                 Button(action: { showBroadcastSheet = true }) {
                                     HStack(spacing: 4) {
                                         Image(systemName: "megaphone.fill")
-                                            .font(.system(size: 14, weight: .bold))
-                                        Text("Phát sóng")
                                             .font(.system(size: 12, weight: .bold))
-                                    }
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.appPrimaryPink)
-                                    .cornerRadius(16)
-                                }
-                            }
-
-                            // Nút Đánh dấu đã đọc tất cả nhanh
-                            if unreadCount > 0 {
-                                Button(action: markAllAsRead) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 13, weight: .bold))
-                                        Text("Đã đọc tất cả")
-                                            .font(.system(size: 11, weight: .bold))
+                                        Text("Phát sóng")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .lineLimit(1)
                                     }
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 6)
-                                    .background(Color.white.opacity(0.22))
-                                    .cornerRadius(16)
+                                    .background(Color.appPrimaryPink)
+                                    .cornerRadius(14)
+                                    .fixedSize()
                                 }
+                            }
+
+                            // Nút Đánh dấu đã đọc tất cả nhanh (icon gọn để không ép chữ TopBar xuống hàng)
+                            if unreadCount > 0 {
+                                Button(action: markAllAsRead) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 32, height: 32)
+                                        .background(Color.white.opacity(0.22))
+                                        .clipShape(Circle())
+                                }
+                                .accessibilityLabel("Đã đọc tất cả")
                             }
 
                             Menu {
@@ -345,11 +348,12 @@ public struct SystemNotificationsView: View {
                                 Image(systemName: "ellipsis.circle")
                                     .font(.system(size: 18, weight: .bold))
                                     .foregroundColor(.white)
-                                    .padding(8)
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Rectangle())
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 6)
                     }
                     .background(Color.appTopBarColor)
 

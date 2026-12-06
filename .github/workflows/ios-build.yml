@@ -51,6 +51,23 @@ jobs:
         run: |
           mkdir -p build/Payload
           cp -r build/QLTB.xcarchive/Products/Applications/*.app build/Payload/
+          # Chuyển đổi sẵn các file giọng đọc cảnh báo tiếng Việt sang .caf (chuẩn Apple APNs) và đặt tại gốc bundle .app
+          # để iPhone vẫn phát giọng nói cảnh báo ngay cả khi người dùng vuốt đóng ứng dụng (force-quit)
+          APP_BUNDLE=$(find build/Payload -maxdepth 1 -name "*.app" | head -n 1)
+          AUDIO_DIR="iosApp/Audio"
+          [ -d "iosApp/iosApp/Audio" ] && AUDIO_DIR="iosApp/iosApp/Audio"
+          if [ -n "$APP_BUNDLE" ] && [ -d "$AUDIO_DIR" ]; then
+            for mp3file in "$AUDIO_DIR"/voice_*.mp3; do
+              [ -f "$mp3file" ] || continue
+              base=$(basename "$mp3file" .mp3)
+              afconvert -f caff -d ima4 -c 1 "$mp3file" "$APP_BUNDLE/${base}.caf" || true
+            done
+            if [ -f "$AUDIO_DIR/phone_ring.wav" ]; then
+              cp "$AUDIO_DIR/phone_ring.wav" "$APP_BUNDLE/phone_ring.wav"
+            fi
+            echo "=== Bundled APNs Alert Sounds ==="
+            ls -lh "$APP_BUNDLE"/*.caf "$APP_BUNDLE"/*.wav 2>/dev/null || true
+          fi
           PROJ="iosApp.xcodeproj"
           if [ -d "iosApp/iosApp.xcodeproj" ]; then
             PROJ="iosApp/iosApp.xcodeproj"
