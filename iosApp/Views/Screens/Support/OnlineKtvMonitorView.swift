@@ -26,6 +26,15 @@ public struct KtvOnlineLocation: Identifiable {
     public var isOnDuty: Bool
     public var onDutyShift: String
     public var isClusterLeader: Bool
+    public var trackingStatus: String
+    public var activeTicketId: String
+    public var activeTicketCode: String
+    public var activeTicketTitle: String
+    public var destUnitName: String
+    public var destLat: Double
+    public var destLng: Double
+    public var distanceKm: Double?
+    public var etaMinutes: Int?
 
     public init(
         name: String,
@@ -49,7 +58,16 @@ public struct KtvOnlineLocation: Identifiable {
         isBlacklisted: Bool = false,
         isOnDuty: Bool = false,
         onDutyShift: String = "",
-        isClusterLeader: Bool = false
+        isClusterLeader: Bool = false,
+        trackingStatus: String = "IDLE",
+        activeTicketId: String = "",
+        activeTicketCode: String = "",
+        activeTicketTitle: String = "",
+        destUnitName: String = "",
+        destLat: Double = 0,
+        destLng: Double = 0,
+        distanceKm: Double? = nil,
+        etaMinutes: Int? = nil
     ) {
         self.name = name
         self.email = email
@@ -73,6 +91,15 @@ public struct KtvOnlineLocation: Identifiable {
         self.isOnDuty = isOnDuty
         self.onDutyShift = onDutyShift
         self.isClusterLeader = isClusterLeader
+        self.trackingStatus = trackingStatus
+        self.activeTicketId = activeTicketId
+        self.activeTicketCode = activeTicketCode
+        self.activeTicketTitle = activeTicketTitle
+        self.destUnitName = destUnitName
+        self.destLat = destLat
+        self.destLng = destLng
+        self.distanceKm = distanceKm
+        self.etaMinutes = etaMinutes
     }
 
     public var coordinate: CLLocationCoordinate2D {
@@ -616,12 +643,18 @@ public struct OnlineKtvMonitorView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    // 3. TABS: TRỰC TUYẾN VS VI PHẠM / BLACKLIST (Chỉ hiện Tab 2 khi tính năng bật)
+                    // 3. TABS: TRỰC TUYẾN VS VI PHẠM / BLACKLIST VS BẢN ĐỒ LIVE
+                    let enRouteCount = supportVM.ktvTechnicians.filter { $0.trackingStatus == "EN_ROUTE" }.count
                     HStack(spacing: 0) {
                         tabButton(title: "Trực tuyến (\(onlineCount))", tabIndex: 0, isWarning: false)
                         if supportVM.enableKtvViolationTracking {
-                            tabButton(title: "Vi phạm / Blacklist (\(violationList.count))", tabIndex: 1, isWarning: true)
+                            tabButton(title: "Vi phạm (\(violationList.count))", tabIndex: 1, isWarning: true)
                         }
+                        tabButton(
+                            title: enRouteCount > 0 ? "Bản đồ (🛵\(enRouteCount))" : "Bản đồ Live",
+                            tabIndex: 2,
+                            isWarning: false
+                        )
                     }
                     .background(Color.appSurface)
 
@@ -630,8 +663,36 @@ public struct OnlineKtvMonitorView: View {
                     // 4. THANH TÌM KIẾM & BỘ LỌC CỤM / TRẠNG THÁI
                     filterBar
 
-                    // 5. NỘI DUNG DANH SÁCH (TAB 0 HOẶC TAB 1)
-                    if supportVM.isLoadingKtvs && supportVM.ktvTechnicians.isEmpty {
+                    // 5. NỘI DUNG DANH SÁCH (TAB 0 / TAB 1 / TAB 2 BẢN ĐỒ LIVE)
+                    if selectedTab == 2 {
+                        ZStack(alignment: .bottomLeading) {
+                            KtvGoogleMapView(
+                                region: $region,
+                                ktvs: ktvsWithLocation,
+                                selectedKtv: selectedKtvForMap,
+                                onSelectKtv: { ktv in
+                                    selectedKtvForMap = ktv
+                                    selectedKtvForDetail = ktv
+                                }
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            HStack(spacing: 8) {
+                                Circle().fill(Color(hex: "#EA580C")).frame(width: 8, height: 8)
+                                Text("Đang đi: \(enRouteCount)")
+                                    .font(.system(size: 11, weight: .bold))
+                                Circle().fill(Color(hex: "#10B981")).frame(width: 8, height: 8)
+                                Text("Có GPS: \(ktvsWithLocation.count)/\(totalCount)")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.appSurface.opacity(0.94))
+                            .cornerRadius(18)
+                            .shadow(color: Color.black.opacity(0.14), radius: 3)
+                            .padding(10)
+                        }
+                    } else if supportVM.isLoadingKtvs && supportVM.ktvTechnicians.isEmpty {
                         Spacer()
                         ProgressView()
                             .scaleEffect(1.2)
@@ -1373,6 +1434,14 @@ struct KtvDetailSheet: View {
                     detailRow(icon: "building.2", title: "Đơn vị", value: ktv.unitName.isEmpty ? "IT TẬP TRUNG" : ktv.unitName)
                     detailRow(icon: "mappin.and.ellipse", title: "Cụm / Khu vực", value: ktv.maKhuVuc.isEmpty ? "Chưa gán" : ktv.maKhuVuc)
                     detailRow(icon: "calendar", title: "Ca trực hôm nay", value: ktv.todayShiftCode.isEmpty ? "Chưa xếp ca" : "Ca \(ktv.todayShiftCode)")
+                    if ktv.trackingStatus == "EN_ROUTE" && !ktv.activeTicketCode.isEmpty {
+                        let distStr = ktv.distanceKm != nil ? String(format: " (~%.1f km · %d phút)", ktv.distanceKm!, ktv.etaMinutes ?? 1) : ""
+                        detailRow(
+                            icon: "bicycle",
+                            title: "Đang di chuyển",
+                            value: "#\(ktv.activeTicketCode) → \(ktv.destUnitName.isEmpty ? "Siêu thị" : ktv.destUnitName)\(distStr)"
+                        )
+                    }
                     if ktv.latitude != 0 && ktv.longitude != 0 {
                         detailRow(icon: "location.fill", title: "Tọa độ GPS", value: String(format: "%.4f, %.4f", ktv.latitude, ktv.longitude))
                     }

@@ -3432,6 +3432,8 @@ public class SupportViewModel: ObservableObject {
                                 if ds < 3600 { return "\(ds / 60) phút trước" }
                                 return "\(ds / 3600) giờ trước"
                             }()
+                            let uLat = (item["lastLat"] as? Double) ?? 0
+                            let uLng = (item["lastLng"] as? Double) ?? 0
                             fastKtvs.append(KtvOnlineLocation(
                                 name: fn.isEmpty ? em : fn,
                                 email: em,
@@ -3442,6 +3444,8 @@ public class SupportViewModel: ObservableObject {
                                 isOnline: onl,
                                 lastSeen: ls,
                                 lastActiveAt: la,
+                                latitude: uLat,
+                                longitude: uLng,
                                 role: rl,
                                 departmentId: dept,
                                 departmentName: deptName,
@@ -3657,6 +3661,71 @@ public class SupportViewModel: ObservableObject {
     public func fetchKtvTechnicians() {
         // Dùng API siêu nhẹ /api/companies/{comp}/dispatch-staff trên luồng nền (không bao giờ kéo 4MB users?pageSize=5000 trên MainActor gây treo app)
         fetchStaffAndSpecialistTeams(force: true)
+        fetchLiveKtvTrackingOverlay()
+    }
+
+    public func fetchLiveKtvTrackingOverlay() {
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let safeComp = comp.isEmpty ? "SGCOOP" : comp
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/tracking/live-ktvs?companyId=\(safeComp)") else { return }
+        Task {
+            do {
+                var req = URLRequest(url: url)
+                req.httpMethod = "GET"
+                req.timeoutInterval = 12
+                if let token = await QltbRestClient.shared.getAuthToken(), !token.isEmpty {
+                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                }
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      (root["ok"] as? Bool) == true,
+                      let arr = root["items"] as? [[String: Any]] else { return }
+
+                var byEmail: [String: [String: Any]] = [:]
+                for item in arr {
+                    if let em = (item["email"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !em.isEmpty {
+                        byEmail[em] = item
+                    }
+                }
+                await MainActor.run {
+                    if self.ktvTechnicians.isEmpty { return }
+                    self.ktvTechnicians = self.ktvTechnicians.map { k in
+                        let em = k.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        guard let live = byEmail[em] else { return k }
+                        var updated = k
+                        let lat = (live["lat"] as? Double) ?? 0
+                        let lng = (live["lng"] as? Double) ?? 0
+                        if lat != 0 && lng != 0 {
+                            updated.latitude = lat
+                            updated.longitude = lng
+                        }
+                        updated.trackingStatus = (live["trackingStatus"] as? String) ?? "IDLE"
+                        if let tk = live["activeTicket"] as? [String: Any] {
+                            updated.activeTicketId = (tk["id"] as? String) ?? ""
+                            updated.activeTicketCode = (tk["ticketCode"] as? String) ?? ""
+                            updated.activeTicketTitle = (tk["title"] as? String) ?? ""
+                            updated.destUnitName = (tk["unitName"] as? String) ?? ""
+                            updated.destLat = (tk["destLat"] as? Double) ?? 0
+                            updated.destLng = (tk["destLng"] as? Double) ?? 0
+                            updated.distanceKm = tk["distanceKm"] as? Double
+                            updated.etaMinutes = tk["etaMinutes"] as? Int
+                        } else {
+                            updated.activeTicketId = ""
+                            updated.activeTicketCode = ""
+                            updated.activeTicketTitle = ""
+                            updated.destUnitName = ""
+                            updated.destLat = 0
+                            updated.destLng = 0
+                            updated.distanceKm = nil
+                            updated.etaMinutes = nil
+                        }
+                        return updated
+                    }
+                }
+            } catch {}
+        }
     }
 
     private func _unusedLegacyFetchKtvTechnicians() {
