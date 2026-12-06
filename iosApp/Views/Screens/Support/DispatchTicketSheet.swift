@@ -264,53 +264,54 @@ public struct DispatchTicketSheet: View {
     public var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                // Native UIKit-backed List: tái sử dụng cell 120Hz, cuộn siêu mượt, không tranh chấp cử chỉ .sheet
-                List {
-                    // 0. MỨC ĐỘ ƯU TIÊN (SLA) & TAB SWITCHER
-                    VStack(alignment: .leading, spacing: 14) {
-                        prioritySelectionSection
-                        switcherTabs
-                        if targetRole == "TECH" {
-                            ktvHeaderControls
-                        } else {
-                            specialistHeaderControls
-                        }
-                    }
-                    .padding(.vertical, 6)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-
-                    // 1. DANH SÁCH KỸ THUẬT VIÊN HOẶC CHUYÊN VIÊN (MỖI DÒNG LÀ 1 LIST ROW TÁI SỬ DỤNG)
+                // PHẦN ĐẦU CỐ ĐỊNH NGOÀI LIST: SLA + Tab Switcher + Bộ lọc Cụm / Tổ (KHÔNG lồng Menu / LazyVGrid vào trong List!)
+                VStack(alignment: .leading, spacing: 10) {
+                    prioritySelectionSection
+                    switcherTabs
                     if targetRole == "TECH" {
-                        if isLoadingList && displayedTechs.isEmpty {
-                            HStack {
-                                Spacer()
-                                ProgressView("Đang tải danh sách KTV...")
-                                Spacer()
-                            }
-                            .padding(.vertical, 16)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        } else if displayedTechs.isEmpty {
+                        ktvHeaderControls
+                    } else {
+                        specialistHeaderControls
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background(Color.appBackground)
+
+                Divider()
+
+                // PHẦN GIỮA: PURE NATIVE UIKIT LIST CHỈ CHỨA CÁC DÒNG ĐỒNG NHẤT (120Hz SIÊU MƯỢT, KHÔNG BAO GIỜ KẸT CUỘN)
+                if targetRole == "TECH" {
+                    if isLoadingList && displayedTechs.isEmpty {
+                        VStack {
+                            Spacer()
+                            ProgressView("Đang tải danh sách KTV...")
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if displayedTechs.isEmpty {
+                        VStack {
                             Text("Không có KTV phù hợp với cụm đã chọn")
                                 .font(.system(size: 13))
                                 .foregroundColor(Color.appTextSecondary)
                                 .italic()
-                                .padding(.vertical, 8)
+                                .padding(.top, 24)
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        List(displayedTechs, id: \.email) { tech in
+                            let w = workloadMap[tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
+                            techRow(tech, workload: w)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
-                        } else {
-                            ForEach(displayedTechs, id: \.email) { tech in
-                                let w = workloadMap[tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
-                                techRow(tech, workload: w)
-                                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
-                                    .listRowSeparator(.hidden)
-                                    .listRowBackground(Color.clear)
-                            }
                         }
-                    } else {
+                        .listStyle(.plain)
+                    }
+                } else {
+                    List {
                         specialistTeamPoolRow
                             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                             .listRowSeparator(.hidden)
@@ -340,28 +341,35 @@ public struct DispatchTicketSheet: View {
                             ForEach(displayedSpecs, id: \.email) { spec in
                                 let w = workloadMap[spec.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
                                 specialistRow(spec, workload: w, nowMs: specNowMs)
-                                    .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                     .listRowSeparator(.hidden)
                                     .listRowBackground(Color.clear)
                             }
                         }
                     }
-
-                    // 2. GHI CHÚ ĐIỀU PHỐI (Dùng TextField thay TextEditor để bỏ hoàn toàn UIScrollView lồng nhau)
-                    noteSectionView
-                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 16, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                    .listStyle(.plain)
                 }
-                .listStyle(.plain)
-                .background(Color.appBackground)
 
-                // Thanh nút hành động cố định dưới đáy — luôn bấm được ngay không cần cuộn xuống cuối!
+                // PHẦN ĐÁY CỐ ĐỊNH: Ô Ghi chú gọn + Nút Hủy / Điều phối
                 Divider()
-                bottomActionButtons
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Color.appSurface)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField(
+                        targetRole == "SPECIALIST" ? "Ghi chú cho Chuyên viên (tùy chọn)..." : "Ghi chú điều phối (tùy chọn)...",
+                        text: $note
+                    )
+                    .font(.system(size: 13.5))
+                    .foregroundColor(Color.appTextPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(colorScheme == .dark ? Color(hex: "#161F2E") : Color(hex: "#F8FAFC"))
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+
+                    bottomActionButtons
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.appSurface)
             }
             .background(Color.appBackground.ignoresSafeArea())
             .navigationTitle("Điều phối Ticket")
@@ -596,71 +604,54 @@ public struct DispatchTicketSheet: View {
                     )
                 }
 
-                // Thẻ Nhóm con
+                // Thẻ Nhóm con dạng hàng ngang cuộn nhẹ (không dùng LazyVGrid để không bao giờ gây khựng layout)
                 if !cachedSubClusters.isEmpty {
-                    let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-                    LazyVGrid(columns: cols, spacing: 8) {
-                        let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
-                        Button(action: {
-                            selectedCluster = activeParentCluster
-                            selectedTechEmail = ""
-                            selectedTechName = ""
-                            recomputeAllDerived()
-                        }) {
-                            HStack {
-                                Text("Cả \(activeParentCluster)")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .lineLimit(1)
-                                Spacer()
-                                if isWholeParent {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 12))
-                                }
-                            }
-                            .foregroundColor(isWholeParent ? .white : Color.appTextPrimary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(isWholeParent ? Color(hex: "#1E293B") : Color.appSurface)
-                            .cornerRadius(9)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(BorderlessButtonStyle())
-
-                        ForEach(cachedSubClusters, id: \.self) { sub in
-                            let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
-                            let isHomeSub = !cachedNormalizedTicketCluster.isEmpty && cachedNormalizedTicketCluster.caseInsensitiveCompare(sub) == .orderedSame
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let isWholeParent = selectedCluster.caseInsensitiveCompare(activeParentCluster) == .orderedSame
                             Button(action: {
-                                selectedCluster = sub
+                                selectedCluster = activeParentCluster
                                 selectedTechEmail = ""
                                 selectedTechName = ""
                                 recomputeAllDerived()
                             }) {
-                                HStack {
+                                Text("Cả \(activeParentCluster)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(isWholeParent ? .white : Color.appTextPrimary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(isWholeParent ? Color(hex: "#1E293B") : Color.appSurface)
+                                    .cornerRadius(8)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(isWholeParent ? Color.clear : Color.appCardBorder, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(PlainButtonStyle())
+
+                            ForEach(cachedSubClusters, id: \.self) { sub in
+                                let isSubSel = selectedCluster.caseInsensitiveCompare(sub) == .orderedSame
+                                let isHomeSub = !cachedNormalizedTicketCluster.isEmpty && cachedNormalizedTicketCluster.caseInsensitiveCompare(sub) == .orderedSame
+                                Button(action: {
+                                    selectedCluster = sub
+                                    selectedTechEmail = ""
+                                    selectedTechName = ""
+                                    recomputeAllDerived()
+                                }) {
                                     Text((isHomeSub ? "🎯 " : "") + sub)
                                         .font(.system(size: 12, weight: .bold))
-                                        .lineLimit(1)
-                                    Spacer()
-                                    if isSubSel {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 12))
-                                    }
+                                        .foregroundColor(isSubSel ? .white : (isHomeSub ? Color(hex: "#1D4ED8") : Color.appTextPrimary))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
+                                        .background(isSubSel ? Color(hex: "#2563EB") : (isHomeSub ? Color(hex: "#EFF6FF") : Color.appSurface))
+                                        .cornerRadius(8)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8)
+                                                .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
+                                        )
                                 }
-                                .foregroundColor(isSubSel ? .white : (isHomeSub ? Color(hex: "#1D4ED8") : Color.appTextPrimary))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 9)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(isSubSel ? Color(hex: "#2563EB") : (isHomeSub ? Color(hex: "#EFF6FF") : Color.appSurface))
-                                .cornerRadius(9)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9)
-                                        .stroke(isSubSel ? Color.clear : (isHomeSub ? Color(hex: "#93C5FD") : Color.appCardBorder), lineWidth: 1)
-                                )
+                                .buttonStyle(PlainButtonStyle())
                             }
-                            .buttonStyle(BorderlessButtonStyle())
                         }
                     }
                 }
