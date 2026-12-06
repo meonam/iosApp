@@ -644,14 +644,13 @@ public struct OnlineKtvMonitorView: View {
                     }
 
                     // 3. TABS: TRỰC TUYẾN VS VI PHẠM / BLACKLIST VS BẢN ĐỒ LIVE
-                    let enRouteCount = supportVM.ktvTechnicians.filter { $0.trackingStatus == "EN_ROUTE" }.count
                     HStack(spacing: 0) {
                         tabButton(title: "Trực tuyến (\(onlineCount))", tabIndex: 0, isWarning: false)
                         if supportVM.enableKtvViolationTracking {
                             tabButton(title: "Vi phạm (\(violationList.count))", tabIndex: 1, isWarning: true)
                         }
                         tabButton(
-                            title: enRouteCount > 0 ? "Bản đồ (🛵\(enRouteCount))" : "Bản đồ Live",
+                            title: enRouteLiveCount > 0 ? "Bản đồ (🛵\(enRouteLiveCount))" : "Bản đồ Live",
                             tabIndex: 2,
                             isWarning: false
                         )
@@ -679,7 +678,7 @@ public struct OnlineKtvMonitorView: View {
 
                             HStack(spacing: 8) {
                                 Circle().fill(Color(hex: "#EA580C")).frame(width: 8, height: 8)
-                                Text("Đang đi: \(enRouteCount)")
+                                Text("Đang đi: \(enRouteLiveCount)")
                                     .font(.system(size: 11, weight: .bold))
                                 Circle().fill(Color(hex: "#10B981")).frame(width: 8, height: 8)
                                 Text("Có GPS: \(ktvsWithLocation.count)/\(totalCount)")
@@ -858,6 +857,10 @@ public struct OnlineKtvMonitorView: View {
                 span: MKCoordinateSpan(latitudeDelta: spanLat, longitudeDelta: spanLng)
             )
         }
+    }
+
+    private var enRouteLiveCount: Int {
+        supportVM.ktvTechnicians.filter { $0.trackingStatus == "EN_ROUTE" }.count
     }
 
     // MARK: - TAB BUTTON
@@ -1435,11 +1438,10 @@ struct KtvDetailSheet: View {
                     detailRow(icon: "mappin.and.ellipse", title: "Cụm / Khu vực", value: ktv.maKhuVuc.isEmpty ? "Chưa gán" : ktv.maKhuVuc)
                     detailRow(icon: "calendar", title: "Ca trực hôm nay", value: ktv.todayShiftCode.isEmpty ? "Chưa xếp ca" : "Ca \(ktv.todayShiftCode)")
                     if ktv.trackingStatus == "EN_ROUTE" && !ktv.activeTicketCode.isEmpty {
-                        let distStr = ktv.distanceKm != nil ? String(format: " (~%.1f km · %d phút)", ktv.distanceKm!, ktv.etaMinutes ?? 1) : ""
                         detailRow(
                             icon: "bicycle",
                             title: "Đang di chuyển",
-                            value: "#\(ktv.activeTicketCode) → \(ktv.destUnitName.isEmpty ? "Siêu thị" : ktv.destUnitName)\(distStr)"
+                            value: "#\(ktv.activeTicketCode) → \(ktv.destUnitName.isEmpty ? "Siêu thị" : ktv.destUnitName)" + (ktv.distanceKm != nil ? String(format: " (~%.1f km · %d phút)", ktv.distanceKm!, ktv.etaMinutes ?? 1) : "")
                         )
                     }
                     if ktv.latitude != 0 && ktv.longitude != 0 {
