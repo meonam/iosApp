@@ -171,17 +171,10 @@ public struct User: Identifiable, Codable, Hashable {
     }
 
     public var isSpecialist: Bool {
-        if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse { return false }
+        // Quy tắc chuẩn RBAC: CHỈ dựa vào field role. KHÔNG đoán từ toNghiepVu hay departmentId.
+        if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse || isTechnician { return false }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if ["NHANVIEN", "NHAN_VIEN", "NHAN VIEN", "NHÂN VIÊN", "STAFF", "USER", "EMPLOYEE", "PHONGBAN", "MANAGER", "QUANLY"].contains(r) ||
-            r.contains("NHANVIEN") || r.contains("STAFF") || r.contains("USER") {
-            return false
-        }
-        let t = toNghiepVu.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dept = departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return ["CHUYENVIEN", "CHUYEN_VIEN", "SPECIALIST", "CHUYÊN VIÊN"].contains(r) ||
-               r.contains("CHUYENVIEN") || r.contains("SPECIALIST") || r.contains("CHUYEN VIEN") ||
-               !t.isEmpty || dept.hasPrefix("TO_") || dept.contains("NGHIEP_VU") || dept.contains("NGHIỆP VỤ")
+        return ["CHUYENVIEN", "CHUYEN_VIEN", "SPECIALIST", "CHUYÊN VIÊN"].contains(r)
     }
 
     public var isManager: Bool {
@@ -191,10 +184,10 @@ public struct User: Identifiable, Codable, Hashable {
     }
 
     public var isTechnician: Bool {
-        if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse || isSpecialist { return false }
+        // Quy tắc chuẩn RBAC: CHỈ dựa vào field role. KHÔNG đoán từ phòng ban / email.
+        if isSuperAdmin || isAdmin || isHelpDesk || isWarehouse { return false }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        return ["KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECH", "TECHNICIAN", "KỸ THUẬT", "KỸ THUẬT VIÊN", "INCIDENT_HANDLER"].contains(r) ||
-               r.contains("KTV") || r.contains("KYTHUAT") || r.contains("TECHNICIAN") || r.contains("INCIDENT_HANDLER")
+        return ["KYTHUAT", "KYTHUATVIEN", "KTV", "KY_THUAT", "TECH", "TECHNICIAN", "KỸ THUẬT", "KỸ THUẬT VIÊN", "INCIDENT_HANDLER"].contains(r)
     }
 
     public var isDeptStaff: Bool {
