@@ -531,7 +531,11 @@ public struct OnlineKtvMonitorView: View {
     }
 
     private var ktvsWithLocation: [KtvOnlineLocation] {
-        filteredList.filter { $0.latitude != 0 && $0.longitude != 0 }
+        filteredList.filter {
+            !$0.isSpecialist &&
+            !$0.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("TO_") &&
+            $0.latitude != 0 && $0.longitude != 0
+        }
     }
 
     // MARK: - BODY
