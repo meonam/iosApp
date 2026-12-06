@@ -376,8 +376,15 @@ public struct DispatchTicketSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Đóng") { onDismiss() }
+                    Button(action: onDismiss) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Quay lại")
+                                .font(.system(size: 15, weight: .medium))
+                        }
                         .foregroundColor(Color.appPrimaryPink)
+                    }
                 }
             }
             .onAppear(perform: handleSheetAppear)

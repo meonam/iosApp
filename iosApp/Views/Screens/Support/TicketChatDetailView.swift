@@ -45,6 +45,7 @@ public struct TicketChatDetailView: View {
     @State private var showCloseTicketAlert: Bool = false
     @State private var showSelfResolvedAlert: Bool = false
     @State private var activeSheet: ActiveChatSheet? = nil
+    @State private var showDispatchScreen: Bool = false
     @State private var showCallView: Bool = false
     @State private var selfResolvedReason: String = ""
     @State private var selectedPreviewImageUrl: String? = nil
@@ -331,8 +332,8 @@ public struct TicketChatDetailView: View {
             VoiceNotificationHelper.shared.stopAlert(ticketId: ticket.id)
             viewModel.fetchMessages(for: ticket.id)
             viewModel.fetchTicketsSilent()
-            if viewModel.allStaffList.isEmpty {
-                viewModel.fetchKtvTechnicians()
+            if viewModel.allStaffList.isEmpty || viewModel.ktvTechnicians.isEmpty {
+                viewModel.fetchStaffAndSpecialistTeams()
             }
             startSlaTimer()
 
@@ -357,6 +358,12 @@ public struct TicketChatDetailView: View {
             chatPollTimer?.invalidate()
             chatPollTimer = nil
         }
+        // Màn hình Điều phối dạng toàn màn hình thường (không dùng sheet để tránh xung đột cử chỉ vuốt)
+        .fullScreenCover(isPresented: $showDispatchScreen) {
+            DispatchTicketSheet(ticket: currentTicket, viewModel: viewModel, onDismiss: {
+                showDispatchScreen = false
+            })
+        }
         // ĐIỀU PHỐI SHEET ĐƠN LẺ CHÍNH THỨC TRÊN SWIFTUI (TRÁNH XUNG ĐỘT)
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
@@ -367,9 +374,7 @@ public struct TicketChatDetailView: View {
             case .reopen:
                 reopenSheetView
             case .assignKtv:
-                DispatchTicketSheet(ticket: currentTicket, viewModel: viewModel, onDismiss: {
-                    activeSheet = nil
-                })
+                EmptyView()
             case .handover:
                 HandoverTicketSheetView(ticket: currentTicket, viewModel: viewModel)
             case .objectiveExclusion:
@@ -657,11 +662,10 @@ public struct TicketChatDetailView: View {
 
                 Spacer(minLength: 4)
 
-                // 5. Nút Điều phối KTV (Admin/HelpDesk hoặc Trưởng cụm) - Badge Pill chuẩn Android Image 2
+                // 5. Nút Điều phối KTV (Admin/HelpDesk hoặc Trưởng cụm) - Mở màn hình thường (Full Screen), KHÔNG gọi fetchKtvTechnicians() nặng 4MB
                 if isOpen && canDispatch {
                     Button(action: {
-                        viewModel.fetchKtvTechnicians()
-                        activeSheet = .assignKtv
+                        showDispatchScreen = true
                     }) {
                         let isAssigned = !ticket.assignedToEmail.isEmpty || !ticket.assignedToName.isEmpty || !ticket.assignedCluster.isEmpty
                         let techDisplay = !ticket.assignedToName.isEmpty ? ticket.assignedToName : (!ticket.assignedToEmail.isEmpty ? ticket.assignedToEmail.components(separatedBy: "@").first ?? "" : "Điều phối")
@@ -2867,6 +2871,10 @@ public struct TicketChatDetailView: View {
             if isTicketDone {
                 slaTimer?.invalidate()
                 slaTimer = nil
+                return
+            }
+            // Tạm dừng tick 1 giây khi đang mở màn hình Điều phối hoặc sheet để không gây re-render / giật lag
+            if showDispatchScreen || activeSheet != nil {
                 return
             }
             updateSlaCountdown()

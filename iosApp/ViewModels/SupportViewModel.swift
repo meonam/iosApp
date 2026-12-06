@@ -3655,6 +3655,11 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - KTV ONLINE MONITOR (OnlineKtvMonitorScreen.kt)
     public func fetchKtvTechnicians() {
+        // Dùng API siêu nhẹ /api/companies/{comp}/dispatch-staff trên luồng nền (không bao giờ kéo 4MB users?pageSize=5000 trên MainActor gây treo app)
+        fetchStaffAndSpecialistTeams(force: true)
+    }
+
+    private func _unusedLegacyFetchKtvTechnicians() {
         isLoadingKtvs = true
         Task {
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=5000"
