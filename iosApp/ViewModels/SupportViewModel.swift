@@ -520,7 +520,7 @@ public class SupportViewModel: ObservableObject {
             if user.isManager || user.isTechnician || user.isSpecialist {
                 let tAssignedDept = ticket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let tAssignedDeptName = ticket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if !tAssignedDept.isEmpty || !tAssignedDeptName.isEmpty {
+                if (!tAssignedDept.isEmpty || !tAssignedDeptName.isEmpty) && ticket.assignedAt > 0 {
                     let matchDept = (!cleanDeptId.isEmpty && (tAssignedDept == cleanDeptId || tAssignedDeptName == cleanDeptId)) ||
                                     (!cleanDonVi.isEmpty && (tAssignedDept == cleanDonVi || tAssignedDeptName == cleanDonVi))
                     if matchDept {
