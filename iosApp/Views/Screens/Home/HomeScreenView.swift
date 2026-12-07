@@ -524,34 +524,13 @@ public struct HomeScreenView: View {
                 // Tầng 1: Huy hiệu vai trò (Role Badge)
                 roleBadgeView
 
-                let canEditIdentity = ["ADMIN", "SUPER_ADMIN", "ADMIN_OPS"].contains(
-                    viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                )
-                // Tầng 2: Họ và tên người dùng (Khóa sửa đối với người dùng thường — chỉ Admin được sửa)
-                HStack(alignment: .center, spacing: 4) {
-                    let displayName = !viewModel.user.fullName.isEmpty ? viewModel.user.fullName : (viewModel.user.email.components(separatedBy: "@").first ?? "Người dùng")
-                    Text(displayName)
-                        .font(.system(size: 16.5, weight: .bold))
-                        .foregroundColor(Color.primary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if canEditIdentity {
-                        Button(action: {
-                            editNameInput = displayName
-                            nameError = nil
-                            activeSheet = .editName
-                        }) {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(Color.appPrimaryPink)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
+                // Tầng 2: Họ và tên người dùng (Khóa cố định tại Hồ sơ cá nhân — cập nhật tập trung tại Quản lý Nhân sự)
+                let displayName = !viewModel.user.fullName.isEmpty ? viewModel.user.fullName : (viewModel.user.email.components(separatedBy: "@").first ?? "Người dùng")
+                Text(displayName)
+                    .font(.system(size: 16.5, weight: .bold))
+                    .foregroundColor(Color.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Tầng 3: Email
                 Text(viewModel.user.email)
@@ -559,7 +538,7 @@ public struct HomeScreenView: View {
                     .foregroundColor(Color.secondary)
                     .lineLimit(1)
 
-                // Tầng 4: SĐT (Khóa sửa với user thường) & Nút Đổi mật khẩu
+                // Tầng 4: SĐT (Khóa cố định tại Hồ sơ cá nhân) & Nút Đổi mật khẩu
                 HStack(spacing: 4) {
                     HStack(spacing: 3) {
                         Image(systemName: "phone.fill")
@@ -572,20 +551,6 @@ public struct HomeScreenView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                             .fixedSize(horizontal: true, vertical: false)
-
-                        if canEditIdentity {
-                            Button(action: {
-                                editPhoneInput = viewModel.user.phone
-                                phoneError = nil
-                                activeSheet = .editPhone
-                            }) {
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(Color.appPrimaryPink)
-                                    .frame(width: 20, height: 20)
-                                    .contentShape(Rectangle())
-                            }
-                        }
                     }
                     .layoutPriority(1)
 
