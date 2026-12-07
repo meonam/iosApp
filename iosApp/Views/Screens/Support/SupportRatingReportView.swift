@@ -749,6 +749,22 @@ public struct SupportRatingReportView: View {
                    let compRate = (sla["complianceRate"] as? NSNumber)?.doubleValue {
                     self.systemSlaCompliance = compRate
                 }
+                if let cb = root["categoryBreakdown"] as? [String: Any] {
+                    let defs: [(String, String, String, String)] = [
+                        ("HARDWARE", "hardware", "Phần cứng", "🖥️"),
+                        ("SOFTWARE", "software", "Phần mềm", "💾"),
+                        ("NETWORK", "network", "Mạng", "🌐"),
+                        ("OTHER", "other", "Khác", "➕")
+                    ]
+                    self.categoryStats = defs.map { (id, jsonKey, label, icon) in
+                        let obj = cb[jsonKey] as? [String: Any]
+                        let cnt = (obj?["total"] as? NSNumber)?.intValue ?? 0
+                        let pct = (obj?["pct"] as? NSNumber)?.doubleValue ?? 0.0
+                        let slaR = (obj?["slaRate"] as? NSNumber)?.doubleValue ?? 100.0
+                        let oldAvg = self.categoryStats.first(where: { $0.id == id })?.avgRating ?? 0.0
+                        return CategoryStat(id: id, label: label, icon: icon, count: cnt, percent: pct, slaRate: slaR, avgRating: oldAvg)
+                    }
+                }
             }
         }
     }
