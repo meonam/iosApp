@@ -339,6 +339,7 @@ public struct SystemSettingsView: View {
                             Spacer()
                         }
                     }
+                    hcWorkHoursPreviewBanner()
                     HStack {
                         Text("Ca 1:").font(.system(size: 11.5, weight: .bold)).foregroundColor(Color(hex: "#D97706")).frame(width: 32, alignment: .leading)
                         TextField("07:00", text: $shift1CheckInTime).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
@@ -377,6 +378,52 @@ public struct SystemSettingsView: View {
                 settingDoubleField(title: "Tọa độ Lng", value: $gpsLng)
             }
         }
+    }
+
+    @ViewBuilder
+    private func hcWorkHoursPreviewBanner() -> some View {
+        let parseM: (String, Int, Int) -> Int = { raw, fh, fm in
+            let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+            if parts.count >= 2, let h = Int(parts[0]), let m = Int(parts[1]) {
+                return h * 60 + m
+            }
+            return fh * 60 + fm
+        }
+        let fmtHM: (Int) -> String = { mins in
+            let v = max(0, mins)
+            return "\(v / 60)h\(String(format: "%02d", v % 60))p"
+        }
+        let inM = parseM(standardCheckInTime, 8, 0)
+        let outM = parseM(standardCheckOutTime, 17, 0)
+        let grossM = max(0, outM - inM)
+        let lS = parseM(hcLunchStart, 12, 0)
+        let lE = parseM(hcLunchEnd, 13, 0)
+        let lunchInvalid = deductHcLunchBreak && (lE <= lS || lS < inM || lE > outM)
+        let overlapM = (deductHcLunchBreak && lE > lS) ? max(0, min(outM, lE) - max(inM, lS)) : 0
+        let netM = max(0, grossM - overlapM)
+        let warn: String = {
+            if outM <= inM { return "Giờ tan ca HC phải lớn hơn giờ vào ca." }
+            if lunchInvalid { return "Khung nghỉ trưa nằm ngoài giờ HC (\(standardCheckInTime)–\(standardCheckOutTime))." }
+            if netM != 480 { return "Công thực làm khác 8h00p — kiểm tra lại giờ HC/nghỉ trưa." }
+            return ""
+        }()
+        let line = "Thực làm: \(fmtHM(netM))/ngày" + ((deductHcLunchBreak && overlapM > 0) ? " (\(fmtHM(grossM)) − \(fmtHM(overlapM)) trưa)" : "")
+
+        VStack(alignment: .leading, spacing: 2) {
+            Text(line)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(warn.isEmpty ? Color(hex: "#065F46") : Color(hex: "#92400E"))
+            if !warn.isEmpty {
+                Text("⚠️ \(warn)")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Color(hex: "#B45309"))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(warn.isEmpty ? Color(hex: "#ECFDF5") : Color(hex: "#FEF3C7"))
+        .cornerRadius(6)
     }
 
     @ViewBuilder
