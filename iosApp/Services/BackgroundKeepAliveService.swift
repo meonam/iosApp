@@ -38,6 +38,8 @@ public class BackgroundKeepAliveService: NSObject, AVAudioPlayerDelegate {
 
     public func resumeKeepAliveIfRunning() {
         guard isRunning else { return }
+        // Không ghi đè AVAudioSession khi EdgeTtsClient đang đọc thông báo (tránh ngắt giọng giữa chừng)
+        if EdgeTtsClient.shared.isCurrentlyPlaying { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])

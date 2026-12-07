@@ -29,7 +29,18 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     // SỬ DỤNG NSRecursiveLock ĐỂ CHỐNG DEADLOCK TUYỆT ĐỐI KHI GỌI LỒNG NHAU GIỮA CÁC LUỒNG
     private let playerLock = NSRecursiveLock()
     private var playbackContinuation: CheckedContinuation<Void, Never>?
+    private var currentPlaybackToken: UInt64 = 0
     private var fallbackSynthesizer: AVSpeechSynthesizer?
+
+    // Hàng đợi tuần tự cho speak() để 2 câu thông báo không cắt ngang nhau giữa chừng
+    private var speechQueue: [(text: String, fallback: String?, voice: String)] = []
+    private var isProcessingQueue: Bool = false
+
+    public var isCurrentlyPlaying: Bool {
+        playerLock.lock()
+        defer { playerLock.unlock() }
+        return audioPlayer?.isPlaying == true || playbackContinuation != nil
+    }
 
     private override init() {
         super.init()
@@ -45,6 +56,11 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     // MARK: - AUDIO PLAYER DELEGATE
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         playerLock.lock()
+        // Chỉ dọn dẹp nếu đúng player hiện hành (tránh player cũ hủy nhầm player mới đang đọc)
+        guard player === audioPlayer else {
+            playerLock.unlock()
+            return
+        }
         let cont = playbackContinuation
         playbackContinuation = nil
         audioPlayer = nil
@@ -55,6 +71,10 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
     public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         playerLock.lock()
+        guard player === audioPlayer else {
+            playerLock.unlock()
+            return
+        }
         let cont = playbackContinuation
         playbackContinuation = nil
         audioPlayer = nil
@@ -148,8 +168,8 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try? session.setActive(true, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+            try? session.setActive(true)
 
             audioPlayer?.stop()
             audioPlayer = nil
@@ -349,11 +369,13 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN)
+    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — KHÔNG BAO GIỜ CẮT NGANG GIỮA CHỪNG)
     public func playAudioFileSuspend(url: URL) async {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
                 self.playerLock.lock()
+                self.currentPlaybackToken &+= 1
+                let myToken = self.currentPlaybackToken
                 let oldCont = self.playbackContinuation
                 self.playbackContinuation = continuation
                 self.playerLock.unlock()
@@ -361,17 +383,22 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
                 if self.isVoiceCallActive() {
                     self.playerLock.lock()
-                    let cont = self.playbackContinuation
-                    self.playbackContinuation = nil
-                    self.playerLock.unlock()
-                    cont?.resume()
+                    if self.currentPlaybackToken == myToken {
+                        let cont = self.playbackContinuation
+                        self.playbackContinuation = nil
+                        self.playerLock.unlock()
+                        cont?.resume()
+                    } else {
+                        self.playerLock.unlock()
+                    }
                     return
                 }
 
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-                    try? session.setActive(true, options: .notifyOthersOnDeactivation)
+                    // Dùng [.mixWithOthers, .duckOthers] để không xung đột với BackgroundKeepAliveService hoặc âm thông báo iOS
+                    try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+                    try? session.setActive(true)
 
                     self.audioPlayer?.stop()
                     self.audioPlayer = nil
@@ -383,35 +410,63 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                     let duration = player.duration
                     self.audioPlayer = player
                     if player.play() {
-                        // Timeout an toàn: duration + 0.6s để bảo đảm resume continuation nếu delegate không gọi
-                        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.6) {
+                        // Safety timeout gắn theo myToken và chỉ kích hoạt nếu player đã thực sự dừng (không bao giờ cắt ngang VBR MP3 đang đọc!)
+                        let safetyDelay = max(duration + 4.0, 12.0)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + safetyDelay) {
                             self.playerLock.lock()
-                            if self.playbackContinuation != nil {
-                                let cont = self.playbackContinuation
-                                self.playbackContinuation = nil
-                                self.audioPlayer = nil
+                            guard self.currentPlaybackToken == myToken, self.playbackContinuation != nil else {
                                 self.playerLock.unlock()
-                                cont?.resume()
-                            } else {
-                                self.playerLock.unlock()
+                                return
                             }
+                            if self.audioPlayer?.isPlaying == true {
+                                // Nếu player vẫn đang phát thực sự -> gia hạn thêm, tuyệt đối không ngắt
+                                self.playerLock.unlock()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+                                    self.playerLock.lock()
+                                    if self.currentPlaybackToken == myToken, self.playbackContinuation != nil, self.audioPlayer?.isPlaying != true {
+                                        let cont = self.playbackContinuation
+                                        self.playbackContinuation = nil
+                                        self.audioPlayer = nil
+                                        self.playerLock.unlock()
+                                        cont?.resume()
+                                        self.restoreNormalAudioSession()
+                                    } else {
+                                        self.playerLock.unlock()
+                                    }
+                                }
+                                return
+                            }
+                            let cont = self.playbackContinuation
+                            self.playbackContinuation = nil
+                            self.audioPlayer = nil
+                            self.playerLock.unlock()
+                            cont?.resume()
+                            self.restoreNormalAudioSession()
                         }
                     } else {
                         self.playerLock.lock()
+                        if self.currentPlaybackToken == myToken {
+                            let cont = self.playbackContinuation
+                            self.playbackContinuation = nil
+                            self.audioPlayer = nil
+                            self.playerLock.unlock()
+                            cont?.resume()
+                        } else {
+                            self.playerLock.unlock()
+                        }
+                    }
+                } catch {
+                    print("[EdgeTtsClient] Play audio error: \(error)")
+                    self.playerLock.lock()
+                    if self.currentPlaybackToken == myToken {
                         let cont = self.playbackContinuation
                         self.playbackContinuation = nil
                         self.audioPlayer = nil
                         self.playerLock.unlock()
                         cont?.resume()
+                    } else {
+                        self.playerLock.unlock()
                     }
-                } catch {
-                    print("[EdgeTtsClient] Play audio error: \(error)")
-                    self.playerLock.lock()
-                    let cont = self.playbackContinuation
-                    self.playbackContinuation = nil
-                    self.audioPlayer = nil
-                    self.playerLock.unlock()
-                    cont?.resume()
                 }
             }
         }
@@ -476,8 +531,36 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     }
 
     public func speak(text: String, fallbackBundledName: String? = nil, voice: String = "vi-VN-HoaiMyNeural") {
-        Task {
-            await self.speakSuspend(text: text, fallbackBundledName: fallbackBundledName, voice: voice)
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        playerLock.lock()
+        // Giữ tối đa 3 câu trong hàng đợi, tránh xếp chồng quá dài nhưng không cắt ngang câu đang đọc
+        if speechQueue.count >= 3 {
+            speechQueue.removeFirst()
+        }
+        speechQueue.append((text: clean, fallback: fallbackBundledName, voice: voice))
+        let shouldStart = !isProcessingQueue
+        if shouldStart { isProcessingQueue = true }
+        playerLock.unlock()
+
+        if shouldStart {
+            Task {
+                await self.drainSpeechQueue()
+            }
+        }
+    }
+
+    private func drainSpeechQueue() async {
+        while true {
+            playerLock.lock()
+            if speechQueue.isEmpty {
+                isProcessingQueue = false
+                playerLock.unlock()
+                return
+            }
+            let nextItem = speechQueue.removeFirst()
+            playerLock.unlock()
+            await self.speakSuspend(text: nextItem.text, fallbackBundledName: nextItem.fallback, voice: nextItem.voice)
         }
     }
 
