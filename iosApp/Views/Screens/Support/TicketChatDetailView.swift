@@ -1616,17 +1616,6 @@ public struct TicketChatDetailView: View {
                         .cornerRadius(6)
                 }
                 if !effectiveInitialMsg.isEmpty || !currentTicket.emailBodyHtml.isEmpty {
-                    let navLat: Double = {
-                        let dLat = currentTicket.tracking?.destLat ?? 0.0
-                        return dLat != 0.0 ? dLat : currentTicket.creatorLat
-                    }()
-                    let navLng: Double = {
-                        let dLng = currentTicket.tracking?.destLng ?? 0.0
-                        return dLng != 0.0 ? dLng : currentTicket.creatorLng
-                    }()
-                    let navLabel = !currentTicket.donVi.isEmpty ? currentTicket.donVi : currentTicket.creatorAddress
-                    let hasNavTarget = (navLat != 0.0 && navLng != 0.0) || !navLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text("📝 Nội dung yêu cầu:")
@@ -1641,29 +1630,6 @@ public struct TicketChatDetailView: View {
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2.5)
                                         .background(Color(hex: "#E0F2FE"))
-                                        .cornerRadius(6)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                            if hasNavTarget && isOpen {
-                                Button(action: {
-                                    let urlStr: String
-                                    if navLat != 0.0 && navLng != 0.0 {
-                                        urlStr = "maps://?daddr=\(navLat),\(navLng)&dirflg=d"
-                                    } else {
-                                        let q = navLabel.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                                        urlStr = "maps://?q=\(q)"
-                                    }
-                                    if let u = URL(string: urlStr) {
-                                        UIApplication.shared.open(u)
-                                    }
-                                }) {
-                                    Text("🗺️ Chỉ đường")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(Color(hex: "#15803D"))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2.5)
-                                        .background(Color(hex: "#DCFCE7"))
                                         .cornerRadius(6)
                                 }
                                 .buttonStyle(PlainButtonStyle())

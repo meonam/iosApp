@@ -392,15 +392,14 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
 
                         ZStack {
                             Circle()
-                                .fill(Color(hex: themeHex))
-                                .frame(width: 38, height: 38)
+                                .fill(Color.white)
+                                .frame(width: 40, height: 40)
                                 .shadow(radius: 3)
                             Circle()
-                                .stroke(Color.white, lineWidth: 2)
-                                .frame(width: 38, height: 38)
-                            Image(systemName: "figure.outdoor.cycle")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(.white)
+                                .stroke(Color(hex: themeHex), lineWidth: 2.5)
+                                .frame(width: 40, height: 40)
+                            Text(customPin.isGpsLost ? "⚠️" : "🛵")
+                                .font(.system(size: 20))
                         }
                     }
                 )
@@ -432,15 +431,14 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
 
                         ZStack {
                             Circle()
-                                .fill(Color(hex: themeHex))
-                                .frame(width: 34, height: 34)
+                                .fill(Color.white)
+                                .frame(width: 36, height: 36)
                                 .shadow(radius: 3)
                             Circle()
-                                .stroke(Color.white, lineWidth: 2)
-                                .frame(width: 34, height: 34)
-                            Image(systemName: "figure.outdoor.cycle")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.white)
+                                .stroke(Color(hex: themeHex), lineWidth: 2.2)
+                                .frame(width: 36, height: 36)
+                            Text("🛵")
+                                .font(.system(size: 18))
                         }
                     }
                 )
