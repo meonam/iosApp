@@ -60,7 +60,7 @@ public class OsrmRoutingHelper {
         return poly
     }
 
-    // MARK: - FETCH ROUTE (GOOGLE DIRECTIONS -> OSRM FALLBACK)
+    // MARK: - FETCH ROUTE (SERVER OSRM PROXY -> PUBLIC OSRM FALLBACK)
     public func fetchRoute(
         startLat: Double,
         startLng: Double,
@@ -68,52 +68,7 @@ public class OsrmRoutingHelper {
         destLng: Double
     ) async -> RouteResult? {
         guard startLat != 0, startLng != 0, destLat != 0, destLng != 0 else { return nil }
-
-        // 1. Thử qua Google Directions API nếu có API key
-        if !defaultApiKey.isEmpty {
-            if let res = await fetchGoogleRoute(startLat: startLat, startLng: startLng, destLat: destLat, destLng: destLng, apiKey: defaultApiKey) {
-                return res
-            }
-        }
-
-        // 2. Dự phòng 100% chuẩn xác và miễn phí: OSRM Routing Engine (vẽ đường đi theo từng con đường thực tế tại VN)
         return await fetchOsrmRoute(startLat: startLat, startLng: startLng, destLat: destLat, destLng: destLng)
-    }
-
-    private func fetchGoogleRoute(startLat: Double, startLng: Double, destLat: Double, destLng: Double, apiKey: String) async -> RouteResult? {
-        let urlStr = "https://maps.googleapis.com/maps/api/directions/json?origin=\(startLat),\(startLng)&destination=\(destLat),\(destLng)&mode=driving&language=vi&key=\(apiKey)"
-        guard let url = URL(string: urlStr) else { return nil }
-
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        req.setValue("ITServiceAssets_iOS/1.0", forHTTPHeaderField: "User-Agent")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: req)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let status = json["status"] as? String, status == "OK",
-                  let routes = json["routes"] as? [[String: Any]], let firstRoute = routes.first,
-                  let legs = firstRoute["legs"] as? [[String: Any]], let firstLeg = legs.first else {
-                return nil
-            }
-
-            let distObj = firstLeg["distance"] as? [String: Any]
-            let durObj = firstLeg["duration"] as? [String: Any]
-            let distMeters = (distObj?["value"] as? Double) ?? (Double(distObj?["value"] as? Int ?? 0))
-            let durSec = (durObj?["value"] as? Double) ?? (Double(durObj?["value"] as? Int ?? 0))
-
-            let overviewPolylineObj = firstRoute["overview_polyline"] as? [String: Any]
-            let points = overviewPolylineObj?["points"] as? String ?? ""
-            let coords = points.isEmpty ? [] : Self.decodePolyline(points)
-
-            let distKm = Double(round((distMeters / 1000.0) * 10) / 10)
-            let durMin = max(1, Int(durSec / 60.0))
-
-            return RouteResult(distanceKm: distKm, durationMinutes: durMin, coordinates: coords)
-        } catch {
-            return nil
-        }
     }
 
     private func fetchOsrmRoute(startLat: Double, startLng: Double, destLat: Double, destLng: Double) async -> RouteResult? {
@@ -217,26 +172,32 @@ public class OsrmRoutingHelper {
 
     private func geocodeWithGoogle(_ address: String, apiKey: String) async -> (lat: Double, lng: Double)? {
         guard let encoded = address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
-        let urlStr = "https://maps.googleapis.com/maps/api/geocode/json?address=\(encoded)&language=vi&region=vn&key=\(apiKey)"
+        let urlStr = "\(ServerConfig.serverBaseUrl)/api/geocode/search?q=\(encoded)"
         guard let url = URL(string: urlStr) else { return nil }
 
         var req = URLRequest(url: url)
         req.timeoutInterval = 7
-        req.setValue("ITServiceAssets_iOS/1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("ITServiceAssets_iOS/2.0", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let status = json["status"] as? String, status == "OK",
-                  let results = json["results"] as? [[String: Any]], let first = results.first,
-                  let geometry = first["geometry"] as? [String: Any],
-                  let location = geometry["location"] as? [String: Any],
-                  let lat = location["lat"] as? Double,
-                  let lng = location["lng"] as? Double else {
-                return nil
+            let rawObj = try JSONSerialization.jsonObject(with: data)
+            let list: [[String: Any]]?
+            if let arr = rawObj as? [[String: Any]] {
+                list = arr
+            } else if let dict = rawObj as? [String: Any] {
+                list = (dict["results"] as? [[String: Any]]) ?? (dict["items"] as? [[String: Any]])
+            } else {
+                list = nil
             }
-            return (lat, lng)
+            if let first = list?.first,
+               let lat = (first["lat"] as? Double) ?? Double((first["lat"] as? String) ?? ""),
+               let lng = (first["lng"] as? Double) ?? (first["lon"] as? Double) ?? Double((first["lng"] as? String) ?? (first["lon"] as? String) ?? ""),
+               lat != 0, lng != 0 {
+                return (lat, lng)
+            }
+            return nil
         } catch {
             return nil
         }
