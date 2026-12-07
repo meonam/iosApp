@@ -795,6 +795,17 @@ public struct SupportRatingReportView: View {
             if !em.isEmpty, let enc = em.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
                 qs += "&tech=\(enc)"
             }
+        } else if selectedKtv != "Tất cả" {
+            if let matched = tickets.first(where: { t in
+                let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
+                let label = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
+                return label == selectedKtv && !t.assignedToEmail.isEmpty
+            }) {
+                let em = matched.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !em.isEmpty, let enc = em.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                    qs += "&tech=\(enc)"
+                }
+            }
         }
         guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/ratings-sla?\(qs)") else { return }
         var req = URLRequest(url: url)
@@ -807,30 +818,42 @@ public struct SupportRatingReportView: View {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (root["success"] as? Bool) == true else { return }
         await MainActor.run {
-            if selectedKtv == "Tất cả" {
-                self.systemTotalTickets = (root["totalTicketsInPeriod"] as? NSNumber)?.intValue ?? self.systemTotalTickets
-                self.systemTotalRatings = (root["totalRatings"] as? NSNumber)?.intValue ?? self.systemTotalRatings
-                self.systemAvgRating = (root["adjustedAverageRating"] as? NSNumber)?.doubleValue ?? self.systemAvgRating
-                self.systemSatisfactionRate = (root["satisfactionRate"] as? NSNumber)?.doubleValue ?? self.systemSatisfactionRate
-                if let sla = root["slaMetrics"] as? [String: Any],
-                   let compRate = (sla["complianceRate"] as? NSNumber)?.doubleValue {
-                    self.systemSlaCompliance = compRate
+            self.systemTotalTickets = (root["totalTicketsInPeriod"] as? NSNumber)?.intValue ?? self.systemTotalTickets
+            self.systemTotalRatings = (root["totalRatings"] as? NSNumber)?.intValue ?? self.systemTotalRatings
+            self.systemAvgRating = (root["adjustedAverageRating"] as? NSNumber)?.doubleValue ?? self.systemAvgRating
+            self.systemSatisfactionRate = (root["satisfactionRate"] as? NSNumber)?.doubleValue ?? self.systemSatisfactionRate
+            if let sla = root["slaMetrics"] as? [String: Any],
+               let compRate = (sla["complianceRate"] as? NSNumber)?.doubleValue {
+                self.systemSlaCompliance = compRate
+            }
+            if let cb = root["categoryBreakdown"] as? [String: Any] {
+                let defs: [(String, String, String, String)] = [
+                    ("HARDWARE", "hardware", "Phần cứng", "🖥️"),
+                    ("SOFTWARE", "software", "Phần mềm", "💾"),
+                    ("NETWORK", "network", "Mạng", "🌐"),
+                    ("OTHER", "other", "Khác", "➕")
+                ]
+                self.categoryStats = defs.map { (id, jsonKey, label, icon) in
+                    let obj = cb[jsonKey] as? [String: Any]
+                    let cnt = (obj?["total"] as? NSNumber)?.intValue ?? 0
+                    let pct = (obj?["pct"] as? NSNumber)?.doubleValue ?? 0.0
+                    let slaR = (obj?["slaRate"] as? NSNumber)?.doubleValue ?? 100.0
+                    let oldAvg = self.categoryStats.first(where: { $0.id == id })?.avgRating ?? 0.0
+                    return CategoryStat(id: id, label: label, icon: icon, count: cnt, percent: pct, slaRate: slaR, avgRating: oldAvg)
                 }
-                if let cb = root["categoryBreakdown"] as? [String: Any] {
-                    let defs: [(String, String, String, String)] = [
-                        ("HARDWARE", "hardware", "Phần cứng", "🖥️"),
-                        ("SOFTWARE", "software", "Phần mềm", "💾"),
-                        ("NETWORK", "network", "Mạng", "🌐"),
-                        ("OTHER", "other", "Khác", "➕")
-                    ]
-                    self.categoryStats = defs.map { (id, jsonKey, label, icon) in
-                        let obj = cb[jsonKey] as? [String: Any]
-                        let cnt = (obj?["total"] as? NSNumber)?.intValue ?? 0
-                        let pct = (obj?["pct"] as? NSNumber)?.doubleValue ?? 0.0
-                        let slaR = (obj?["slaRate"] as? NSNumber)?.doubleValue ?? 100.0
-                        let oldAvg = self.categoryStats.first(where: { $0.id == id })?.avgRating ?? 0.0
-                        return CategoryStat(id: id, label: label, icon: icon, count: cnt, percent: pct, slaRate: slaR, avgRating: oldAvg)
-                    }
+            }
+            if selectedKtv == "Tất cả",
+               let rankings = root["techRankings"] as? [[String: Any]], !rankings.isEmpty {
+                self.stats = rankings.compactMap { row in
+                    let rawName = ((row["name"] as? String) ?? (row["email"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !rawName.isEmpty else { return nil }
+                    let displayName = rawName.lowercased() == "helpdesk" ? "Tổng đài HelpDesk" : rawName
+                    let totalT = (row["totalTickets"] as? NSNumber)?.intValue ?? 0
+                    let closedT = (row["resolvedTickets"] as? NSNumber)?.intValue ?? 0
+                    let avgR = (row["adjustedAverageRating"] as? NSNumber)?.doubleValue
+                        ?? (row["averageRating"] as? NSNumber)?.doubleValue ?? 0.0
+                    let slaR = (row["slaComplianceRate"] as? NSNumber)?.doubleValue ?? 100.0
+                    return KtvStat(id: displayName, name: displayName, totalTickets: totalT, closedTickets: closedT, avgRating: avgR, slaRate: slaR)
                 }
             }
         }

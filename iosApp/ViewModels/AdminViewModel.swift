@@ -74,13 +74,52 @@ public class AdminViewModel: ObservableObject {
         }
     }
 
-    // MARK: - FETCH USERS (TẢI DANH SÁCH TÀI KHOẢN TỪ FIRESTORE)
+    // MARK: - FETCH USERS (TẢI DANH SÁCH TÀI KHOẢN TỪ SERVER REST API + FALLBACK FIRESTORE)
     public func fetchUsers() {
         isLoading = true
         errorMessage = nil
 
         Task {
-            let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+            let comp = (self.companyId.isEmpty ? "SGCOOP" : self.companyId).uppercased()
+            let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            var loadedItems: [[String: Any]] = []
+            var page = 1
+            var totalPages = 1
+            var apiSucceeded = false
+
+            repeat {
+                let apiUrlStr = "\(base)/api/companies/\(comp)/org/users?page=\(page)&limit=200"
+                guard let apiUrl = URL(string: apiUrlStr) else { break }
+                var apiReq = URLRequest(url: apiUrl)
+                apiReq.httpMethod = "GET"
+                apiReq.addValue("application/json", forHTTPHeaderField: "Accept")
+                if !idToken.isEmpty {
+                    apiReq.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   (json["success"] as? Bool) == true,
+                   let usersArr = json["users"] as? [[String: Any]] {
+                    apiSucceeded = true
+                    loadedItems.append(contentsOf: usersArr)
+                    totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
+                    if usersArr.isEmpty { break }
+                    page += 1
+                } else {
+                    break
+                }
+            } while page <= totalPages && page <= 20
+
+            if apiSucceeded {
+                let parsed = parseOrgUsers(from: loadedItems)
+                if !parsed.isEmpty || self.allUsers.isEmpty {
+                    self.allUsers = parsed
+                }
+                self.isLoading = false
+                return
+            }
+
             let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users?pageSize=200"
             guard let url = URL(string: urlString) else {
                 self.isLoading = false
@@ -93,7 +132,7 @@ public class AdminViewModel: ObservableObject {
                 request.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             }
 
-            // Thử subcollection theo companyId trước, nếu không có thì fallback ra root `users`
+            // Fallback: subcollection theo companyId, nếu không có thì fallback ra root `users`
             if let (data, response) = await DatabaseHelper.executeSafeRequest(request),
                response.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -106,7 +145,6 @@ public class AdminViewModel: ObservableObject {
                 return
             }
 
-            // Fallback load root users
             guard let rootUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/users?pageSize=200") else {
                 self.isLoading = false
                 return
@@ -132,6 +170,79 @@ public class AdminViewModel: ObservableObject {
             }
             self.isLoading = false
         }
+    }
+
+    private func parseOrgUsers(from items: [[String: Any]]) -> [User] {
+        func str(_ dict: [String: Any], _ keys: [String]) -> String {
+            for k in keys {
+                if let v = dict[k] as? String {
+                    let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty { return t }
+                }
+            }
+            return ""
+        }
+        func int64Val(_ dict: [String: Any], _ key: String) -> Int64 {
+            if let n = dict[key] as? NSNumber { return n.int64Value }
+            if let s = dict[key] as? String, let v = Int64(s) { return v }
+            return 0
+        }
+        let users: [User] = items.compactMap { d -> User? in
+            let email = str(d, ["email", "id"]).lowercased()
+            guard !email.isEmpty else { return nil }
+            let rawDonVi = str(d, ["donVi", "tenDonVi"])
+            let rawUnitId = str(d, ["unitId"])
+            var finalDonVi = rawDonVi
+            if !rawUnitId.isEmpty && !finalDonVi.isEmpty && finalDonVi != rawUnitId {
+                if !finalDonVi.contains(" - ") && !finalDonVi.hasPrefix(rawUnitId) {
+                    finalDonVi = "\(rawUnitId) - \(finalDonVi)"
+                }
+            } else if !rawUnitId.isEmpty && finalDonVi.isEmpty {
+                finalDonVi = rawUnitId
+            }
+            return User(
+                maNhanVien: str(d, ["maNhanVien", "employeeId", "mnv"]),
+                email: email,
+                role: str(d, ["role"]).ifEmpty("STAFF"),
+                fullName: str(d, ["fullName", "hoTen", "name", "displayName"]),
+                phone: str(d, ["phone", "soDienThoai", "phoneNumber", "sdt"]),
+                donVi: finalDonVi,
+                companyId: str(d, ["companyId"]).ifEmpty(self.companyId),
+                departmentId: str(d, ["departmentId", "phongBan"]),
+                status: str(d, ["status"]).ifEmpty("ACTIVE"),
+                avatarUrl: str(d, ["profileImageUrl", "avatarUrl", "photoUrl", "avatar"]),
+                createdAt: int64Val(d, "createdAt"),
+                mustChangePassword: (d["mustChangePassword"] as? Bool) ?? false,
+                maKhuVuc: str(d, ["maKhuVuc", "khuVuc"]),
+                toNghiepVu: str(d, ["toNghiepVu"]),
+                lastActiveAt: int64Val(d, "lastActiveAt"),
+                isOnline: (d["isOnline"] as? Bool) ?? false,
+                permissions: (d["permissions"] as? [String]) ?? [],
+                disabledReason: str(d, ["disabledReason"]),
+                boundDeviceId: str(d, ["boundDeviceId"]),
+                boundDeviceName: str(d, ["boundDeviceName"]),
+                boundDevicePlatform: str(d, ["boundDevicePlatform"]),
+                boundDeviceAt: int64Val(d, "boundDeviceAt"),
+                deviceResetCount: (d["deviceResetCount"] as? NSNumber)?.intValue ?? 0,
+                lastDeviceResetAt: int64Val(d, "lastDeviceResetAt"),
+                lastReleasedDeviceId: str(d, ["lastReleasedDeviceId"]),
+                lastReleasedDeviceName: str(d, ["lastReleasedDeviceName"]),
+                lastReleasedAt: int64Val(d, "lastReleasedAt")
+            )
+        }
+        if self.userCountByDept.isEmpty {
+            var uMap: [String: Int] = [:]
+            for u in users {
+                let key = u.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !key.isEmpty {
+                    uMap[key, default: 0] += 1
+                }
+            }
+            if !uMap.isEmpty {
+                self.userCountByDept = uMap
+            }
+        }
+        return users
     }
 
     private func parseUsers(from documents: [[String: Any]]) -> [User] {
@@ -706,7 +817,42 @@ public class AdminViewModel: ObservableObject {
                 }
             }
 
-            // Đồng bộ 1:1 Android: Nạp thống kê số NV và thiết bị theo phòng ban
+            // Nạp thống kê số NV và thiết bị theo phòng ban chuẩn 100% từ Server API /org/summary
+            let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let sumUrl = URL(string: "\(base)/api/companies/\(comp.uppercased())/org/summary") {
+                var sumReq = URLRequest(url: sumUrl)
+                sumReq.addValue("application/json", forHTTPHeaderField: "Accept")
+                if !self.idToken.isEmpty { sumReq.addValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+                if let (sData, sResp) = await DatabaseHelper.executeSafeRequest(sumReq),
+                   sResp.statusCode == 200,
+                   let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                   (sJson["success"] as? Bool) == true,
+                   let depts = sJson["departments"] as? [[String: Any]] {
+                    var uMap: [String: Int] = [:]
+                    var dMap: [String: Int] = [:]
+                    for d in depts {
+                        let dId = ((d["departmentId"] as? String) ?? (d["id"] as? String) ?? "")
+                            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let dName = ((d["departmentName"] as? String) ?? "")
+                            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let uc = (d["userCount"] as? NSNumber)?.intValue ?? 0
+                        let dc = (d["deviceCount"] as? NSNumber)?.intValue ?? 0
+                        if !dId.isEmpty {
+                            uMap[dId] = uc
+                            dMap[dId] = dc
+                        }
+                        if !dName.isEmpty && dName != dId {
+                            uMap[dName] = uc
+                            dMap[dName] = dc
+                        }
+                    }
+                    self.userCountByDept = uMap
+                    self.deviceCountByDept = dMap
+                    return
+                }
+            }
+
+            // Fallback offline/legacy nếu API summary chưa sẵn sàng
             let usersUrlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users?pageSize=300"
             if let uUrl = URL(string: usersUrlString) {
                 var uReq = URLRequest(url: uUrl)

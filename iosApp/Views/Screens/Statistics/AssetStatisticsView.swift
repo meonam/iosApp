@@ -10,6 +10,11 @@ public struct AssetStatisticsView: View {
     @State private var searchQuery: String = ""
     @State private var expandedUnits: Set<String> = []
     @State private var expandedTypes: Set<String> = []
+    @State private var serverTotalCount: Int? = nil
+    @State private var serverActiveCount: Int? = nil
+    @State private var serverRepairCount: Int? = nil
+    @State private var serverLoanCount: Int? = nil
+    @State private var serverLiquidateCount: Int? = nil
 
     public init(
         viewModel: HomeViewModel,
@@ -83,12 +88,12 @@ public struct AssetStatisticsView: View {
         return s.contains("thanh lý") || s.contains("hủy") || s == "liquidated"
     }
 
-    // Chỉ số tổng quan
-    private var totalCount: Int { baseDevices.count }
-    private var activeCount: Int { baseDevices.filter { isStatusInUse($0.trangThai) }.count }
-    private var repairCount: Int { baseDevices.filter { isStatusRepair($0.trangThai) }.count }
-    private var loanCount: Int { baseDevices.filter { isStatusLoan($0.trangThai) }.count }
-    private var liquidateCount: Int { baseDevices.filter { isStatusLiquidated($0.trangThai) }.count }
+    // Chỉ số tổng quan (ưu tiên 100% số liệu tổng hợp từ Server API /devices/summary)
+    private var totalCount: Int { serverTotalCount ?? baseDevices.count }
+    private var activeCount: Int { serverActiveCount ?? baseDevices.filter { isStatusInUse($0.trangThai) }.count }
+    private var repairCount: Int { serverRepairCount ?? baseDevices.filter { isStatusRepair($0.trangThai) }.count }
+    private var loanCount: Int { serverLoanCount ?? baseDevices.filter { isStatusLoan($0.trangThai) }.count }
+    private var liquidateCount: Int { serverLiquidateCount ?? baseDevices.filter { isStatusLiquidated($0.trangThai) }.count }
 
     // Lọc theo chip trạng thái và từ khóa tìm kiếm
     private var filteredDevices: [ThietBi] {
@@ -255,6 +260,41 @@ public struct AssetStatisticsView: View {
                 }
             }
             .ignoresSafeArea(edges: .top)
+            .task {
+                await loadServerDevicesSummary()
+            }
+        }
+    }
+
+    private func loadServerDevicesSummary() async {
+        let comp = (viewModel.companyId.isEmpty ? "SGCOOP" : viewModel.companyId).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/companies/\(comp)/devices/summary") else { return }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !viewModel.idToken.isEmpty {
+            req.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization")
+        }
+        guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+              resp.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["success"] as? Bool) == true else { return }
+        let total = (json["total"] as? NSNumber)?.intValue
+        let bs = json["byStatus"] as? [String: Any]
+        let inUse = (bs?["IN_USE"] as? NSNumber)?.intValue ?? 0
+        let ready = (bs?["READY"] as? NSNumber)?.intValue ?? 0
+        let repair = (bs?["REPAIR"] as? NSNumber)?.intValue ?? 0
+        let broken = (bs?["BROKEN"] as? NSNumber)?.intValue ?? 0
+        let loan = (bs?["LOAN"] as? NSNumber)?.intValue ?? 0
+        let liq = (bs?["LIQUIDATED"] as? NSNumber)?.intValue ?? 0
+        await MainActor.run {
+            if let total = total { self.serverTotalCount = total }
+            if bs != nil {
+                self.serverActiveCount = inUse + ready
+                self.serverRepairCount = repair + broken
+                self.serverLoanCount = loan
+                self.serverLiquidateCount = liq
+            }
         }
     }
 

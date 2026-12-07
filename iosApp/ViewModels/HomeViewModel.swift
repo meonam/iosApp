@@ -383,11 +383,96 @@ public class HomeViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 2. TẢI DANH SÁCH THIẾT BỊ
+    // MARK: - 2. TẢI DANH SÁCH THIẾT BỊ (ƯU TIÊN SERVER REST API + FALLBACK FIRESTORE)
     private func fetchDevices() async {
         let isFullAccess = user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isWarehouse
+        let cleanComp = (companyId.isEmpty ? "SGCOOP" : companyId).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        // 1. Lấy tổng số lượng chuẩn RBAC từ /devices/summary
+        var summaryTotal: Int? = nil
+        if let sUrl = URL(string: "\(base)/api/companies/\(cleanComp)/devices/summary") {
+            var sReq = URLRequest(url: sUrl)
+            sReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { sReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (sData, sResp) = await DatabaseHelper.executeSafeRequest(sReq),
+               sResp.statusCode == 200,
+               let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+               (sJson["success"] as? Bool) == true,
+               let tot = (sJson["total"] as? NSNumber)?.intValue {
+                summaryTotal = tot
+            }
+        }
+
+        // 2. Lấy danh sách thiết bị từ Server API /devices?page=..&limit=200 (không bị giới hạn Firestore)
+        var restItems: [[String: Any]] = []
+        var page = 1
+        var totalPages = 1
+        var restOk = false
+        repeat {
+            guard let url = URL(string: "\(base)/api/companies/\(cleanComp)/devices?page=\(page)&limit=200") else { break }
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               resp.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (json["success"] as? Bool) == true,
+               let items = json["items"] as? [[String: Any]] {
+                restOk = true
+                restItems.append(contentsOf: items)
+                totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
+                if items.isEmpty { break }
+                page += 1
+            } else {
+                break
+            }
+        } while page <= totalPages && page <= 20
+
+        if restOk {
+            let parsedDevices: [ThietBi] = restItems.compactMap { d in
+                let id = (d["id"] as? String) ?? ""
+                guard !id.isEmpty else { return nil }
+                let ca: Int64 = {
+                    if let n = d["createdAt"] as? NSNumber { return n.int64Value }
+                    if let n = d["updatedAt"] as? NSNumber { return n.int64Value }
+                    return 0
+                }()
+                return ThietBi(
+                    id: id,
+                    ten: (d["ten"] as? String) ?? (d["name"] as? String) ?? id,
+                    tenDonVi: (d["tenDonVi"] as? String) ?? (d["donVi"] as? String) ?? "",
+                    trangThai: (d["trangThai"] as? String) ?? (d["status"] as? String) ?? "",
+                    createdAt: ca,
+                    role: (d["role"] as? String) ?? "",
+                    loai: (d["loai"] as? String) ?? (d["type"] as? String) ?? "",
+                    phongBan: (d["phongBan"] as? String) ?? (d["departmentId"] as? String) ?? "",
+                    moTa: (d["moTa"] as? String) ?? (d["description"] as? String) ?? "",
+                    createdBy: (d["createdBy"] as? String) ?? "",
+                    companyId: (d["companyId"] as? String) ?? cleanComp,
+                    synced: true,
+                    donViMuon: (d["donViMuon"] as? String) ?? "",
+                    phongBanMuon: (d["phongBanMuon"] as? String) ?? "",
+                    nguoiMuon: (d["nguoiMuon"] as? String) ?? "",
+                    ngayMuon: (d["ngayMuon"] as? String) ?? "",
+                    ngayHenTra: (d["ngayHenTra"] as? String) ?? ""
+                )
+            }
+            self.devices = parsedDevices
+            if let summaryTotal = summaryTotal {
+                self.totalDevicesCount = summaryTotal
+            } else {
+                self.totalDevicesCount = parsedDevices.count
+            }
+            return
+        }
+
+        // Fallback Firestore
         let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/devices?pageSize=2000"
-        guard let url = URL(string: urlStr) else { return }
+        guard let url = URL(string: urlStr) else {
+            if let summaryTotal = summaryTotal { self.totalDevicesCount = summaryTotal }
+            return
+        }
 
         var request = URLRequest(url: url)
         request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
@@ -396,6 +481,7 @@ public class HomeViewModel: ObservableObject {
               httpResponse.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let documents = json["documents"] as? [[String: Any]] else {
+            if let summaryTotal = summaryTotal { self.totalDevicesCount = summaryTotal }
             return
         }
 
@@ -426,7 +512,9 @@ public class HomeViewModel: ObservableObject {
 
         self.devices = parsedDevices
 
-        if isFullAccess {
+        if let summaryTotal = summaryTotal {
+            self.totalDevicesCount = summaryTotal
+        } else if isFullAccess {
             self.totalDevicesCount = parsedDevices.count
         } else {
             let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -442,8 +530,24 @@ public class HomeViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 3. TẢI SỐ LƯỢNG TICKET ĐANG MỞ (SỰ CỐ MỞ)
+    // MARK: - 3. TẢI SỐ LƯỢNG TICKET ĐANG MỞ (ƯU TIÊN SERVER API + FALLBACK FIRESTORE)
     private func fetchOpenTickets() async {
+        let cleanComp = (companyId.isEmpty ? "SGCOOP" : companyId).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let url = URL(string: "\(base)/api/companies/\(cleanComp)/tickets/dashboard-summary") {
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               resp.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (json["success"] as? Bool) == true,
+               let open = (json["openCount"] as? NSNumber)?.intValue {
+                self.openTicketsCount = open
+                return
+            }
+        }
+
         var docsList: [[String: Any]] = []
 
         // Thử lấy qua :runQuery trước
@@ -652,12 +756,38 @@ public class HomeViewModel: ObservableObject {
         UIApplication.shared.applicationIconBadgeNumber = unread
     }
 
-    // MARK: - 6. KIỂM TRA SỐ ĐIỆN THOẠI TRÙNG LẶP (isPhoneAlreadyUsed)
+    // MARK: - 6. KIỂM TRA SỐ ĐIỆN THOẠI TRÙNG LẶP QUA SERVER SQL API
     public func isPhoneAlreadyUsed(cleanPhone: String, excludeEmail: String) async -> (isUsed: Bool, usedEmail: String?) {
         let digitsOnly = cleanPhone.filter { $0.isNumber }
         guard !digitsOnly.isEmpty else { return (false, nil) }
 
         let cleanExclude = excludeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanComp = (companyId.isEmpty ? "SGCOOP" : companyId).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        if let resolveUrl = URL(string: "\(base)/api/auth/resolve-identifier") {
+            var resolveReq = URLRequest(url: resolveUrl)
+            resolveReq.httpMethod = "POST"
+            resolveReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            resolveReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { resolveReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            resolveReq.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "identifier": digitsOnly,
+                "companyId": cleanComp
+            ])
+            if let (rData, rResp) = await DatabaseHelper.executeSafeRequest(resolveReq),
+               rResp.statusCode == 200,
+               let rJson = try? JSONSerialization.jsonObject(with: rData) as? [String: Any],
+               (rJson["success"] as? Bool) == true {
+                let found = (rJson["found"] as? Bool) ?? false
+                let foundEmail = ((rJson["email"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if found && !foundEmail.isEmpty && (cleanExclude.isEmpty || foundEmail != cleanExclude) {
+                    return (true, foundEmail)
+                }
+                return (false, nil)
+            }
+        }
+
         let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=150"
         guard let url = URL(string: urlStr) else { return (false, nil) }
 

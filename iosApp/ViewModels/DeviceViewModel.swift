@@ -291,7 +291,7 @@ public class DeviceViewModel: ObservableObject {
         }
     }
 
-    // MARK: - FETCH DEVICES
+    // MARK: - FETCH DEVICES (ƯU TIÊN SERVER REST API + FALLBACK FIRESTORE)
     public func fetchDevices(isRefresh: Bool = true) {
         if isRefresh {
             isLoading = true
@@ -305,6 +305,89 @@ public class DeviceViewModel: ObservableObject {
 
         Task {
             let effectiveCompId = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+            let cleanComp = effectiveCompId.uppercased()
+            let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+            if isRefresh {
+                var allItems: [[String: Any]] = []
+                var page = 1
+                var totalPages = 1
+                var apiOk = false
+
+                repeat {
+                    guard let apiUrl = URL(string: "\(base)/api/companies/\(cleanComp)/devices?page=\(page)&limit=200") else { break }
+                    var apiReq = URLRequest(url: apiUrl)
+                    apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+                    if !idToken.isEmpty {
+                        apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                    }
+                    if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+                       resp.statusCode == 200,
+                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       (json["success"] as? Bool) == true,
+                       let items = json["items"] as? [[String: Any]] {
+                        apiOk = true
+                        allItems.append(contentsOf: items)
+                        totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
+                        if items.isEmpty { break }
+                        page += 1
+                    } else {
+                        break
+                    }
+                } while page <= totalPages && page <= 20
+
+                if apiOk {
+                    let parsed: [ThietBi] = allItems.compactMap { d in
+                        let id = (d["id"] as? String) ?? ""
+                        guard !id.isEmpty else { return nil }
+                        let str = { (k1: String, k2: String?) -> String in
+                            if let v = d[k1] as? String, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return v }
+                            if let k2 = k2, let v = d[k2] as? String, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return v }
+                            return ""
+                        }
+                        let ten = str("ten", "name").ifEmpty(id)
+                        let donVi = str("tenDonVi", "donVi").ifEmpty(str("unitId", nil))
+                        let trangThai = str("trangThai", "status").ifEmpty(DeviceStatusConstants.statusInStock)
+                        let loai = str("loai", "type").ifEmpty(str("deviceType", nil))
+                        let phongBan = str("phongBan", "departmentId").ifEmpty(str("role", nil))
+                        let moTa = str("moTa", "description")
+                        let createdAtVal: Int64 = (d["createdAt"] as? NSNumber)?.int64Value ?? (d["updatedAt"] as? NSNumber)?.int64Value ?? 0
+                        let giaTriVal: Double = (d["giaTri"] as? NSNumber)?.doubleValue ?? (d["price"] as? NSNumber)?.doubleValue ?? 0.0
+                        return ThietBi(
+                            id: id,
+                            ten: ten,
+                            tenDonVi: donVi,
+                            trangThai: trangThai,
+                            createdAt: createdAtVal,
+                            role: str("role", nil),
+                            loai: loai,
+                            phongBan: phongBan,
+                            moTa: moTa,
+                            createdBy: str("createdBy", "created_by"),
+                            companyId: str("companyId", nil).ifEmpty(cleanComp),
+                            synced: true,
+                            donViMuon: str("donViMuon", "don_vi_muon"),
+                            phongBanMuon: str("phongBanMuon", "phong_ban_muon"),
+                            nguoiMuon: str("nguoiMuon", "nguoi_muon"),
+                            ngayMuon: str("ngayMuon", "ngay_muon"),
+                            ngayHenTra: str("ngayHenTra", "ngay_hen_tra"),
+                            serialNumber: str("serialNumber", "serial"),
+                            giaTri: giaTriVal,
+                            viTri: str("viTri", "location"),
+                            ghiChu: str("ghiChu", nil).ifEmpty(moTa),
+                            cauHinh: str("cauHinh", "description"),
+                            qrCodeUrl: str("qrCodeUrl", nil),
+                            hinhAnh: str("hinhAnh", nil)
+                        )
+                    }
+                    self.rawDevices = parsed
+                    self.hasMore = false
+                    self.isLoading = false
+                    self.isFetchingMore = false
+                    return
+                }
+            }
+
             var urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(effectiveCompId)/devices?pageSize=300"
             if let token = nextPageToken, !isRefresh {
                 urlStr += "&pageToken=\(token)"

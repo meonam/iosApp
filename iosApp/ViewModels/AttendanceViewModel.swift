@@ -1383,13 +1383,35 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
-    // MARK: - MONTH COUNT (ĐỒNG BỘ ANDROID lines 466 & 1836)
+    // MARK: - MONTH COUNT (ƯU TIÊN SERVER API /reports/attendance + FALLBACK FIRESTORE)
     public func fetchUserMonthAttendanceCount() {
         let cleanEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let ym = String(todayDateString.prefix(7)) // "yyyy-MM"
         guard !cleanEmail.isEmpty else { return }
 
         Task {
+            let cleanComp = (companyId.isEmpty ? "SGCOOP" : companyId).uppercased()
+            let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let encYm = ym.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let encEm = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let apiUrl = URL(string: "\(base)/api/companies/\(cleanComp)/reports/attendance?month=\(encYm)&email=\(encEm)") {
+                var apiReq = URLRequest(url: apiUrl)
+                apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+                   (200...299).contains(resp.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   (json["success"] as? Bool) == true {
+                    let count = (json["totalRecords"] as? NSNumber)?.intValue
+                        ?? (json["totalWorkDays"] as? NSNumber)?.intValue
+                        ?? ((json["records"] as? [[String: Any]])?.count ?? 0)
+                    await MainActor.run {
+                        self.totalMonthDays = count
+                    }
+                    return
+                }
+            }
+
             let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/attendances?pageSize=300"
             guard let url = URL(string: listUrlStr) else { return }
 
@@ -2367,117 +2389,125 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         // 1. Fetch Travel Expense Config
         let cfg = await fetchTravelExpenseConfigAsync()
 
-        // 2. Fetch attendances
-        let fetchedRecords = await fetchMonthlyAttendances(cleanComp: cleanComp, targetMonth: targetMonth)
+        // 2. Fetch attendances + precomputed summary from Server API
+        let (fetchedRecords, serverAttReport) = await fetchMonthlyAttendances(cleanComp: cleanComp, targetMonth: targetMonth)
 
-        // Compute KPI Stats (Đồng bộ 1:1 với Android lines 356-402)
-        let totalRec: Int = fetchedRecords.count
-        let onTime: Int = fetchedRecords.filter { $0.checkInStatus == "ON_TIME" }.count
-        let late: Int = fetchedRecords.filter { $0.checkInStatus == "LATE" }.count
-        let early: Int = fetchedRecords.filter { $0.checkOutStatus == "EARLY" }.count
-        let totalMins: Int = fetchedRecords.reduce(0) { (acc: Int, r: AttendanceRecord) -> Int in acc + r.totalWorkMinutes }
-        let totalHours: Double = (Double(round(Double(totalMins) / 6.0)) / 10.0)
-        let onTimePct: Double = totalRec > 0 ? (Double(onTime) / Double(totalRec)) * 100.0 : 0.0
-        let distinctDays: Int = Set(fetchedRecords.map { $0.date }).count
+        let builtReport: AttendanceMonthlyReport
+        if let srv = serverAttReport {
+            builtReport = srv
+        } else {
+            let totalRec: Int = fetchedRecords.count
+            let onTime: Int = fetchedRecords.filter { $0.checkInStatus == "ON_TIME" }.count
+            let late: Int = fetchedRecords.filter { $0.checkInStatus == "LATE" }.count
+            let early: Int = fetchedRecords.filter { $0.checkOutStatus == "EARLY" }.count
+            let totalMins: Int = fetchedRecords.reduce(0) { (acc: Int, r: AttendanceRecord) -> Int in acc + r.totalWorkMinutes }
+            let totalHours: Double = (Double(round(Double(totalMins) / 6.0)) / 10.0)
+            let onTimePct: Double = totalRec > 0 ? (Double(onTime) / Double(totalRec)) * 100.0 : 0.0
+            let distinctDays: Int = Set(fetchedRecords.map { $0.date }).count
 
-        // Group by Technician
-        let summaries: [TechnicianAttendanceSummary] = Dictionary(grouping: fetchedRecords, by: { $0.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).map { (em: String, list: [AttendanceRecord]) -> TechnicianAttendanceSummary in
-            let name = list.first(where: { !$0.userName.isEmpty })?.userName ?? em
-            let dName = list.first(where: { !$0.departmentName.isEmpty })?.departmentName ?? list.first?.departmentId ?? ""
-            let mnv = list.first(where: { !$0.mnvDisplay.isEmpty })?.mnvDisplay ?? ""
-            let tDays = list.count
-            let tOnTime = list.filter { $0.checkInStatus == "ON_TIME" }.count
-            let tLate = list.filter { $0.checkInStatus == "LATE" }.count
-            let tEarly = list.filter { $0.checkOutStatus == "EARLY" }.count
-            let tMins = list.reduce(0) { (acc: Int, r: AttendanceRecord) -> Int in acc + r.totalWorkMinutes }
-            let tHrs = (Double(round(Double(tMins) / 6.0)) / 10.0)
+            let summaries: [TechnicianAttendanceSummary] = Dictionary(grouping: fetchedRecords, by: { $0.userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).map { (em: String, list: [AttendanceRecord]) -> TechnicianAttendanceSummary in
+                let name = list.first(where: { !$0.userName.isEmpty })?.userName ?? em
+                let dName = list.first(where: { !$0.departmentName.isEmpty })?.departmentName ?? list.first?.departmentId ?? ""
+                let mnv = list.first(where: { !$0.mnvDisplay.isEmpty })?.mnvDisplay ?? ""
+                let tDays = list.count
+                let tOnTime = list.filter { $0.checkInStatus == "ON_TIME" }.count
+                let tLate = list.filter { $0.checkInStatus == "LATE" }.count
+                let tEarly = list.filter { $0.checkOutStatus == "EARLY" }.count
+                let tMins = list.reduce(0) { (acc: Int, r: AttendanceRecord) -> Int in acc + r.totalWorkMinutes }
+                let tHrs = (Double(round(Double(tMins) / 6.0)) / 10.0)
 
-            return TechnicianAttendanceSummary(
-                technicianEmail: em,
-                technicianName: name,
-                maNhanVien: mnv,
-                employeeId: mnv,
-                departmentName: dName,
-                totalDays: tDays,
-                onTimeDays: tOnTime,
-                lateDays: tLate,
-                earlyDays: tEarly,
-                totalHours: tHrs
+                return TechnicianAttendanceSummary(
+                    technicianEmail: em,
+                    technicianName: name,
+                    maNhanVien: mnv,
+                    employeeId: mnv,
+                    departmentName: dName,
+                    totalDays: tDays,
+                    onTimeDays: tOnTime,
+                    lateDays: tLate,
+                    earlyDays: tEarly,
+                    totalHours: tHrs
+                )
+            }.sorted { $0.totalDays > $1.totalDays }
+
+            builtReport = AttendanceMonthlyReport(
+                month: targetMonth,
+                totalWorkDays: distinctDays,
+                totalRecords: totalRec,
+                onTimeCount: onTime,
+                lateCount: late,
+                earlyLeaveCount: early,
+                totalWorkHours: totalHours,
+                onTimePercentage: onTimePct,
+                records: fetchedRecords,
+                technicianSummaries: summaries
             )
-        }.sorted { $0.totalDays > $1.totalDays }
+        }
 
-        let builtReport = AttendanceMonthlyReport(
-            month: targetMonth,
-            totalWorkDays: distinctDays,
-            totalRecords: totalRec,
-            onTimeCount: onTime,
-            lateCount: late,
-            earlyLeaveCount: early,
-            totalWorkHours: totalHours,
-            onTimePercentage: onTimePct,
-            records: fetchedRecords,
-            technicianSummaries: summaries
-        )
+        // 3. Fetch Travel Expense Records + precomputed summary from Server API
+        let (fetchedExpenses, serverExpReport) = await fetchMonthlyExpenses(cleanComp: cleanComp, targetMonth: targetMonth, config: cfg)
 
-        // 3. Fetch Travel Expense Records
-        let fetchedExpenses = await fetchMonthlyExpenses(cleanComp: cleanComp, targetMonth: targetMonth, config: cfg)
+        let builtExpenseReport: TravelExpenseReport
+        if let srvExp = serverExpReport {
+            builtExpenseReport = srvExp
+        } else {
+            let validExpenses = fetchedExpenses.filter { $0.status != "REJECTED" }
+            let expTotalTrips: Int = validExpenses.count
+            let expTotalKm: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
+            let expTotalAmount: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let expPending: Double = fetchedExpenses.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let expApproved: Double = fetchedExpenses.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let expPaid: Double = fetchedExpenses.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let expRejected: Double = fetchedExpenses.filter { $0.status == "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
 
-        let validExpenses = fetchedExpenses.filter { $0.status != "REJECTED" }
-        let expTotalTrips: Int = validExpenses.count
-        let expTotalKm: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
-        let expTotalAmount: Double = validExpenses.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-        let expPending: Double = fetchedExpenses.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-        let expApproved: Double = fetchedExpenses.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-        let expPaid: Double = fetchedExpenses.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-        let expRejected: Double = fetchedExpenses.filter { $0.status == "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+            let expSummaries: [TechnicianExpenseSummary] = Dictionary(grouping: fetchedExpenses, by: { $0.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).map { (em: String, list: [TravelExpenseRecord]) -> TechnicianExpenseSummary in
+                let name = list.first(where: { !$0.technicianName.isEmpty })?.technicianName ?? em
+                let dName = list.first(where: { !$0.departmentId.isEmpty })?.departmentId ?? ""
+                let validList = list.filter { $0.status != "REJECTED" }
+                let tTrips = validList.count
+                let tKm = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
+                let tAmt = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+                let pAmt = list.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+                let aAmt = list.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+                let pdAmt = list.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+                let rAmt = list.filter { $0.status == "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
+                let pCnt = list.filter { $0.status == "PENDING" }.count
+                let aCnt = list.filter { $0.status == "APPROVED" }.count
+                let pdCnt = list.filter { $0.status == "PAID" }.count
+                let rCnt = list.filter { $0.status == "REJECTED" }.count
+                return TechnicianExpenseSummary(
+                    technicianEmail: em,
+                    technicianName: name,
+                    maNhanVien: "",
+                    employeeId: "",
+                    departmentName: dName,
+                    totalTrips: tTrips,
+                    totalDistanceKm: tKm,
+                    totalAmount: tAmt,
+                    pendingAmount: pAmt,
+                    approvedAmount: aAmt,
+                    paidAmount: pdAmt,
+                    rejectedAmount: rAmt,
+                    pendingCount: pCnt,
+                    approvedCount: aCnt,
+                    paidCount: pdCnt,
+                    rejectedCount: rCnt
+                )
+            }.sorted { $0.totalAmount > $1.totalAmount }
 
-        let expSummaries: [TechnicianExpenseSummary] = Dictionary(grouping: fetchedExpenses, by: { $0.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).map { (em: String, list: [TravelExpenseRecord]) -> TechnicianExpenseSummary in
-            let name = list.first(where: { !$0.technicianName.isEmpty })?.technicianName ?? em
-            let dName = list.first(where: { !$0.departmentId.isEmpty })?.departmentId ?? ""
-            let validList = list.filter { $0.status != "REJECTED" }
-            let tTrips = validList.count
-            let tKm = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.distanceKm }
-            let tAmt = validList.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-            let pAmt = list.filter { $0.status == "PENDING" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-            let aAmt = list.filter { $0.status == "APPROVED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-            let pdAmt = list.filter { $0.status == "PAID" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-            let rAmt = list.filter { $0.status == "REJECTED" }.reduce(0.0) { (acc: Double, r: TravelExpenseRecord) -> Double in acc + r.totalAmount }
-            let pCnt = list.filter { $0.status == "PENDING" }.count
-            let aCnt = list.filter { $0.status == "APPROVED" }.count
-            let pdCnt = list.filter { $0.status == "PAID" }.count
-            let rCnt = list.filter { $0.status == "REJECTED" }.count
-            return TechnicianExpenseSummary(
-                technicianEmail: em,
-                technicianName: name,
-                maNhanVien: "",
-                employeeId: "",
-                departmentName: dName,
-                totalTrips: tTrips,
-                totalDistanceKm: tKm,
-                totalAmount: tAmt,
-                pendingAmount: pAmt,
-                approvedAmount: aAmt,
-                paidAmount: pdAmt,
-                rejectedAmount: rAmt,
-                pendingCount: pCnt,
-                approvedCount: aCnt,
-                paidCount: pdCnt,
-                rejectedCount: rCnt
+            builtExpenseReport = TravelExpenseReport(
+                month: targetMonth,
+                totalTrips: expTotalTrips,
+                totalDistanceKm: expTotalKm,
+                totalExpenseAmount: expTotalAmount,
+                pendingAmount: expPending,
+                approvedAmount: expApproved,
+                paidAmount: expPaid,
+                rejectedAmount: expRejected,
+                records: fetchedExpenses,
+                technicianSummaries: expSummaries
             )
-        }.sorted { $0.totalAmount > $1.totalAmount }
-
-        let builtExpenseReport = TravelExpenseReport(
-            month: targetMonth,
-            totalTrips: expTotalTrips,
-            totalDistanceKm: expTotalKm,
-            totalExpenseAmount: expTotalAmount,
-            pendingAmount: expPending,
-            approvedAmount: expApproved,
-            paidAmount: expPaid,
-            rejectedAmount: expRejected,
-            records: fetchedExpenses,
-            technicianSummaries: expSummaries
-        )
+        }
 
         await MainActor.run {
             self.attendanceReport = builtReport
@@ -2487,7 +2517,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
-    private func fetchMonthlyAttendances(cleanComp: String, targetMonth: String) async -> [AttendanceRecord] {
+    private func fetchMonthlyAttendances(cleanComp: String, targetMonth: String) async -> ([AttendanceRecord], AttendanceMonthlyReport?) {
         // 100% Server-Driven Report API + UserDefaults JSON Cache khi mất mạng (không tự tính cục bộ)
         let cacheKey = "qltb_report_cache_v1.att.\(cleanComp).\(targetMonth)"
         var jsonData: Data? = nil
@@ -2497,7 +2527,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
             if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
-               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+               (200...299).contains(resp.statusCode) {
                 jsonData = data
                 UserDefaults.standard.set(data, forKey: cacheKey)
             }
@@ -2544,10 +2574,43 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     checkInPlatform: (o["checkInPlatform"] as? String) ?? "IOS",
                     clientIp: (o["clientIp"] as? String) ?? ""
                 )
+            }.sorted { $0.date > $1.date }
+
+            var srvReport: AttendanceMonthlyReport? = nil
+            if let totalRec = (json["totalRecords"] as? NSNumber)?.intValue {
+                let sumArr = (json["technicianSummaries"] as? [[String: Any]]) ?? []
+                let srvSums: [TechnicianAttendanceSummary] = sumArr.map { s in
+                    let em = ((s["userEmail"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let mnv = (s["maNhanVien"] as? String) ?? ""
+                    return TechnicianAttendanceSummary(
+                        technicianEmail: em,
+                        technicianName: (s["userName"] as? String) ?? em,
+                        maNhanVien: mnv,
+                        employeeId: mnv,
+                        departmentName: (s["departmentName"] as? String) ?? "",
+                        totalDays: (s["totalDays"] as? NSNumber)?.intValue ?? (s["totalRecords"] as? NSNumber)?.intValue ?? 0,
+                        onTimeDays: (s["onTimeCount"] as? NSNumber)?.intValue ?? 0,
+                        lateDays: (s["lateCount"] as? NSNumber)?.intValue ?? 0,
+                        earlyDays: (s["earlyLeaveCount"] as? NSNumber)?.intValue ?? 0,
+                        totalHours: (s["totalWorkHours"] as? NSNumber)?.doubleValue ?? 0.0
+                    )
+                }
+                srvReport = AttendanceMonthlyReport(
+                    month: (json["month"] as? String) ?? targetMonth,
+                    totalWorkDays: (json["totalWorkDays"] as? NSNumber)?.intValue ?? 0,
+                    totalRecords: totalRec,
+                    onTimeCount: (json["onTimeCount"] as? NSNumber)?.intValue ?? 0,
+                    lateCount: (json["lateCount"] as? NSNumber)?.intValue ?? 0,
+                    earlyLeaveCount: (json["earlyLeaveCount"] as? NSNumber)?.intValue ?? 0,
+                    totalWorkHours: (json["totalWorkHours"] as? NSNumber)?.doubleValue ?? 0.0,
+                    onTimePercentage: (json["onTimePercentage"] as? NSNumber)?.doubleValue ?? 0.0,
+                    records: parsed,
+                    technicianSummaries: srvSums
+                )
             }
-            return parsed.sorted { $0.date > $1.date }
+            return (parsed, srvReport)
         }
-        return []
+        return ([], nil)
     }
 
     private func _unusedLegacyFetchMonthlyAttendances(cleanComp: String, targetMonth: String) async -> [AttendanceRecord] {
@@ -2620,7 +2683,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return fetchedRecords
     }
 
-    private func fetchMonthlyExpenses(cleanComp: String, targetMonth: String, config: TravelExpenseConfig) async -> [TravelExpenseRecord] {
+    private func fetchMonthlyExpenses(cleanComp: String, targetMonth: String, config: TravelExpenseConfig) async -> ([TravelExpenseRecord], TravelExpenseReport?) {
         // 100% Server-Driven Report API + UserDefaults JSON Cache khi mất mạng (không tự tính cục bộ)
         let cacheKey = "qltb_report_cache_v1.exp.\(cleanComp).\(targetMonth)"
         var jsonData: Data? = nil
@@ -2630,7 +2693,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
             if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
-               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+               (200...299).contains(resp.statusCode) {
                 jsonData = data
                 UserDefaults.standard.set(data, forKey: cacheKey)
             }
@@ -2642,7 +2705,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            (json["success"] as? Bool) == true,
            let recs = json["records"] as? [[String: Any]] {
-            return recs.map { o in
+            let parsed: [TravelExpenseRecord] = recs.map { o in
                 TravelExpenseRecord(
                     id: (o["id"] as? String) ?? "",
                     ticketId: (o["ticketId"] as? String) ?? "",
@@ -2665,8 +2728,47 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     rejectReason: (o["rejectReason"] as? String) ?? ""
                 )
             }
+
+            var srvReport: TravelExpenseReport? = nil
+            if let totalTrips = (json["totalTrips"] as? NSNumber)?.intValue {
+                let sumArr = (json["technicianSummaries"] as? [[String: Any]]) ?? []
+                let srvSums: [TechnicianExpenseSummary] = sumArr.map { s in
+                    let em = ((s["technicianEmail"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    return TechnicianExpenseSummary(
+                        technicianEmail: em,
+                        technicianName: (s["technicianName"] as? String) ?? em,
+                        maNhanVien: "",
+                        employeeId: "",
+                        departmentName: (s["departmentName"] as? String) ?? "",
+                        totalTrips: (s["totalTrips"] as? NSNumber)?.intValue ?? 0,
+                        totalDistanceKm: (s["totalDistanceKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                        totalAmount: (s["totalAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        pendingAmount: (s["pendingAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        approvedAmount: (s["approvedAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        paidAmount: (s["paidAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        rejectedAmount: (s["rejectedAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                        pendingCount: (s["pendingCount"] as? NSNumber)?.intValue ?? 0,
+                        approvedCount: (s["approvedCount"] as? NSNumber)?.intValue ?? 0,
+                        paidCount: (s["paidCount"] as? NSNumber)?.intValue ?? 0,
+                        rejectedCount: (s["rejectedCount"] as? NSNumber)?.intValue ?? 0
+                    )
+                }
+                srvReport = TravelExpenseReport(
+                    month: (json["month"] as? String) ?? targetMonth,
+                    totalTrips: totalTrips,
+                    totalDistanceKm: (json["totalDistanceKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    totalExpenseAmount: (json["totalExpenseAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    pendingAmount: (json["pendingAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    approvedAmount: (json["approvedAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    paidAmount: (json["paidAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    rejectedAmount: (json["rejectedAmount"] as? NSNumber)?.doubleValue ?? 0.0,
+                    records: parsed,
+                    technicianSummaries: srvSums
+                )
+            }
+            return (parsed, srvReport)
         }
-        return []
+        return ([], nil)
     }
 
     private func _unusedLegacyFetchMonthlyExpenses(cleanComp: String, targetMonth: String, config: TravelExpenseConfig) async -> [TravelExpenseRecord] {
