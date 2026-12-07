@@ -7,11 +7,28 @@ public struct SupportRatingReportView: View {
     @State private var tickets: [SupportTicket] = []
     @State private var isLoading: Bool = true
     
-    // Filters
+    // Filters (Toàn bộ | Tháng | Quý | Năm — đồng bộ 100% Web)
+    @State private var periodType: String = "MONTH" // ALL | MONTH | QUARTER | YEAR
     @State private var selectedMonth: Date = Date()
+    @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
+    @State private var selectedQuarter: Int = ((Calendar.current.component(.month, from: Date()) - 1) / 3) + 1
     @State private var selectedKtv: String = "Tất cả"
     @State private var selectedCategory: String = "ALL" // ALL | HARDWARE | SOFTWARE | NETWORK | OTHER
     @State private var ktvList: [String] = ["Tất cả"]
+
+    private var yearOptions: [Int] {
+        let cy = Calendar.current.component(.year, from: Date())
+        return (0..<4).map { cy - $0 }
+    }
+
+    private var periodDisplayLabel: String {
+        switch periodType {
+        case "ALL": return "Toàn bộ"
+        case "QUARTER": return "Quý \(selectedQuarter)/\(selectedYear)"
+        case "YEAR": return "Năm \(selectedYear)"
+        default: return formatMonth(selectedMonth)
+        }
+    }
 
     struct CategoryStat: Identifiable {
         let id: String
@@ -122,71 +139,101 @@ public struct SupportRatingReportView: View {
                             Spacer()
                         }
                     } else {
-                        // Filters
-                        HStack(spacing: 12) {
-                            Menu {
-                                ForEach(monthOptions, id: \.self) { mDate in
-                                    Button(formatMonth(mDate)) {
-                                        selectedMonth = mDate
-                                        calculateStats()
-                                    }
-                                }
-                            } label: {
-                                HStack {
-                                    Image(systemName: "calendar")
-                                        .foregroundColor(.appPrimary)
-                                    Text(formatMonth(selectedMonth))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundColor(Color.appTextPrimary)
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.gray)
-                                }
-                                .padding(10)
-                                .background(Color.appSurface)
-                                .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                        // Filters (Toàn bộ | Tháng | Quý | Năm — đồng bộ 100% Web)
+                        VStack(spacing: 10) {
+                            Picker("Kỳ báo cáo", selection: $periodType) {
+                                Text("Toàn bộ").tag("ALL")
+                                Text("Tháng").tag("MONTH")
+                                Text("Quý").tag("QUARTER")
+                                Text("Năm").tag("YEAR")
                             }
-                            
-                            Spacer()
-                            
-                            if canViewAllReports {
-                                Menu {
-                                    ForEach(ktvList, id: \.self) { ktv in
-                                        Button(ktv) {
-                                            selectedKtv = ktv
-                                            calculateStats()
+                            .pickerStyle(SegmentedPickerStyle())
+                            .onChange(of: periodType) { _ in calculateStats() }
+
+                            HStack(spacing: 12) {
+                                if periodType != "ALL" {
+                                    Menu {
+                                        if periodType == "MONTH" {
+                                            ForEach(monthOptions, id: \.self) { mDate in
+                                                Button(formatMonth(mDate)) {
+                                                    selectedMonth = mDate
+                                                    calculateStats()
+                                                }
+                                            }
+                                        } else if periodType == "QUARTER" {
+                                            ForEach(yearOptions, id: \.self) { yr in
+                                                ForEach([4, 3, 2, 1], id: \.self) { q in
+                                                    Button("Quý \(q)/\(yr)") {
+                                                        selectedYear = yr
+                                                        selectedQuarter = q
+                                                        calculateStats()
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            ForEach(yearOptions, id: \.self) { yr in
+                                                Button("Năm \(yr)") {
+                                                    selectedYear = yr
+                                                    calculateStats()
+                                                }
+                                            }
                                         }
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "calendar")
+                                                .foregroundColor(.appPrimary)
+                                            Text(periodDisplayLabel)
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color.appTextPrimary)
+                                            Image(systemName: "chevron.down")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.gray)
+                                        }
+                                        .padding(10)
+                                        .background(Color.appSurface)
+                                        .cornerRadius(8)
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
                                     }
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "person.fill")
+                                }
+                                Spacer()
+                                if canViewAllReports {
+                                    Menu {
+                                        ForEach(ktvList, id: \.self) { ktv in
+                                            Button(ktv) {
+                                                selectedKtv = ktv
+                                                calculateStats()
+                                            }
+                                        }
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "person.fill")
+                                                .foregroundColor(.appPrimary)
+                                            Text(selectedKtv)
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color.appTextPrimary)
+                                            Image(systemName: "chevron.down")
+                                                .font(.system(size: 12))
+                                                .foregroundColor(.gray)
+                                        }
+                                        .padding(10)
+                                        .background(Color.appSurface)
+                                        .cornerRadius(8)
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                                    }
+                                } else {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "person.badge.shield.checkmark.fill")
                                             .foregroundColor(.appPrimary)
-                                        Text(selectedKtv)
-                                            .font(.system(size: 14, weight: .semibold))
+                                        Text("Dữ liệu cá nhân")
+                                            .font(.system(size: 12.5, weight: .semibold))
                                             .foregroundColor(Color.appTextPrimary)
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 12))
-                                            .foregroundColor(.gray)
                                     }
-                                    .padding(10)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
                                     .background(Color.appSurface)
                                     .cornerRadius(8)
                                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
                                 }
-                            } else {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "person.badge.shield.checkmark.fill")
-                                        .foregroundColor(.appPrimary)
-                                    Text("Dữ liệu cá nhân")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundColor(Color.appTextPrimary)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(Color.appSurface)
-                                .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
                             }
                         }
                         .padding(14)
@@ -568,9 +615,20 @@ public struct SupportRatingReportView: View {
             if t.isInvalid || !t.invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" {
                 return false
             }
-            let periodTs = t.feedbackAt > 0 ? t.feedbackAt : (t.closedAt > 0 ? t.closedAt : (t.resolvedAt > 0 ? t.resolvedAt : t.createdAt))
-            let date = Date(timeIntervalSince1970: TimeInterval(periodTs) / 1000.0)
-            guard calendar.isDate(date, equalTo: selectedMonth, toGranularity: .month) else { return false }
+            if periodType != "ALL" {
+                let periodTs = t.feedbackAt > 0 ? t.feedbackAt : (t.closedAt > 0 ? t.closedAt : (t.resolvedAt > 0 ? t.resolvedAt : t.createdAt))
+                let date = Date(timeIntervalSince1970: TimeInterval(periodTs) / 1000.0)
+                if periodType == "MONTH" {
+                    guard calendar.isDate(date, equalTo: selectedMonth, toGranularity: .month) else { return false }
+                } else if periodType == "QUARTER" {
+                    let dc = calendar.dateComponents([.year, .month], from: date)
+                    let q = ((dc.month ?? 1) - 1) / 3 + 1
+                    guard dc.year == selectedYear && q == selectedQuarter else { return false }
+                } else if periodType == "YEAR" {
+                    let dc = calendar.dateComponents([.year], from: date)
+                    guard dc.year == selectedYear else { return false }
+                }
+            }
 
             // RBAC: non-Admin/non-HelpDesk chỉ xem phiếu của chính mình
             if !canViewAllReports {
@@ -719,7 +777,16 @@ public struct SupportRatingReportView: View {
         cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
         let comps = cal.dateComponents([.year, .month], from: selectedMonth)
         let ym = String(format: "%04d-%02d", comps.year ?? 2026, comps.month ?? 1)
-        var qs = "periodType=MONTH&periodValue=\(ym)&penaltyPercent=\(slaPenaltyPercent)"
+        let pVal: String = {
+            switch periodType {
+            case "MONTH": return ym
+            case "QUARTER": return "\(selectedYear)-Q\(selectedQuarter)"
+            case "YEAR": return "\(selectedYear)"
+            default: return ""
+            }
+        }()
+        var qs = "periodType=\(periodType)&penaltyPercent=\(slaPenaltyPercent)"
+        if !pVal.isEmpty { qs += "&periodValue=\(pVal)" }
         if selectedCategory != "ALL", let enc = selectedCategory.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             qs += "&category=\(enc)"
         }

@@ -58,6 +58,7 @@ public struct EmployeeKpiReportView: View {
     @ObservedObject var authViewModel: AuthViewModel
     var onBack: () -> Void
 
+    @State private var periodType: String = "MONTH" // MONTH | QUARTER | YEAR
     @State private var selectedMonth: String = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -66,6 +67,21 @@ public struct EmployeeKpiReportView: View {
         f.dateFormat = "yyyy-MM"
         return f.string(from: Date())
     }()
+    @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
+    @State private var selectedQuarter: Int = ((Calendar.current.component(.month, from: Date()) - 1) / 3) + 1
+
+    private var kpiYearOptions: [Int] {
+        let cy = Calendar.current.component(.year, from: Date())
+        return (0..<4).map { cy - $0 }
+    }
+
+    private var kpiPeriodDisplayLabel: String {
+        switch periodType {
+        case "QUARTER": return "Quý \(selectedQuarter)/\(selectedYear)"
+        case "YEAR": return "Năm \(selectedYear)"
+        default: return "Tháng \(selectedMonth)"
+        }
+    }
 
     @State private var isLoading: Bool = true
     @State private var isLockedSnapshot: Bool = false
@@ -169,10 +185,45 @@ public struct EmployeeKpiReportView: View {
                                     .frame(width: 40, height: 40)
                             }
                             Menu {
-                                ForEach(monthOptions, id: \.self) { m in
-                                    Button("Tháng \(m)") {
-                                        selectedMonth = m
+                                Section("Chế độ kỳ báo cáo") {
+                                    Button("Theo Tháng") {
+                                        periodType = "MONTH"
                                         Task { await loadMonthlyKpi() }
+                                    }
+                                    Button("Theo Quý (3 Tháng)") {
+                                        periodType = "QUARTER"
+                                        Task { await loadMonthlyKpi() }
+                                    }
+                                    Button("Cả Năm (12 Tháng)") {
+                                        periodType = "YEAR"
+                                        Task { await loadMonthlyKpi() }
+                                    }
+                                }
+                                Section("Chọn kỳ chi tiết") {
+                                    if periodType == "MONTH" {
+                                        ForEach(monthOptions, id: \.self) { m in
+                                            Button("Tháng \(m)") {
+                                                selectedMonth = m
+                                                Task { await loadMonthlyKpi() }
+                                            }
+                                        }
+                                    } else if periodType == "QUARTER" {
+                                        ForEach(kpiYearOptions, id: \.self) { yr in
+                                            ForEach([4, 3, 2, 1], id: \.self) { q in
+                                                Button("Quý \(q)/\(yr)") {
+                                                    selectedYear = yr
+                                                    selectedQuarter = q
+                                                    Task { await loadMonthlyKpi() }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        ForEach(kpiYearOptions, id: \.self) { yr in
+                                            Button("Năm \(yr)") {
+                                                selectedYear = yr
+                                                Task { await loadMonthlyKpi() }
+                                            }
+                                        }
                                     }
                                 }
                             } label: {
@@ -182,7 +233,7 @@ public struct EmployeeKpiReportView: View {
                                         .foregroundColor(.white)
                                         .lineLimit(1)
                                     HStack(spacing: 4) {
-                                        Text("Kỳ: \(selectedMonth)")
+                                        Text("Kỳ: \(kpiPeriodDisplayLabel)")
                                             .font(.system(size: 11.5, weight: .semibold))
                                             .foregroundColor(Color(hex: "#FDE68A"))
                                         Image(systemName: "chevron.down")
@@ -588,12 +639,20 @@ public struct EmployeeKpiReportView: View {
         await MainActor.run { isLoading = true }
         let comp = cleanCompanyId
         let month = selectedMonth
+        let pType = periodType
+        let yr = selectedYear
+        let qtr = selectedQuarter
 
         // 0. 100% Server-Driven KPI Report API + UserDefaults JSON Cache khi mất mạng (không tự tính cục bộ)
-        let cacheKey = "qltb_report_cache_v1.kpi.\(comp).\(month)"
+        let cacheKey = "qltb_report_cache_v1.kpi.\(comp).\(pType).\(month).\(yr).\(qtr)"
         var resolvedJson: [String: Any]? = nil
-        if let encodedMonth = month.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-           let serverJson = await fetchJson(urlStr: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/kpi?month=\(encodedMonth)&periodType=MONTH"),
+        var qs = "periodType=\(pType)&year=\(yr)"
+        if pType == "MONTH", let encodedMonth = month.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            qs += "&month=\(encodedMonth)"
+        } else if pType == "QUARTER" {
+            qs += "&quarter=\(qtr)"
+        }
+        if let serverJson = await fetchJson(urlStr: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/kpi?\(qs)"),
            (serverJson["success"] as? Bool) == true {
             resolvedJson = serverJson
             if let data = try? JSONSerialization.data(withJSONObject: serverJson) {
