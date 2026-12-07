@@ -1555,15 +1555,47 @@ public struct TicketChatDetailView: View {
                     .foregroundColor(Color.appPrimary)
             }
 
-            // App User đã đăng ký
-            if !currentTicket.creatorUserId.isEmpty {
-                Text("👤 App User: \(currentTicket.creatorUserId)")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Color(hex: "#15803D"))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color(hex: "#DCFCE7"))
-                    .cornerRadius(4)
+            // PHÂN LOẠI NHANH: Đưa lên trên Nội dung yêu cầu & hiển thị gọn 1 dòng duy nhất
+            if (currentTicket.source.uppercased() == "EMAIL" || isAdminOrHelpDesk) && isOpen {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("⚡ Phân loại sự cố nhanh:")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "#0369A1"))
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            let cats: [(key: String, label: String)] = [
+                                ("HARDWARE", "🖥️ Phần cứng"),
+                                ("SOFTWARE", "💾 Phần mềm"),
+                                ("NETWORK", "🌐 Mạng/Internet"),
+                                ("OTHER", "➕ Khác")
+                            ]
+                            ForEach(cats, id: \.key) { c in
+                                let isCur = currentTicket.category.uppercased() == c.key
+                                Button(action: {
+                                    if !isCur {
+                                        viewModel.updateTicketCategory(ticketId: currentTicket.id, newCategory: c.key)
+                                    }
+                                }) {
+                                    Text(c.label)
+                                        .font(.system(size: 10, weight: isCur ? .bold : .medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .foregroundColor(isCur ? Color.white : Color.appTextPrimary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 4)
+                                        .background(isCur ? Color(hex: "#0284C7") : Color.appSurfaceVariant)
+                                        .cornerRadius(12)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(isCur ? Color(hex: "#0369A1") : Color.appCardBorder, lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                    }
+                }
             }
 
             // Tiêu đề & Nội dung mô tả sự cố (LẤY NỘI DUNG GỐC CỦA NGƯỜI YÊU CẦU, TUYỆT ĐỐI KHÔNG LẤY TIN ĐIỀU PHỐI / HỆ THỐNG)
@@ -1582,15 +1614,15 @@ public struct TicketChatDetailView: View {
                         .cornerRadius(6)
                 }
                 if !effectiveInitialMsg.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("📝 Nội dung yêu cầu:")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(Color(hex: "#D97706"))
                         Text(effectiveInitialMsg)
                             .lineLimit(overviewCollapsed ? 2 : nil)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 13))
                             .foregroundColor(Color.appTextPrimary)
-                            .lineSpacing(3)
+                            .lineSpacing(3.5)
                             .textSelection(.enabled)
                             .contextMenu {
                                 Button {
@@ -1718,50 +1750,6 @@ public struct TicketChatDetailView: View {
                 .padding(.top, 2)
             }
 
-            // PHÂN LOẠI NHANH: Dành cho HelpDesk / Admin hoặc Ticket gửi từ Email (ĐỒNG BỘ 1:1 ANDROID Image 2)
-            if (currentTicket.source.uppercased() == "EMAIL" || isAdminOrHelpDesk) && isOpen {
-                Divider()
-                    .background(Color.appCardBorder)
-                    .padding(.vertical, 2)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("⚡ Phân loại sự cố nhanh:")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(Color(hex: "#0369A1"))
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            let cats: [(key: String, label: String)] = [
-                                ("HARDWARE", "🖥️ Phần cứng"),
-                                ("SOFTWARE", "💾 Phần mềm"),
-                                ("NETWORK", "🌐 Mạng/Internet"),
-                                ("OTHER", "➕ Khác")
-                            ]
-                            ForEach(cats, id: \.key) { c in
-                                let isCur = currentTicket.category.uppercased() == c.key
-                                Button(action: {
-                                    if !isCur {
-                                        viewModel.updateTicketCategory(ticketId: currentTicket.id, newCategory: c.key)
-                                    }
-                                }) {
-                                    Text(c.label)
-                                        .font(.system(size: 10.5, weight: isCur ? .bold : .medium))
-                                        .foregroundColor(isCur ? Color.white : Color.appTextPrimary)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4.5)
-                                        .background(isCur ? Color(hex: "#0284C7") : Color.appSurfaceVariant)
-                                        .cornerRadius(12)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12)
-                                                .stroke(isCur ? Color(hex: "#0369A1") : Color.appCardBorder, lineWidth: 1)
-                                        )
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                        }
-                    }
-                }
-            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
