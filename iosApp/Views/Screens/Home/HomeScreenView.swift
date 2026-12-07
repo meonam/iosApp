@@ -524,7 +524,10 @@ public struct HomeScreenView: View {
                 // Tầng 1: Huy hiệu vai trò (Role Badge)
                 roleBadgeView
 
-                // Tầng 2: Họ và tên người dùng (Chiếm trọn bề ngang, tối đa 2 dòng không bao giờ mất chữ) + Bút chì đổi tên
+                let canEditIdentity = ["ADMIN", "SUPER_ADMIN", "ADMIN_OPS"].contains(
+                    viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                )
+                // Tầng 2: Họ và tên người dùng (Khóa sửa đối với người dùng thường — chỉ Admin được sửa)
                 HStack(alignment: .center, spacing: 4) {
                     let displayName = !viewModel.user.fullName.isEmpty ? viewModel.user.fullName : (viewModel.user.email.components(separatedBy: "@").first ?? "Người dùng")
                     Text(displayName)
@@ -533,16 +536,18 @@ public struct HomeScreenView: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Button(action: {
-                        editNameInput = displayName
-                        nameError = nil
-                        activeSheet = .editName
-                    }) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(Color.appPrimaryPink)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
+                    if canEditIdentity {
+                        Button(action: {
+                            editNameInput = displayName
+                            nameError = nil
+                            activeSheet = .editName
+                        }) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(Color.appPrimaryPink)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
                     }
 
                     Spacer(minLength: 0)
@@ -554,7 +559,7 @@ public struct HomeScreenView: View {
                     .foregroundColor(Color.secondary)
                     .lineLimit(1)
 
-                // Tầng 4: SĐT + Bút chì & Nút Đổi mật khẩu (luôn giữ SĐT trên 1 dòng không bị rớt chữ số)
+                // Tầng 4: SĐT (Khóa sửa với user thường) & Nút Đổi mật khẩu
                 HStack(spacing: 4) {
                     HStack(spacing: 3) {
                         Image(systemName: "phone.fill")
@@ -568,16 +573,18 @@ public struct HomeScreenView: View {
                             .minimumScaleFactor(0.85)
                             .fixedSize(horizontal: true, vertical: false)
 
-                        Button(action: {
-                            editPhoneInput = viewModel.user.phone
-                            phoneError = nil
-                            activeSheet = .editPhone
-                        }) {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color.appPrimaryPink)
-                                .frame(width: 20, height: 20)
-                                .contentShape(Rectangle())
+                        if canEditIdentity {
+                            Button(action: {
+                                editPhoneInput = viewModel.user.phone
+                                phoneError = nil
+                                activeSheet = .editPhone
+                            }) {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(Color.appPrimaryPink)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
                         }
                     }
                     .layoutPriority(1)
