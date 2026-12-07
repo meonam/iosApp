@@ -488,9 +488,48 @@ public class ShiftViewModel: ObservableObject {
         }
     }
 
-    // MARK: - TẢI DANH SÁCH KTV CHÍNH THỨC TỪ COLLECTION USERS (HỖ TRỢ >1.141 USER)
+    // MARK: - TẢI DANH SÁCH KTV CHÍNH THỨC TỪ SERVER API /dispatch-staff (~15KB, FALLBACK USERS)
     public func fetchCompanyKtvPool() async -> [ShiftEntry] {
         guard !companyId.isEmpty else { return [] }
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        // 1. Ưu tiên API siêu nhẹ /api/companies/{comp}/dispatch-staff (~15KB thay vì 4MB)
+        if let fastUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/dispatch-staff") {
+            var fastReq = URLRequest(url: fastUrl)
+            fastReq.timeoutInterval = 12
+            if !idToken.isEmpty { fastReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (fData, fResp) = await DatabaseHelper.executeSafeRequest(fastReq),
+               fResp.statusCode == 200,
+               let fJson = try? JSONSerialization.jsonObject(with: fData) as? [String: Any],
+               let staffArr = fJson["staff"] as? [[String: Any]], !staffArr.isEmpty {
+                var fastKtvs: [ShiftEntry] = []
+                for item in staffArr {
+                    let role = (item["role"] as? String ?? "").uppercased()
+                    if role.contains("ADMIN") || role.contains("HELPDESK") || role == "STAFF" || role == "USER" || role == "NHANVIEN" { continue }
+                    let toNv = (item["toNghiepVu"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !toNv.isEmpty || role.contains("CHUYENVIEN") || role.contains("SPECIALIST") { continue }
+                    let email = (item["email"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard email.contains("@") else { continue }
+                    let fn = (item["fullName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let mnv = (item["maNhanVien"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let kv = (item["maKhuVuc"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    let dv = (item["donVi"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let empId = !mnv.isEmpty ? mnv : (email.components(separatedBy: "@").first ?? email).uppercased()
+                    fastKtvs.append(ShiftEntry(
+                        employeeId: empId,
+                        employeeName: fn.isEmpty ? email : fn,
+                        days: [:],
+                        maKhuVuc: kv,
+                        donVi: dv,
+                        employeeEmail: email
+                    ))
+                }
+                if !fastKtvs.isEmpty {
+                    return fastKtvs.sorted { $0.employeeName.localizedCaseInsensitiveCompare($1.employeeName) == .orderedAscending }
+                }
+            }
+        }
+
+        // 2. Fallback cũ nếu Server API không phản hồi
         let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/users?pageSize=5000"
         guard let url = URL(string: urlStr) else { return [] }
 

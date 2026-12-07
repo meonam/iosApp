@@ -705,6 +705,52 @@ public struct SupportRatingReportView: View {
         }
         
         stats = newStats.sorted { $0.avgRating > $1.avgRating }
+
+        // Đồng bộ số liệu tổng hợp chuẩn 100% từ Server API /api/companies/:comp/reports/ratings-sla
+        Task {
+            await overlayServerRatingsSlaReport()
+        }
+    }
+
+    private func overlayServerRatingsSlaReport() async {
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !comp.isEmpty else { return }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+        let comps = cal.dateComponents([.year, .month], from: selectedMonth)
+        let ym = String(format: "%04d-%02d", comps.year ?? 2026, comps.month ?? 1)
+        var qs = "periodType=MONTH&periodValue=\(ym)&penaltyPercent=\(slaPenaltyPercent)"
+        if selectedCategory != "ALL", let enc = selectedCategory.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            qs += "&category=\(enc)"
+        }
+        if !canViewAllReports {
+            let em = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !em.isEmpty, let enc = em.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                qs += "&tech=\(enc)"
+            }
+        }
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/ratings-sla?\(qs)") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        if !viewModel.idToken.isEmpty {
+            req.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization")
+        }
+        guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+              resp.statusCode == 200,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["success"] as? Bool) == true else { return }
+        await MainActor.run {
+            if selectedKtv == "Tất cả" {
+                self.systemTotalTickets = (root["totalTicketsInPeriod"] as? NSNumber)?.intValue ?? self.systemTotalTickets
+                self.systemTotalRatings = (root["totalRatings"] as? NSNumber)?.intValue ?? self.systemTotalRatings
+                self.systemAvgRating = (root["adjustedAverageRating"] as? NSNumber)?.doubleValue ?? self.systemAvgRating
+                self.systemSatisfactionRate = (root["satisfactionRate"] as? NSNumber)?.doubleValue ?? self.systemSatisfactionRate
+                if let sla = root["slaMetrics"] as? [String: Any],
+                   let compRate = (sla["complianceRate"] as? NSNumber)?.doubleValue {
+                    self.systemSlaCompliance = compRate
+                }
+            }
+        }
     }
 
     private func exportMonthlyCsv() {

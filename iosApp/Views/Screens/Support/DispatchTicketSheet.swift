@@ -251,8 +251,8 @@ public struct DispatchTicketSheet: View {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let wm = workloadMap
         displayedSpecs = Array(matched.sorted { a, b in
-            let aOnline = a.isOnDuty || (a.isOnline && a.lastActiveAt > 0 && (nowMs - a.lastActiveAt <= 15 * 60 * 1000))
-            let bOnline = b.isOnDuty || (b.isOnline && b.lastActiveAt > 0 && (nowMs - b.lastActiveAt <= 15 * 60 * 1000))
+            let aOnline = a.isOnline || a.isOnDuty
+            let bOnline = b.isOnline || b.isOnDuty
             if aOnline != bOnline { return aOnline && !bOnline }
             let aWork = wm[a.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
             let bWork = wm[b.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? 0
@@ -941,7 +941,7 @@ public struct DispatchTicketSheet: View {
     private func specialistRow(_ spec: User, workload: Int, nowMs: Int64) -> some View {
         let tealColor = colorScheme == .dark ? Color(hex: "#2DD4BF") : Color(hex: "#0D9488")
         let isSelected = selectedSpecialistEmail.caseInsensitiveCompare(spec.email) == .orderedSame
-        let isOnline = spec.isOnline && (spec.lastActiveAt > 0) && (nowMs - spec.lastActiveAt <= 15 * 60 * 1000)
+        let isOnline = spec.isOnline || spec.isOnDuty
 
         Button(action: {
             selectedSpecialistEmail = spec.email

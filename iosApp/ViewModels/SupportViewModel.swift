@@ -1454,10 +1454,7 @@ public class SupportViewModel: ObservableObject {
             }]]
         }
 
-        // TỰ ĐỘNG ĐIỀU PHỐI NGOÀI GIỜ / NGÀY NGHỈ LỄ THEO CỤM SỞ TẠI
-        let offHoursCheck = WorkingHoursHelper.isHelpdeskOffHours(date: Date(), slaConfig: self.slaConfig)
-        var autoDispatchedTech: AutoDispatchedTechnician? = nil
-
+        // Tự động điều phối ngoài giờ / ngày nghỉ lễ do Server đảm nhiệm tập trung (handleOffHoursAutoDispatch)
         let trimmedApp = assignedApplication.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedApp.isEmpty {
             fields["assignedApplication"] = ["stringValue": trimmedApp]
@@ -1465,34 +1462,6 @@ public class SupportViewModel: ObservableObject {
         let trimmedTeamId = requestedSpecialistTeamId.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedTeamId.isEmpty && trimmedApp.uppercased() != "__UNSURE__" {
             fields["requestedSpecialistTeamId"] = ["stringValue": trimmedTeamId]
-        }
-
-        if self.slaConfig.enableAutoDispatchOffHours && !offHoursCheck.isBusinessHours && scope != "DEPARTMENT" && trimmedApp.isEmpty {
-            let targetCluster = WorkingHoursHelper.resolveUnitCluster(units: self.companyUnits, donViName: effectiveDonVi)
-            var workloadMap: [String: Int] = [:]
-            for ktv in self.ktvTechnicians {
-                workloadMap[ktv.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = getActiveTicketCount(email: ktv.email)
-            }
-            autoDispatchedTech = WorkingHoursHelper.findDutyTechnician(
-                check: offHoursCheck,
-                ktvList: self.ktvTechnicians,
-                targetCluster: targetCluster,
-                workloadMap: workloadMap
-            )
-            if let auto = autoDispatchedTech {
-                fields["status"] = ["stringValue": "ASSIGNED"]
-                fields["assignedDepartmentId"] = ["stringValue": auto.departmentId]
-                fields["assignedDepartmentName"] = ["stringValue": auto.departmentName]
-                fields["assignedToEmail"] = ["stringValue": auto.email]
-                fields["assignedToName"] = ["stringValue": auto.name]
-                fields["assignedCluster"] = ["stringValue": auto.assignedCluster]
-                fields["assignedRole"] = ["stringValue": "TECH"]
-                fields["assignedAt"] = ["integerValue": String(now)]
-                fields["assignedByEmail"] = ["stringValue": "system_auto_dispatcher@qltb.vn"]
-                fields["dispatchNote"] = ["stringValue": auto.dispatchNote]
-                fields["scope"] = ["stringValue": "TECHNICAL"]
-                fields["assignedTechnicianEmails"] = ["arrayValue": ["values": [["stringValue": auto.email]]]]
-            }
         }
 
         let body: [String: Any] = ["fields": fields]
@@ -1546,19 +1515,6 @@ public class SupportViewModel: ObservableObject {
         }
 
         // Nội dung ban đầu của sự cố được lưu tại ticket.initialMessage để hiển thị tại mục "📝 Nội dung yêu cầu:", không gửi trùng vào messages subcollection
-
-        // Ghi nhận log tin nhắn hệ thống nếu ticket được tự động điều phối ngoài giờ
-        if let auto = autoDispatchedTech {
-            let escMin = self.slaConfig.escalationTimeoutMinutes > 0 ? self.slaConfig.escalationTimeoutMinutes : 15
-            let autoDispatchMsg = """
-            ⏰ [TỰ ĐỘNG ĐIỀU PHỐI NGOÀI GIỜ]
-            Sự cố phát sinh ngoài giờ trực của HelpDesk (\(offHoursCheck.reason)).
-            Hệ thống đã tự động gán vé cho KTV \(auto.name) thuộc Cụm \(auto.assignedCluster).
-            ⏱️ Vui lòng xác nhận tiếp nhận trong vòng \(escMin) phút.
-            """
-            sendMessage(ticketId: finalTicketId, text: autoDispatchMsg, isSystemMessage: true, customTimestamp: now + 500)
-        }
-
         fetchTickets()
         return finalTicketId
     }
@@ -2127,28 +2083,10 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    // MARK: - GỬI EMAIL NGHIỆM THU & 1-CLICK RATING QUA API SERVER (TỪ HỘP THƯ HELPDESK)
+    // MARK: - EMAIL NGHIỆM THU & 1-CLICK RATING DO SERVER TỰ GỬI KHI BÁO HOÀN THÀNH
     public func trySendResolutionEmail(ticketId: String) async {
-        guard let ticket = rawTickets.first(where: { $0.id == ticketId }) else { return }
-        let recipientEmail = (!ticket.creatorEmail.isEmpty ? ticket.creatorEmail : ticket.externalSenderId)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard recipientEmail.contains("@"), !ticket.ratingEmailSent else { return }
-
-        // Gọi trực tiếp API Server (gửi từ hộp thư HelpDesk M365) — hoạt động cho cả HelpDesk lẫn Admin, không đọc secret trên client
-        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let encodedId = ticketId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ticketId
-        guard let url = URL(string: "\(base)/api/tickets/\(encodedId)/send-rating-email") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let payload: [String: Any] = [
-            "companyId": companyId.isEmpty ? "SGCOOP" : companyId,
-            "recipientEmail": recipientEmail,
-            "skipIfAlreadySent": true
-        ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        _ = await DatabaseHelper.executeSafeRequest(req)
+        // Server tự động gửi Email đánh giá 5★ (atomic claim ratingEmailSent) ngay khi phiếu chuyển RESOLVED.
+        return
     }
 
     public func fetchCompanyEmailConfig() async -> CompanyEmailConfig? {
@@ -3399,8 +3337,9 @@ public class SupportViewModel: ObservableObject {
                         let kv = (item["maKhuVuc"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let tnv = (item["toNghiepVu"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let la = (item["lastActiveAt"] as? NSNumber)?.int64Value ?? 0
-                        let onl = (item["isOnline"] as? Bool ?? false) && la > 0 && (nowMs - la < onlineWindowMs)
                         let duty = item["isOnDuty"] as? Bool ?? false
+                        // Tin tưởng 100% trạng thái isOnline do Server tính sẵn (Check-in = Online liên tục kể cả khi bỏ túi)
+                        let onl = (item["isOnline"] as? Bool ?? false) || duty
                         let shift = (item["onDutyShift"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let viol = (item["offlineViolationsCount"] as? NSNumber)?.intValue ?? 0
                         fastUsers.append(User(
