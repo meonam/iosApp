@@ -1228,14 +1228,29 @@ public class DeviceViewModel: ObservableObject {
         guard user.isAdmin || user.isSuperAdmin else { return }
         isLoading = true
         Task {
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/devices/\(deviceId)"
-            guard let url = URL(string: urlStr) else { return }
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "DELETE"
-            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            let comp = companyId.isEmpty ? "SGCOOP" : companyId.uppercased()
+            let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let encodedId = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+                .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? deviceId
+            var deletedViaApi = false
+            if let apiUrl = URL(string: "\(base)/api/companies/\(comp)/devices/\(encodedId)") {
+                var apiReq = URLRequest(url: apiUrl)
+                apiReq.httpMethod = "DELETE"
+                apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (_, resp) = await DatabaseHelper.executeSafeRequest(apiReq), (200...299).contains(resp.statusCode) {
+                    deletedViaApi = true
+                }
+            }
+            if !deletedViaApi {
+                let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/devices/\(encodedId)"
+                if let url = URL(string: urlStr) {
+                    var request = URLRequest(url: url)
+                    request.httpMethod = "DELETE"
+                    if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                    _ = await DatabaseHelper.executeSafeRequest(request)
+                }
+            }
             self.successMessage = "Đã xóa thiết bị \(deviceId)"
             self.fetchDevices()
         }

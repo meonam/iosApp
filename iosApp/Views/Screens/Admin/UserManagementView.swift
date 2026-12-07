@@ -8,9 +8,11 @@ public struct UserManagementView: View {
     // 4 Tabs: 0: Thêm User mới, 1: Danh sách User, 2: Phân quyền, 3: Đặt lại mật khẩu
     @State private var selectedTab: Int = 1
 
-    // Tab 1: Danh sách User
+    // Tab 1: Danh sách User (Phân trang 50/trang tránh lag với 1.200+ tài khoản)
     @State private var searchText: String = ""
     @State private var filterStatus: String = "ALL" // ALL, ACTIVE, PENDING, DISABLED
+    @State private var currentPage: Int = 1
+    private let pageSize: Int = 50
     @State private var userToDelete: User? = nil
     @State private var showDeleteAlert: Bool = false
     @State private var lockTargetUser: User? = nil
@@ -720,13 +722,25 @@ public struct UserManagementView: View {
                     .padding(.trailing, 14)
                 }
 
-                // 4. SECTION HEADER
+                // 4. SECTION HEADER + PAGINATION INFO
+                let totalPages = max(1, (filteredUsers.count + pageSize - 1) / pageSize)
+                let safePage = min(max(1, currentPage), totalPages)
+                let startIdx = (safePage - 1) * pageSize
+                let endIdx = min(startIdx + pageSize, filteredUsers.count)
+                let pagedUsers = filteredUsers.isEmpty ? [] : Array(filteredUsers[startIdx..<endIdx])
+
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.fill")
                         .foregroundColor(Color.appSecondaryDarkBlue)
                     Text("Danh sách người dùng (\(filteredUsers.count))")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Color.appSecondaryDarkBlue)
+                    Spacer()
+                    if totalPages > 1 {
+                        Text("Trang \(safePage)/\(totalPages)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Color.appPrimaryPink)
+                    }
                 }
                 .padding(.top, 4)
 
@@ -745,9 +759,46 @@ public struct UserManagementView: View {
                     .frame(maxWidth: .infinity)
                 } else {
                     LazyVStack(spacing: 12) {
-                        ForEach(filteredUsers) { u in
+                        ForEach(pagedUsers) { u in
                             userListItemCard(u)
                         }
+                    }
+
+                    if totalPages > 1 {
+                        HStack {
+                            Button(action: { if currentPage > 1 { currentPage -= 1 } }) {
+                                Text("← Trang trước")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(safePage > 1 ? Color.appSecondaryDarkBlue : .gray)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.appSurface)
+                                    .cornerRadius(8)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                            }
+                            .disabled(safePage <= 1)
+
+                            Spacer()
+
+                            Text("\(safePage) / \(totalPages)")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(Color.appSecondaryDarkBlue)
+
+                            Spacer()
+
+                            Button(action: { if currentPage < totalPages { currentPage += 1 } }) {
+                                Text("Trang sau →")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(safePage < totalPages ? Color.appSecondaryDarkBlue : .gray)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.appSurface)
+                                    .cornerRadius(8)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
+                            }
+                            .disabled(safePage >= totalPages)
+                        }
+                        .padding(.top, 6)
                     }
                 }
             }
@@ -786,13 +837,13 @@ public struct UserManagementView: View {
         let isTargetAdmin = roleLower == "admin" || u.isAdmin
 
         return VStack(alignment: .leading, spacing: 10) {
-            // HÀNG 1 (TOP): AVATAR + TÊN + MNV + STATUS PILL (TRÀN TOÀN BỘ CHIỀU RỘNG THẺ)
-            HStack(alignment: .center, spacing: 10) {
-                // Avatar (Circle avatar 42x42)
+            // HÀNG 1 (TOP): AVATAR + HỌ TÊN ĐẦY ĐỦ (2 DÒNG, KHÔNG BỊ BADGE CHE MẤT TÊN) + EMAIL
+            HStack(alignment: .top, spacing: 12) {
+                // Avatar (Circle avatar 44x44)
                 ZStack {
                     Circle()
                         .fill(Color.white)
-                        .frame(width: 42, height: 42)
+                        .frame(width: 44, height: 44)
                         .overlay(Circle().stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
 
                     if !u.avatarUrl.isEmpty, let avUrl = URL(string: u.avatarUrl) {
@@ -801,13 +852,13 @@ public struct UserManagementView: View {
                             case .success(let img):
                                 img.resizable()
                                     .scaledToFill()
-                                    .frame(width: 42, height: 42)
+                                    .frame(width: 44, height: 44)
                                     .clipShape(Circle())
                             default:
                                 Image("default_user_logo")
                                     .resizable()
                                     .scaledToFill()
-                                    .frame(width: 42, height: 42)
+                                    .frame(width: 44, height: 44)
                                     .background(Color.white)
                                     .clipShape(Circle())
                             }
@@ -816,152 +867,150 @@ public struct UserManagementView: View {
                         Image("default_user_logo")
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 42, height: 42)
+                            .frame(width: 44, height: 44)
                             .background(Color.white)
                             .clipShape(Circle())
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(u.fullName.isEmpty ? u.email : u.fullName)
-                            .font(.system(size: 14.5, weight: .bold))
-                            .foregroundColor(Color.appSecondaryDarkBlue)
-                            .lineLimit(1)
+                    Text(u.fullName.isEmpty ? u.email.components(separatedBy: "@").first ?? u.email : u.fullName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(Color.appSecondaryDarkBlue)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        // MNV Badge
-                        Text("MNV: \(u.mnvDisplay)")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(Color(hex: "#1D4ED8"))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color(hex: "#EFF6FF"))
-                            .cornerRadius(4)
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: "#BFDBFE"), lineWidth: 1))
+                    Text(u.email)
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: "#64748B"))
+                        .lineLimit(1)
+
+                    if !u.phone.isEmpty {
+                        Text("📞 \(u.phone)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Color.appPrimaryPink)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // HÀNG 2: BADGES (MNV + VAI TRÒ + TRẠNG THÁI + TỔ/CỤM + TRƯỞNG NHÓM)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    // MNV Badge
+                    Text("MNV: \(u.mnvDisplay)")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(Color(hex: "#1D4ED8"))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color(hex: "#EFF6FF"))
+                        .cornerRadius(6)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BFDBFE"), lineWidth: 1))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    userRoleBadge(u, isSpecialist: isSpecialist)
+
+                    // Status Pill
+                    if isLocked {
+                        Text("🔒 Đã khóa")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color(hex: "#FEF2F2"))
+                            .cornerRadius(6)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FECACA"), lineWidth: 1))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    } else if isPending {
+                        Text("⏳ Chờ duyệt")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#D97706"))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color(hex: "#FFFBEB"))
+                            .cornerRadius(6)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FDE68A"), lineWidth: 1))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text("● Hoạt động")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#16A34A"))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color(hex: "#F0FDF4"))
+                            .cornerRadius(6)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BBF7D0"), lineWidth: 1))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
-                    // HÀNG 2: VAI TRÒ BADGE + TỔ/CỤM BADGE
-                    HStack(spacing: 6) {
-                        userRoleBadge(u, isSpecialist: isSpecialist)
+                    if isSpecialist || !u.toNghiepVu.isEmpty || !u.maKhuVuc.isEmpty {
+                        if isSpecialist {
+                            let teamCode = u.toNghiepVu.isEmpty ? u.maKhuVuc : u.toNghiepVu
+                            let teamName = viewModel.specialistTeams.first(where: { $0.teamId == teamCode })?.teamName ?? teamCode
+                            Text("💻 Tổ: \(teamName)")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#7E22CE"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: "#F3E8FF"))
+                                .cornerRadius(6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#D8B4FE"), lineWidth: 1))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else if !u.maKhuVuc.isEmpty {
+                            let isClusterLeader = u.isClusterLeader || viewModel.regions.contains(where: {
+                                $0.maKhuVuc == u.maKhuVuc && (
+                                    (!$0.nguoiPhuTrachEmail.isEmpty && $0.nguoiPhuTrachEmail.lowercased() == u.email.lowercased()) ||
+                                    (!$0.nguoiPhuTrach.isEmpty && ($0.nguoiPhuTrach.lowercased() == u.email.lowercased() || $0.nguoiPhuTrach.lowercased() == u.fullName.lowercased()))
+                                )
+                            })
+                            Text("🎯 Cụm: \(u.maKhuVuc)")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: "#EFF6FF"))
+                                .cornerRadius(6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BFDBFE"), lineWidth: 1))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
 
-                        if isSpecialist || !u.toNghiepVu.isEmpty || !u.maKhuVuc.isEmpty {
-                            if isSpecialist {
-                                let teamCode = u.toNghiepVu.isEmpty ? u.maKhuVuc : u.toNghiepVu
-                                let teamName = viewModel.specialistTeams.first(where: { $0.teamId == teamCode })?.teamName ?? teamCode
-                                Text("💻 Tổ: \(teamName)")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(Color(hex: "#7E22CE"))
+                            if isClusterLeader {
+                                Text("👑 Trưởng nhóm")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#78350F"))
                                     .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color(hex: "#F3E8FF"))
+                                    .padding(.vertical, 3)
+                                    .background(Color(hex: "#FEF3C7"))
                                     .cornerRadius(6)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#D8B4FE"), lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FCD34D"), lineWidth: 1))
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
-                            } else if !u.maKhuVuc.isEmpty {
-                                let isClusterLeader = u.isClusterLeader || viewModel.regions.contains(where: {
-                                    $0.maKhuVuc == u.maKhuVuc && (
-                                        (!$0.nguoiPhuTrachEmail.isEmpty && $0.nguoiPhuTrachEmail.lowercased() == u.email.lowercased()) ||
-                                        (!$0.nguoiPhuTrach.isEmpty && ($0.nguoiPhuTrach.lowercased() == u.email.lowercased() || $0.nguoiPhuTrach.lowercased() == u.fullName.lowercased()))
-                                    )
-                                })
-                                HStack(spacing: 4) {
-                                    Text("🎯 Cụm: \(u.maKhuVuc)")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(Color(hex: "#1D4ED8"))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color(hex: "#EFF6FF"))
-                                        .cornerRadius(6)
-                                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BFDBFE"), lineWidth: 1))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-
-                                    if isClusterLeader {
-                                        Text("👑 Trưởng nhóm")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundColor(Color(hex: "#78350F"))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color(hex: "#FEF3C7"))
-                                            .cornerRadius(6)
-                                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FCD34D"), lineWidth: 1))
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                    }
-                                }
                             }
                         }
                     }
                 }
-
-                Spacer(minLength: 4)
-
-                // Nhãn Trạng thái Tài khoản (Status Pill ở góc trên bên phải)
-                if isLocked {
-                    Text("🔒 Đã khóa")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(Color(hex: "#DC2626"))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color(hex: "#FEF2F2"))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FECACA"), lineWidth: 1))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                } else if isPending {
-                    Text("⏳ Chờ duyệt")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(Color(hex: "#D97706"))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color(hex: "#FFFBEB"))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#FDE68A"), lineWidth: 1))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                } else {
-                    Text("● Hoạt động")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(Color(hex: "#16A34A"))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color(hex: "#F0FDF4"))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BBF7D0"), lineWidth: 1))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
             }
 
-            // HÀNG 3: THÔNG TIN CHI TIẾT (EMAIL, SĐT, PHÒNG BAN, ĐƠN VỊ) - TRÀN 100% CHIỀU RỘNG
-            VStack(alignment: .leading, spacing: 3) {
-                Text("📧 \(u.email)")
-                    .font(.system(size: 12))
-                    .foregroundColor(.gray)
-                    .lineLimit(1)
-
-                if !u.phone.isEmpty {
-                    Text("📞 SĐT: \(u.phone)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Color.appPrimaryPink)
-                        .lineLimit(1)
-                }
-
+            // HÀNG 3: THÔNG TIN PHÒNG BAN & ĐƠN VỊ (KHỐI NỀN NHẸ, RÕ RÀNG 2 DÒNG)
+            VStack(alignment: .leading, spacing: 4) {
                 let displayDept = u.departmentId.isEmpty ? "Chưa gán" : u.departmentId
                 Text("🏛️ Phòng ban: \(displayDept)")
                     .font(.system(size: 12))
                     .foregroundColor(Color.appSecondaryDarkBlue)
-                    .lineLimit(1)
+                    .lineLimit(2)
 
                 let uDonVi = u.donVi
                 let displayUnit = uDonVi.isEmpty ? (u.isAdmin ? "Tất cả đơn vị (SGCOOP)" : "Chưa gán") : uDonVi
                 Text("🏢 Đơn vị: \(displayUnit)")
                     .font(.system(size: 12))
-                    .foregroundColor(Color.appSecondaryDarkBlue)
-                    .lineLimit(1)
+                    .foregroundColor(Color(hex: "#334155"))
+                    .lineLimit(2)
 
                 if isLocked && !u.disabledReason.isEmpty {
                     Text("⚠️ Lý do khóa: \(u.disabledReason)")
@@ -970,6 +1019,12 @@ public struct UserManagementView: View {
                         .lineLimit(2)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(hex: "#F8FAFC"))
+            .cornerRadius(10)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
             .padding(.leading, 2)
 
             // HÀNG 4: THANH PHÂN CÁCH & NÚT THAO TÁC NẰM DƯỚI (PHÂN QUYỀN, KHÓA/MỞ KHÓA)

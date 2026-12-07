@@ -363,7 +363,32 @@ public class AdminViewModel: ObservableObject {
             patchFields["deviceResetReason"] = DatabaseHelper.valueToFirestore(cleanReason)
             updateMasks.append("deviceResetReason")
         }
-        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
+        let restPayload: [String: Any] = [
+            "role": cleanRole,
+            "permissions": permissions,
+            "departmentId": cleanDept,
+            "phongBan": cleanDept,
+            "unitId": unitId,
+            "donVi": cleanUnit,
+            "phone": cleanPhone,
+            "soDienThoai": cleanPhone,
+            "maNhanVien": cleanMnv,
+            "mnvDisplay": cleanMnv,
+            "maKhuVuc": cleanKv,
+            "toNghiepVu": cleanTo,
+            "fullName": cleanName,
+            "hoTen": cleanName
+        ]
+        var ok = await callOrgRestApi(method: "PATCH", path: "/api/companies/\(comp)/org/users/\(encodedEmail)", payload: restPayload)
+        var errMsg: String? = nil
+        if !ok {
+            let (fallbackOk, fallbackErr) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+            ok = fallbackOk
+            errMsg = fallbackErr
+        }
         if !ok {
             self.isLoading = false
             self.errorMessage = errMsg ?? "Hủy liên kết thiết bị thất bại."
@@ -401,7 +426,32 @@ public class AdminViewModel: ObservableObject {
             "updatedAt": DatabaseHelper.valueToFirestore(nowMs)
         ]
         let updateMasks = ["lastReleasedDeviceId", "lastReleasedAt", "cooldownOverrideReason", "updatedAt"]
-        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
+        let restPayload: [String: Any] = [
+            "role": cleanRole,
+            "permissions": permissions,
+            "departmentId": cleanDept,
+            "phongBan": cleanDept,
+            "unitId": unitId,
+            "donVi": cleanUnit,
+            "phone": cleanPhone,
+            "soDienThoai": cleanPhone,
+            "maNhanVien": cleanMnv,
+            "mnvDisplay": cleanMnv,
+            "maKhuVuc": cleanKv,
+            "toNghiepVu": cleanTo,
+            "fullName": cleanName,
+            "hoTen": cleanName
+        ]
+        var ok = await callOrgRestApi(method: "PATCH", path: "/api/companies/\(comp)/org/users/\(encodedEmail)", payload: restPayload)
+        var errMsg: String? = nil
+        if !ok {
+            let (fallbackOk, fallbackErr) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+            ok = fallbackOk
+            errMsg = fallbackErr
+        }
         if !ok {
             self.isLoading = false
             self.errorMessage = errMsg ?? "Gỡ khóa nguội 24h thất bại (chỉ Admin mới có quyền)."
@@ -415,6 +465,30 @@ public class AdminViewModel: ObservableObject {
         self.isLoading = false
         self.successMessage = "✅ Đã gỡ sớm khóa nguội 24h cho máy cũ của \(email) và lưu Nhật ký hoạt động."
         return true
+    }
+
+    private func callOrgRestApi(method: String, path: String, payload: [String: Any]? = nil) async -> Bool {
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)\(path)") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.addValue("application/json", forHTTPHeaderField: "Accept")
+        if payload != nil {
+            request.addValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: payload!)
+        }
+        if !idToken.isEmpty {
+            request.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        }
+        if let (data, resp) = await DatabaseHelper.executeSafeRequest(request),
+           (200...299).contains(resp.statusCode) {
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ok = obj["success"] as? Bool {
+                return ok
+            }
+            return true
+        }
+        return false
     }
 
     // MARK: - SAVE USER PERMISSIONS (1:1 VỚI ANDROID PHÂN QUYỀN)
@@ -468,7 +542,32 @@ public class AdminViewModel: ObservableObject {
             "phone", "phoneNumber", "sdt", "soDienThoai", "maNhanVien", "employeeId",
             "maKhuVuc", "khuVuc", "toNghiepVu", "fullName", "name", "updatedAt"
         ]
-        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
+        let restPayload: [String: Any] = [
+            "role": cleanRole,
+            "permissions": permissions,
+            "departmentId": cleanDept,
+            "phongBan": cleanDept,
+            "unitId": unitId,
+            "donVi": cleanUnit,
+            "phone": cleanPhone,
+            "soDienThoai": cleanPhone,
+            "maNhanVien": cleanMnv,
+            "mnvDisplay": cleanMnv,
+            "maKhuVuc": cleanKv,
+            "toNghiepVu": cleanTo,
+            "fullName": cleanName,
+            "hoTen": cleanName
+        ]
+        var ok = await callOrgRestApi(method: "PATCH", path: "/api/companies/\(comp)/org/users/\(encodedEmail)", payload: restPayload)
+        var errMsg: String? = nil
+        if !ok {
+            let (fallbackOk, fallbackErr) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
+            ok = fallbackOk
+            errMsg = fallbackErr
+        }
         if !ok {
             self.isLoading = false
             self.errorMessage = errMsg ?? "Lưu phân quyền thất bại."
@@ -496,18 +595,22 @@ public class AdminViewModel: ObservableObject {
     @discardableResult
     public func deleteUser(email: String) async -> Bool {
         isLoading = true
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
-        let encodedEmail = email.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
-        let urls = [
-            "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users/\(encodedEmail)",
-            "\(ServerConfig.documentsBaseUrl)/users/\(encodedEmail)"
-        ]
-        for urlStr in urls {
-            guard let url = URL(string: urlStr) else { continue }
-            var request = URLRequest(url: url)
-            request.httpMethod = "DELETE"
-            if !idToken.isEmpty { request.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
-            _ = await DatabaseHelper.executeSafeRequest(request)
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
+        let apiDeleted = await callOrgRestApi(method: "DELETE", path: "/api/companies/\(comp)/org/users/\(encodedEmail)")
+        if !apiDeleted {
+            let urls = [
+                "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/users/\(encodedEmail)",
+                "\(ServerConfig.documentsBaseUrl)/users/\(encodedEmail)"
+            ]
+            for urlStr in urls {
+                guard let url = URL(string: urlStr) else { continue }
+                var request = URLRequest(url: url)
+                request.httpMethod = "DELETE"
+                if !idToken.isEmpty { request.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                _ = await DatabaseHelper.executeSafeRequest(request)
+            }
         }
         allUsers.removeAll { $0.email.caseInsensitiveCompare(email) == .orderedSame }
         self.isLoading = false
@@ -915,9 +1018,33 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func saveDepartment(_ dept: Department, isEdit: Bool) async -> Bool {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
         let cleanId = dept.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !cleanId.isEmpty else { return false }
+
+        let apiPayload: [String: Any] = [
+            "id": cleanId,
+            "departmentId": cleanId,
+            "departmentName": dept.departmentName,
+            "name": dept.departmentName,
+            "departmentType": dept.departmentType,
+            "isHelpDesk": dept.isHelpDesk,
+            "isIncidentHandler": dept.isIncidentHandler,
+            "isWarehouse": dept.isWarehouse,
+            "isApplicationSupport": dept.isApplicationSupport,
+            "managerEmail": dept.managerEmail,
+            "managerName": dept.managerName,
+            "hotline": dept.hotline,
+            "location": dept.location,
+            "slaResponseMinutes": dept.slaResponseMinutes,
+            "slaResolveMinutes": dept.slaResolveMinutes,
+            "isActive": dept.isActive,
+            "colorHex": dept.colorHex
+        ]
+        if await callOrgRestApi(method: "POST", path: "/api/companies/\(comp)/org/departments", payload: apiPayload) {
+            fetchDepartments()
+            return true
+        }
 
         let urlString: String
         let method: String
@@ -990,7 +1117,13 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func deleteDepartment(deptId: String) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedId = deptId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? deptId
+        if await callOrgRestApi(method: "DELETE", path: "/api/companies/\(comp)/org/departments/\(encodedId)") {
+            fetchDepartments()
+            return
+        }
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments/\(deptId)"
         guard let url = URL(string: urlString) else { return }
 
@@ -1005,11 +1138,22 @@ public class AdminViewModel: ObservableObject {
 
     // MARK: - UNITS CRUD (1:1 VỚI ANDROID UNIT MANAGERSCREEN)
     public func addUnit(name: String, unitId: String = "", region: String = "") async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedId = unitId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?
             "UNIT_" + cleanName.uppercased().replacingOccurrences(of: " ", with: "_").prefix(15) :
             unitId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+
+        let apiPayload: [String: Any] = [
+            "id": resolvedId,
+            "name": cleanName,
+            "tenDonVi": cleanName,
+            "maKhuVuc": region.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        if await callOrgRestApi(method: "POST", path: "/api/companies/\(comp)/org/units", payload: apiPayload) {
+            fetchUnitsAndRegions()
+            return
+        }
 
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/units?documentId=\(resolvedId)"
         guard let url = URL(string: urlString) else { return }
@@ -1036,10 +1180,24 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func updateUnit(unitId: String, newUnitId: String? = nil, name: String, region: String) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetId = (newUnitId ?? unitId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let cleanRegion = region.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var apiPayload: [String: Any] = [
+            "id": targetId.isEmpty ? unitId.uppercased() : targetId,
+            "name": cleanName,
+            "tenDonVi": cleanName,
+            "maKhuVuc": cleanRegion
+        ]
+        if !targetId.isEmpty && targetId != unitId.uppercased() {
+            apiPayload["oldId"] = unitId
+        }
+        if await callOrgRestApi(method: "POST", path: "/api/companies/\(comp)/org/units", payload: apiPayload) {
+            fetchUnitsAndRegions()
+            return
+        }
 
         if !targetId.isEmpty && targetId != unitId.uppercased() {
             // Tao document moi voi ma moi va xoa document cu
@@ -1069,7 +1227,13 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func deleteUnit(unitId: String) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedId = unitId.trimmingCharacters(in: .whitespacesAndNewlines)
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? unitId
+        if await callOrgRestApi(method: "DELETE", path: "/api/companies/\(comp)/org/units/\(encodedId)") {
+            fetchUnitsAndRegions()
+            return
+        }
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/units/\(unitId)"
         guard let url = URL(string: urlString) else { return }
 
@@ -1083,8 +1247,21 @@ public class AdminViewModel: ObservableObject {
 
     // MARK: - REGIONS CRUD (1:1 VỚI ANDROID REGION MANAGERSCREEN)
     public func addRegion(region: KhuVuc) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
         let maKv = region.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let apiPayload: [String: Any] = [
+            "id": maKv,
+            "maKhuVuc": maKv,
+            "tenKhuVuc": region.tenKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines),
+            "moTa": region.moTa.trimmingCharacters(in: .whitespacesAndNewlines),
+            "nguoiPhuTrach": region.nguoiPhuTrach.trimmingCharacters(in: .whitespacesAndNewlines),
+            "nguoiPhuTrachEmail": region.nguoiPhuTrachEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+            "sdtLienHe": region.sdtLienHe.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        if await callOrgRestApi(method: "POST", path: "/api/companies/\(comp)/org/khu-vuc", payload: apiPayload) {
+            fetchUnitsAndRegions()
+            return
+        }
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc?documentId=\(maKv)"
         guard let url = URL(string: urlString) else { return }
 
@@ -1113,8 +1290,21 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func updateRegion(region: KhuVuc) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
         let maKv = region.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let apiPayload: [String: Any] = [
+            "id": maKv,
+            "maKhuVuc": maKv,
+            "tenKhuVuc": region.tenKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines),
+            "moTa": region.moTa.trimmingCharacters(in: .whitespacesAndNewlines),
+            "nguoiPhuTrach": region.nguoiPhuTrach.trimmingCharacters(in: .whitespacesAndNewlines),
+            "nguoiPhuTrachEmail": region.nguoiPhuTrachEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+            "sdtLienHe": region.sdtLienHe.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        if await callOrgRestApi(method: "POST", path: "/api/companies/\(comp)/org/khu-vuc", payload: apiPayload) {
+            fetchUnitsAndRegions()
+            return
+        }
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc/\(maKv)?updateMask.fieldPaths=tenKhuVuc&updateMask.fieldPaths=name&updateMask.fieldPaths=moTa&updateMask.fieldPaths=nguoiPhuTrach&updateMask.fieldPaths=sdtLienHe&updateMask.fieldPaths=updatedAt"
         guard let url = URL(string: urlString) else { return }
 
@@ -1139,7 +1329,12 @@ public class AdminViewModel: ObservableObject {
     }
 
     public func deleteRegion(maKhuVuc: String) async {
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
+        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
+        let encodedId = maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? maKhuVuc
+        if await callOrgRestApi(method: "DELETE", path: "/api/companies/\(comp)/org/khu-vuc/\(encodedId)") {
+            return
+        }
         let urlString = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/khu_vuc/\(maKhuVuc)"
         guard let url = URL(string: urlString) else { return }
 
