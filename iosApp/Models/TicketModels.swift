@@ -229,6 +229,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var departmentId: String
     public var donVi: String
     public var initialMessage: String
+    public var emailBodyHtml: String
     public var rating: Int
     public var feedback: String
     public var feedbackAt: Int64
@@ -327,6 +328,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         departmentId: String = "",
         donVi: String = "",
         initialMessage: String = "",
+        emailBodyHtml: String = "",
         rating: Int = 0,
         feedback: String = "",
         feedbackAt: Int64 = 0,
@@ -424,6 +426,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.departmentId = departmentId
         self.donVi = donVi
         self.initialMessage = initialMessage
+        self.emailBodyHtml = emailBodyHtml
         self.rating = rating
         self.feedback = feedback
         self.feedbackAt = feedbackAt

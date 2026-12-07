@@ -11,17 +11,12 @@ public enum DrawerDestination: Identifiable {
     case statistics
     case supportHub
     case supportRating
-    case specialistTeams
     case ktvMonitor
     case attendance
     case attendanceReport
     case employeeKpiReport
     case attendanceHistory
     case shiftSchedule
-    case userManagement
-    case departmentManagement
-    case unitManagement
-    case regionManagement
     case systemSettings
     case paywallLicense
     case appInfo
@@ -42,17 +37,12 @@ public enum DrawerDestination: Identifiable {
         case .statistics: return "statistics"
         case .supportHub: return "supportHub"
         case .supportRating: return "supportRating"
-        case .specialistTeams: return "specialistTeams"
         case .ktvMonitor: return "ktvMonitor"
         case .attendance: return "attendance"
         case .attendanceReport: return "attendanceReport"
         case .employeeKpiReport: return "employeeKpiReport"
         case .attendanceHistory: return "attendanceHistory"
         case .shiftSchedule: return "shiftSchedule"
-        case .userManagement: return "userManagement"
-        case .departmentManagement: return "departmentManagement"
-        case .unitManagement: return "unitManagement"
-        case .regionManagement: return "regionManagement"
         case .systemSettings: return "systemSettings"
         case .paywallLicense: return "paywallLicense"
         case .appInfo: return "appInfo"

@@ -648,12 +648,6 @@ public struct MainContainerView: View {
                 )
             }
 
-        case .specialistTeams:
-            SpecialistTeamManagerView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
-
         case .ktvMonitor:
             if (user.isSpecialist && !user.isAdmin && !user.isHelpDesk && !user.isManager) || (user.isEndUser && !user.hasPermission("ACCESS_PERSONNEL")) {
                 AccessRestrictedView(
@@ -742,38 +736,6 @@ public struct MainContainerView: View {
                     onBack: { currentDestination = .home }
                 )
             }
-
-        case .userManagement:
-            if user.isEndUser || (!user.isAdmin && !user.isManager && !user.isHelpDesk) {
-                AccessRestrictedView(
-                    title: "Truy Cập Bị Giới Hạn",
-                    message: "Quản lý người dùng chỉ dành cho Quản trị viên, Trưởng phòng và Helpdesk.",
-                    onBack: { currentDestination = .home }
-                )
-            } else {
-                UserManagementView(
-                    viewModel: adminViewModel,
-                    onBack: { currentDestination = .home }
-                )
-            }
-
-        case .departmentManagement:
-            DepartmentManagerView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
-
-        case .unitManagement:
-            UnitManagerView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
-
-        case .regionManagement:
-            RegionManagerView(
-                viewModel: adminViewModel,
-                onBack: { currentDestination = .home }
-            )
 
         case .systemSettings:
             if user.isSystemAdmin {

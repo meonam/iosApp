@@ -1248,6 +1248,7 @@ public class SupportViewModel: ObservableObject {
                     departmentId: DatabaseHelper.getString(fields["departmentId"] as? [String: Any]),
                     donVi: DatabaseHelper.getString(fields["donVi"] as? [String: Any]),
                     initialMessage: parsedInitMsg,
+                    emailBodyHtml: DatabaseHelper.getString(fields["emailBodyHtml"] as? [String: Any]),
                     rating: DatabaseHelper.getInt(fields["rating"] as? [String: Any]),
                     feedback: DatabaseHelper.getString(fields["feedback"] as? [String: Any]),
                     feedbackAt: DatabaseHelper.getInt64(fields["feedbackAt"] as? [String: Any]),

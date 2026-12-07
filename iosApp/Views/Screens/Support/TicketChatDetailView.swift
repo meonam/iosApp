@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import WebKit
 
 // MARK: - ENUM ĐIỀU PHỐI SHEET ĐƠN LẺ TRÁNH XUNG ĐỘT TRÊN SWIFTUI
 public enum ActiveChatSheet: Identifiable {
@@ -43,6 +44,7 @@ public struct TicketChatDetailView: View {
 
     @State private var inputText: String = ""
     @State private var showCloseTicketAlert: Bool = false
+    @State private var showEmailHtmlSheet: Bool = false
     @State private var showSelfResolvedAlert: Bool = false
     @State private var activeSheet: ActiveChatSheet? = nil
     @State private var showDispatchScreen: Bool = false
@@ -1613,11 +1615,60 @@ public struct TicketChatDetailView: View {
                         .background(Color(hex: "#E0F2FE"))
                         .cornerRadius(6)
                 }
-                if !effectiveInitialMsg.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("📝 Nội dung yêu cầu:")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#D97706"))
+                if !effectiveInitialMsg.isEmpty || !currentTicket.emailBodyHtml.isEmpty {
+                    let navLat: Double = {
+                        let dLat = currentTicket.tracking?.destLat ?? 0.0
+                        return dLat != 0.0 ? dLat : currentTicket.creatorLat
+                    }()
+                    let navLng: Double = {
+                        let dLng = currentTicket.tracking?.destLng ?? 0.0
+                        return dLng != 0.0 ? dLng : currentTicket.creatorLng
+                    }()
+                    let navLabel = !currentTicket.donVi.isEmpty ? currentTicket.donVi : currentTicket.creatorAddress
+                    let hasNavTarget = (navLat != 0.0 && navLng != 0.0) || !navLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("📝 Nội dung yêu cầu:")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#D97706"))
+                            Spacer(minLength: 4)
+                            if !currentTicket.emailBodyHtml.isEmpty {
+                                Button(action: { showEmailHtmlSheet = true }) {
+                                    Text("📧 Xem Email gốc")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(Color(hex: "#0369A1"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(Color(hex: "#E0F2FE"))
+                                        .cornerRadius(6)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                            if hasNavTarget && isOpen {
+                                Button(action: {
+                                    let urlStr: String
+                                    if navLat != 0.0 && navLng != 0.0 {
+                                        urlStr = "maps://?daddr=\(navLat),\(navLng)&dirflg=d"
+                                    } else {
+                                        let q = navLabel.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                                        urlStr = "maps://?q=\(q)"
+                                    }
+                                    if let u = URL(string: urlStr) {
+                                        UIApplication.shared.open(u)
+                                    }
+                                }) {
+                                    Text("🗺️ Chỉ đường")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(Color(hex: "#15803D"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(Color(hex: "#DCFCE7"))
+                                        .cornerRadius(6)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
                         Text(effectiveInitialMsg)
                             .lineLimit(overviewCollapsed ? 2 : nil)
                             .font(.system(size: 13))
@@ -1631,6 +1682,18 @@ public struct TicketChatDetailView: View {
                                     Label("Sao chép", systemImage: "doc.on.doc")
                                 }
                             }
+                    }
+                    .sheet(isPresented: $showEmailHtmlSheet) {
+                        NavigationView {
+                            EmailHtmlSheetWebView(html: currentTicket.emailBodyHtml)
+                                .navigationTitle("Định dạng Email gốc")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar {
+                                    ToolbarItem(placement: .navigationBarTrailing) {
+                                        Button("Đóng") { showEmailHtmlSheet = false }
+                                    }
+                                }
+                        }
                     }
                 }
             }
@@ -3684,3 +3747,26 @@ struct IosDocumentPreviewSheet: View {
     }
 }
 
+
+private struct EmailHtmlSheetWebView: UIViewRepresentable {
+    let html: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.isOpaque = false
+        webView.backgroundColor = .systemBackground
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        let wrapped = """
+        <!DOCTYPE html><html><head><meta charset="utf-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+        <style>body{margin:12px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}table{max-width:100%;border-collapse:collapse;}</style>
+        </head><body>\(html)</body></html>
+        """
+        uiView.loadHTMLString(wrapped, baseURL: nil)
+    }
+}
