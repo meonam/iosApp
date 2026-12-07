@@ -363,32 +363,7 @@ public class AdminViewModel: ObservableObject {
             patchFields["deviceResetReason"] = DatabaseHelper.valueToFirestore(cleanReason)
             updateMasks.append("deviceResetReason")
         }
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
-        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
-        let restPayload: [String: Any] = [
-            "role": cleanRole,
-            "permissions": permissions,
-            "departmentId": cleanDept,
-            "phongBan": cleanDept,
-            "unitId": unitId,
-            "donVi": cleanUnit,
-            "phone": cleanPhone,
-            "soDienThoai": cleanPhone,
-            "maNhanVien": cleanMnv,
-            "mnvDisplay": cleanMnv,
-            "maKhuVuc": cleanKv,
-            "toNghiepVu": cleanTo,
-            "fullName": cleanName,
-            "hoTen": cleanName
-        ]
-        var ok = await callOrgRestApi(method: "PATCH", path: "/api/companies/\(comp)/org/users/\(encodedEmail)", payload: restPayload)
-        var errMsg: String? = nil
-        if !ok {
-            let (fallbackOk, fallbackErr) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
-            ok = fallbackOk
-            errMsg = fallbackErr
-        }
+        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
         if !ok {
             self.isLoading = false
             self.errorMessage = errMsg ?? "Hủy liên kết thiết bị thất bại."
@@ -426,32 +401,7 @@ public class AdminViewModel: ObservableObject {
             "updatedAt": DatabaseHelper.valueToFirestore(nowMs)
         ]
         let updateMasks = ["lastReleasedDeviceId", "lastReleasedAt", "cooldownOverrideReason", "updatedAt"]
-        let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId.uppercased()
-        let encodedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? email
-        let restPayload: [String: Any] = [
-            "role": cleanRole,
-            "permissions": permissions,
-            "departmentId": cleanDept,
-            "phongBan": cleanDept,
-            "unitId": unitId,
-            "donVi": cleanUnit,
-            "phone": cleanPhone,
-            "soDienThoai": cleanPhone,
-            "maNhanVien": cleanMnv,
-            "mnvDisplay": cleanMnv,
-            "maKhuVuc": cleanKv,
-            "toNghiepVu": cleanTo,
-            "fullName": cleanName,
-            "hoTen": cleanName
-        ]
-        var ok = await callOrgRestApi(method: "PATCH", path: "/api/companies/\(comp)/org/users/\(encodedEmail)", payload: restPayload)
-        var errMsg: String? = nil
-        if !ok {
-            let (fallbackOk, fallbackErr) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
-            ok = fallbackOk
-            errMsg = fallbackErr
-        }
+        let (ok, errMsg) = await patchUserDocument(email: email, fields: patchFields, updateMasks: updateMasks)
         if !ok {
             self.isLoading = false
             self.errorMessage = errMsg ?? "Gỡ khóa nguội 24h thất bại (chỉ Admin mới có quyền)."
