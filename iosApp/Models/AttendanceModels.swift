@@ -24,6 +24,9 @@ public struct CheckInLocation: Identifiable, Codable, Hashable {
 public struct TravelExpenseConfig: Codable {
     public var standardCheckInTime: String = "08:00"
     public var standardCheckOutTime: String = "17:00"
+    public var deductHcLunchBreak: Bool = true
+    public var hcLunchStart: String = "12:00"
+    public var hcLunchEnd: String = "13:00"
     public var shift1CheckInTime: String = "07:00"
     public var shift1CheckOutTime: String = "15:00"
     public var shift2CheckInTime: String = "14:00"
@@ -57,6 +60,9 @@ public struct TravelExpenseConfig: Codable {
     public init(
         standardCheckInTime: String = "08:00",
         standardCheckOutTime: String = "17:00",
+        deductHcLunchBreak: Bool = true,
+        hcLunchStart: String = "12:00",
+        hcLunchEnd: String = "13:00",
         shift1CheckInTime: String = "07:00",
         shift1CheckOutTime: String = "15:00",
         shift2CheckInTime: String = "14:00",
@@ -89,6 +95,9 @@ public struct TravelExpenseConfig: Codable {
     ) {
         self.standardCheckInTime = standardCheckInTime
         self.standardCheckOutTime = standardCheckOutTime
+        self.deductHcLunchBreak = deductHcLunchBreak
+        self.hcLunchStart = hcLunchStart
+        self.hcLunchEnd = hcLunchEnd
         self.shift1CheckInTime = shift1CheckInTime
         self.shift1CheckOutTime = shift1CheckOutTime
         self.shift2CheckInTime = shift2CheckInTime

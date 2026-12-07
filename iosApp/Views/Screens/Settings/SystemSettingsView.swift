@@ -22,6 +22,9 @@ public struct SystemSettingsView: View {
     // Khung giờ 4 ca
     @State private var standardCheckInTime: String = "08:00"
     @State private var standardCheckOutTime: String = "17:00"
+    @State private var deductHcLunchBreak: Bool = true
+    @State private var hcLunchStart: String = "12:00"
+    @State private var hcLunchEnd: String = "13:00"
     @State private var shift1CheckInTime: String = "07:00"
     @State private var shift1CheckOutTime: String = "15:00"
     @State private var shift2CheckInTime: String = "14:00"
@@ -324,6 +327,17 @@ public struct SystemSettingsView: View {
                         Text("-").font(.system(size: 12))
                         TextField("17:00", text: $standardCheckOutTime).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
                         Spacer()
+                    }
+                    Toggle("Trừ nghỉ trưa ca HC (né điều phối trưa)", isOn: $deductHcLunchBreak)
+                        .font(.system(size: 11.5, weight: .medium))
+                    if deductHcLunchBreak {
+                        HStack {
+                            Text("Trưa HC:").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "#047857")).frame(width: 56, alignment: .leading)
+                            TextField("12:00", text: $hcLunchStart).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                            Text("-").font(.system(size: 12))
+                            TextField("13:00", text: $hcLunchEnd).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                            Spacer()
+                        }
                     }
                     HStack {
                         Text("Ca 1:").font(.system(size: 11.5, weight: .bold)).foregroundColor(Color(hex: "#D97706")).frame(width: 32, alignment: .leading)
@@ -815,6 +829,13 @@ public struct SystemSettingsView: View {
                     if !sIn.isEmpty { self.standardCheckInTime = sIn }
                     let sOut = DatabaseHelper.getString(fields["standardCheckOutTime"] as? [String: Any])
                     if !sOut.isEmpty { self.standardCheckOutTime = sOut }
+                    if let dLunch = (fields["deductHcLunchBreak"] as? [String: Any])?["booleanValue"] as? Bool {
+                        self.deductHcLunchBreak = dLunch
+                    }
+                    let lStart = DatabaseHelper.getString(fields["hcLunchStart"] as? [String: Any])
+                    if !lStart.isEmpty { self.hcLunchStart = lStart }
+                    let lEnd = DatabaseHelper.getString(fields["hcLunchEnd"] as? [String: Any])
+                    if !lEnd.isEmpty { self.hcLunchEnd = lEnd }
                     let s1In = DatabaseHelper.getString(fields["shift1CheckInTime"] as? [String: Any])
                     if !s1In.isEmpty { self.shift1CheckInTime = s1In }
                     let s1Out = DatabaseHelper.getString(fields["shift1CheckOutTime"] as? [String: Any])
@@ -1011,6 +1032,9 @@ public struct SystemSettingsView: View {
                 "fields": [
                     "standardCheckInTime": ["stringValue": standardCheckInTime],
                     "standardCheckOutTime": ["stringValue": standardCheckOutTime],
+                    "deductHcLunchBreak": ["booleanValue": deductHcLunchBreak],
+                    "hcLunchStart": ["stringValue": hcLunchStart.isEmpty ? "12:00" : hcLunchStart],
+                    "hcLunchEnd": ["stringValue": hcLunchEnd.isEmpty ? "13:00" : hcLunchEnd],
                     "shift1CheckInTime": ["stringValue": shift1CheckInTime],
                     "shift1CheckOutTime": ["stringValue": shift1CheckOutTime],
                     "shift2CheckInTime": ["stringValue": shift2CheckInTime],

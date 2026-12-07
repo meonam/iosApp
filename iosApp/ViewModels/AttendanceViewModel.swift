@@ -111,6 +111,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     // Config Tab Inputs
     @Published public var cfgStandardCheckIn: String = "08:00"
     @Published public var cfgStandardCheckOut: String = "17:00"
+    @Published public var cfgDeductHcLunchBreak: Bool = true
+    @Published public var cfgHcLunchStart: String = "12:00"
+    @Published public var cfgHcLunchEnd: String = "13:00"
     @Published public var cfgShift1CheckIn: String = "07:00"
     @Published public var cfgShift1CheckOut: String = "15:00"
     @Published public var cfgShift2CheckIn: String = "14:00"
@@ -1036,6 +1039,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 if cfg.standardCheckInTime.isEmpty { cfg.standardCheckInTime = "08:00" }
                 cfg.standardCheckOutTime = DatabaseHelper.getString(fields["standardCheckOutTime"] as? [String: Any])
                 if cfg.standardCheckOutTime.isEmpty { cfg.standardCheckOutTime = "17:00" }
+                cfg.deductHcLunchBreak = (fields["deductHcLunchBreak"] as? [String: Any])?["booleanValue"] as? Bool ?? true
+                let hcLS = DatabaseHelper.getString(fields["hcLunchStart"] as? [String: Any])
+                cfg.hcLunchStart = hcLS.isEmpty ? "12:00" : hcLS
+                let hcLE = DatabaseHelper.getString(fields["hcLunchEnd"] as? [String: Any])
+                cfg.hcLunchEnd = hcLE.isEmpty ? "13:00" : hcLE
 
                 cfg.shift1CheckInTime = DatabaseHelper.getString(fields["shift1CheckInTime"] as? [String: Any])
                 if cfg.shift1CheckInTime.isEmpty { cfg.shift1CheckInTime = "07:00" }
@@ -1090,6 +1098,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
                 await MainActor.run {
                     self.travelConfig = cfg
+                    self.cfgDeductHcLunchBreak = cfg.deductHcLunchBreak
+                    self.cfgHcLunchStart = cfg.hcLunchStart
+                    self.cfgHcLunchEnd = cfg.hcLunchEnd
                     self.isGeofenceExempt = cfg.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc)
                     if let loc = self.currentLocation {
                         self.calculateGeofenceDistance(loc: loc)
@@ -3154,6 +3165,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if cfg.standardCheckInTime.isEmpty { cfg.standardCheckInTime = "08:00" }
             cfg.standardCheckOutTime = DatabaseHelper.getString(fields["standardCheckOutTime"] as? [String: Any])
             if cfg.standardCheckOutTime.isEmpty { cfg.standardCheckOutTime = "17:00" }
+            cfg.deductHcLunchBreak = (fields["deductHcLunchBreak"] as? [String: Any])?["booleanValue"] as? Bool ?? true
+            let hcLS = DatabaseHelper.getString(fields["hcLunchStart"] as? [String: Any])
+            cfg.hcLunchStart = hcLS.isEmpty ? "12:00" : hcLS
+            let hcLE = DatabaseHelper.getString(fields["hcLunchEnd"] as? [String: Any])
+            cfg.hcLunchEnd = hcLE.isEmpty ? "13:00" : hcLE
             cfg.shift1CheckInTime = DatabaseHelper.getString(fields["shift1CheckInTime"] as? [String: Any])
             if cfg.shift1CheckInTime.isEmpty { cfg.shift1CheckInTime = "07:00" }
             cfg.shift1CheckOutTime = DatabaseHelper.getString(fields["shift1CheckOutTime"] as? [String: Any])
@@ -3210,6 +3226,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 self.travelConfig = cfg
                 self.cfgStandardCheckIn = cfg.standardCheckInTime
                 self.cfgStandardCheckOut = cfg.standardCheckOutTime
+                self.cfgDeductHcLunchBreak = cfg.deductHcLunchBreak
+                self.cfgHcLunchStart = cfg.hcLunchStart
+                self.cfgHcLunchEnd = cfg.hcLunchEnd
                 self.cfgShift1CheckIn = cfg.shift1CheckInTime
                 self.cfgShift1CheckOut = cfg.shift1CheckOutTime
                 self.cfgShift2CheckIn = cfg.shift2CheckInTime
@@ -3241,6 +3260,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
             let maskFields = [
                 "standardCheckInTime", "standardCheckOutTime",
+                "deductHcLunchBreak", "hcLunchStart", "hcLunchEnd",
                 "shift1CheckInTime", "shift1CheckOutTime",
                 "shift2CheckInTime", "shift2CheckOutTime",
                 "nightCheckInTime", "nightCheckOutTime",
@@ -3276,6 +3296,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let fields: [String: Any] = [
                 "standardCheckInTime": ["stringValue": cfgStandardCheckIn],
                 "standardCheckOutTime": ["stringValue": cfgStandardCheckOut],
+                "deductHcLunchBreak": ["booleanValue": cfgDeductHcLunchBreak],
+                "hcLunchStart": ["stringValue": cfgHcLunchStart.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "12:00" : cfgHcLunchStart.trimmingCharacters(in: .whitespacesAndNewlines)],
+                "hcLunchEnd": ["stringValue": cfgHcLunchEnd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "13:00" : cfgHcLunchEnd.trimmingCharacters(in: .whitespacesAndNewlines)],
                 "shift1CheckInTime": ["stringValue": cfgShift1CheckIn],
                 "shift1CheckOutTime": ["stringValue": cfgShift1CheckOut],
                 "shift2CheckInTime": ["stringValue": cfgShift2CheckIn],
@@ -3306,6 +3329,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.travelConfig.overtimeMultiplier = oMulti
                     self.travelConfig.standardCheckInTime = cfgStandardCheckIn
                     self.travelConfig.standardCheckOutTime = cfgStandardCheckOut
+                    self.travelConfig.deductHcLunchBreak = cfgDeductHcLunchBreak
+                    self.travelConfig.hcLunchStart = cfgHcLunchStart.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "12:00" : cfgHcLunchStart.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.travelConfig.hcLunchEnd = cfgHcLunchEnd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "13:00" : cfgHcLunchEnd.trimmingCharacters(in: .whitespacesAndNewlines)
                     self.travelConfig.shift1CheckInTime = cfgShift1CheckIn
                     self.travelConfig.shift1CheckOutTime = cfgShift1CheckOut
                     self.travelConfig.shift2CheckInTime = cfgShift2CheckIn
