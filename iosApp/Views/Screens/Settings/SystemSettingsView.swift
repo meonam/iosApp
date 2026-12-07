@@ -323,17 +323,24 @@ public struct SystemSettingsView: View {
 
                     HStack {
                         Text("HC:").font(.system(size: 11.5, weight: .bold)).foregroundColor(Color(hex: "#047857")).frame(width: 32, alignment: .leading)
-                        TextField("08:00", text: $standardCheckInTime).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                        TextField("08:00", text: $standardCheckInTime)
+                            .textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                            .onChange(of: standardCheckInTime) { _ in syncHcLunchToEightHours() }
                         Text("-").font(.system(size: 12))
-                        TextField("17:00", text: $standardCheckOutTime).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                        TextField("17:00", text: $standardCheckOutTime)
+                            .textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                            .onChange(of: standardCheckOutTime) { _ in syncHcLunchToEightHours() }
                         Spacer()
                     }
                     Toggle("Trừ nghỉ trưa ca HC (né điều phối trưa)", isOn: $deductHcLunchBreak)
                         .font(.system(size: 11.5, weight: .medium))
+                        .onChange(of: deductHcLunchBreak) { on in if on { syncHcLunchToEightHours() } }
                     if deductHcLunchBreak {
                         HStack {
                             Text("Trưa HC:").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "#047857")).frame(width: 56, alignment: .leading)
-                            TextField("12:00", text: $hcLunchStart).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                            TextField("12:00", text: $hcLunchStart)
+                                .textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
+                                .onChange(of: hcLunchStart) { _ in syncHcLunchToEightHours() }
                             Text("-").font(.system(size: 12))
                             TextField("13:00", text: $hcLunchEnd).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
                             Spacer()
@@ -380,6 +387,27 @@ public struct SystemSettingsView: View {
         }
     }
 
+    private func syncHcLunchToEightHours() {
+        guard deductHcLunchBreak else { return }
+        let parseStrict: (String) -> Int? = { raw in
+            let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+            guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]), (0...23).contains(h), (0...59).contains(m) else { return nil }
+            return h * 60 + m
+        }
+        let fmtClock: (Int) -> String = { String(format: "%02d:%02d", $0 / 60, $0 % 60) }
+        guard let inM = parseStrict(standardCheckInTime), let outM = parseStrict(standardCheckOutTime), outM > inM else { return }
+        let needed = (outM - inM) - 480
+        guard needed > 0 && needed <= 240 else { return }
+        var sM = parseStrict(hcLunchStart) ?? 720
+        if sM < inM || sM + needed > outM {
+            sM = (720 >= inM && 720 + needed <= outM) ? 720 : (inM + (outM - inM - needed) / 2)
+            let newStart = fmtClock(sM)
+            if hcLunchStart != newStart { hcLunchStart = newStart }
+        }
+        let newEnd = fmtClock(sM + needed)
+        if hcLunchEnd != newEnd { hcLunchEnd = newEnd }
+    }
+
     @ViewBuilder
     private func hcWorkHoursPreviewBanner() -> some View {
         let parseM: (String, Int, Int) -> Int = { raw, fh, fm in
@@ -407,7 +435,14 @@ public struct SystemSettingsView: View {
             if netM != 480 { return "Công thực làm khác 8h00p — kiểm tra lại giờ HC/nghỉ trưa." }
             return ""
         }()
-        let line = "Thực làm: \(fmtHM(netM))/ngày" + ((deductHcLunchBreak && overlapM > 0) ? " (\(fmtHM(grossM)) − \(fmtHM(overlapM)) trưa)" : "")
+        let line: String = {
+            if warn.isEmpty {
+                return (deductHcLunchBreak && overlapM > 0)
+                    ? "✓ Đủ chuẩn 8h00p/ngày • Nghỉ trưa \(fmtHM(overlapM)) (\(hcLunchStart)–\(hcLunchEnd))"
+                    : "✓ Đủ chuẩn 8h00p/ngày"
+            }
+            return "Công thực làm: \(fmtHM(netM))/ngày"
+        }()
 
         VStack(alignment: .leading, spacing: 2) {
             Text(line)
