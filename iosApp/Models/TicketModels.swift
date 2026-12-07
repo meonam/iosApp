@@ -587,8 +587,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     }
 
     public var isEffectivelyAutoRated: Bool {
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if isInvalid || !invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" { return false }
+        if isAutoRated { return true }
         if isSelfResolved || !hasAssignee { return false }
-        return isAutoRated || (rating <= 0 && isAutoRateEligible)
+        return rating <= 0 && isAutoRateEligible
     }
 
     public var isSpecialistAssigned: Bool {

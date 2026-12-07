@@ -568,7 +568,8 @@ public struct SupportRatingReportView: View {
             if t.isInvalid || !t.invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" {
                 return false
             }
-            let date = Date(timeIntervalSince1970: TimeInterval(t.createdAt) / 1000.0)
+            let periodTs = t.feedbackAt > 0 ? t.feedbackAt : (t.closedAt > 0 ? t.closedAt : (t.resolvedAt > 0 ? t.resolvedAt : t.createdAt))
+            let date = Date(timeIntervalSince1970: TimeInterval(periodTs) / 1000.0)
             guard calendar.isDate(date, equalTo: selectedMonth, toGranularity: .month) else { return false }
 
             // RBAC: non-Admin/non-HelpDesk chỉ xem phiếu của chính mình
