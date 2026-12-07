@@ -66,6 +66,10 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         return "REPEAT"
     }
 
+    private var lastSyncCompanyId: String = ""
+    private var lastSyncIdToken: String = ""
+    private var sseConfigObserver: NSObjectProtocol? = nil
+
     private override init() {
         super.init()
         synthesizer.delegate = self
@@ -75,6 +79,23 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         self.vietnameseVoice = voices.first(where: { $0.language == "vi-VN" }) ?? AVSpeechSynthesisVoice(language: "vi-VN")
 
         configureAudioSession()
+
+        sseConfigObserver = NotificationCenter.default.addObserver(
+            forName: SseRealtimeClient.didReceiveChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let col = note.userInfo?["collectionPath"] as? String else { return }
+            let lower = col.lowercased()
+            if lower.contains("system_config") || lower.hasSuffix("/config") || lower == "config" {
+                let comp = self.lastSyncCompanyId
+                let tok = self.lastSyncIdToken
+                if !comp.isEmpty {
+                    self.syncAdminConfig(companyId: comp, idToken: tok)
+                }
+            }
+        }
     }
 
     public func configureAudioSession() {
@@ -128,14 +149,19 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     public func syncAdminConfig(companyId: String, idToken: String = "") {
         guard !companyId.isEmpty else { return }
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.lastSyncCompanyId = cleanComp
+        if !idToken.isEmpty {
+            self.lastSyncIdToken = idToken
+        }
+        let effectiveToken = idToken.isEmpty ? self.lastSyncIdToken : idToken
         let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/system_toggle_config"
         guard let url = URL(string: urlStr) else { return }
 
         Task {
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
-            if !idToken.isEmpty {
-                request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            if !effectiveToken.isEmpty {
+                request.setValue("Bearer \(effectiveToken)", forHTTPHeaderField: "Authorization")
             }
             request.timeoutInterval = 8.0
 
@@ -146,7 +172,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                     targetData = data
                 } else if let fallbackUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/system_config/system_toggle_config") {
                     var fbReq = URLRequest(url: fallbackUrl)
-                    if !idToken.isEmpty { fbReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                    if !effectiveToken.isEmpty { fbReq.setValue("Bearer \(effectiveToken)", forHTTPHeaderField: "Authorization") }
                     fbReq.timeoutInterval = 8.0
                     let (fbData, fbResp) = try await URLSession.shared.data(for: fbReq)
                     if let fbHttp = fbResp as? HTTPURLResponse, fbHttp.statusCode == 200 {

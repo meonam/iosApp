@@ -178,6 +178,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     private let locationManager = CLLocationManager()
     private var locationTimeoutWorkItem: DispatchWorkItem? = nil
     private var bestLocationReceived: CLLocation? = nil
+    private var sseObserver: NSObjectProtocol? = nil
 
     public var cleanCompanyId: String {
         let clean = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -205,10 +206,37 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         self.selectedShiftType = Self.autoDetectShiftType()
 
         startClockTimer()
+        startRealtimeConfigSync()
     }
 
     deinit {
         clockTimer?.invalidate()
+        if let obs = sseObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    private func startRealtimeConfigSync() {
+        if let obs = sseObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        sseObserver = NotificationCenter.default.addObserver(
+            forName: SseRealtimeClient.didReceiveChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let col = note.userInfo?["collectionPath"] as? String else { return }
+            let lower = col.lowercased()
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if lower.contains("system_config") || lower.hasSuffix("/config") || lower == "config" {
+                    self.fetchTravelExpenseConfig()
+                } else if lower.contains("shift_schedules") {
+                    self.fetchWeeklyShiftSchedule()
+                }
+            }
+        }
     }
 
     // MARK: - REALTIME CLOCK (ĐỒNG BỘ ANDROID lines 200-207)

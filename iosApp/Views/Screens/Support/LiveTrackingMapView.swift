@@ -517,9 +517,11 @@ public struct LiveTrackingMapView: View {
     // Vị trí đã biết gần nhất của KTV từ technician_locations (đồng bộ 1:1 Android)
     @State private var techLastKnownCoordinate: CLLocationCoordinate2D? = nil
 
-    // Throttle cho việc gửi GPS thời gian thực lên Firestore
+    // Throttle cho việc gửi GPS thời gian thực lên Firestore & tích lũy mét chuẩn xác (1:1 Android)
     @State private var lastReportedLocation: CLLocationCoordinate2D? = nil
     @State private var lastReportedTime: Date = Date.distantPast
+    @State private var accumulatedTraveledMeters: Double = 0.0
+    @State private var hasSeededTraveledMeters: Bool = false
 
     @State private var mapPollTimer: Timer?
 
@@ -810,10 +812,16 @@ public struct LiveTrackingMapView: View {
             }
 
             if shouldReport {
-                lastReportedLocation = loc
+                if !hasSeededTraveledMeters {
+                    accumulatedTraveledMeters = max(accumulatedTraveledMeters, myTracking.traveledDistanceKm * 1000.0)
+                    hasSeededTraveledMeters = true
+                }
+                if stepMeters > 0 || lastReportedLocation == nil {
+                    lastReportedLocation = loc
+                }
                 lastReportedTime = now
-                let prevTraveled = myTracking.traveledDistanceKm
-                let nextTraveled = Double(round((prevTraveled + stepMeters / 1000.0) * 10) / 10)
+                accumulatedTraveledMeters += stepMeters
+                let nextTraveled = Double(round((accumulatedTraveledMeters / 1000.0) * 10) / 10)
                 let speedKmh: Float = clLoc.speed >= 0 ? Float(clLoc.speed * 3.6) : 0
                 let heading: Float = clLoc.course >= 0 ? Float(clLoc.course) : 0
 
