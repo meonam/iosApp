@@ -380,61 +380,7 @@ public struct AppSidebarDrawer: View {
                             }
                         }
 
-                        // --- NHÓM 2: QUẢN LÝ NHÂN SỰ & TỔ CHỨC / DANH BẠ NHÂN SỰ ---
-                        if canViewPersonnelSection {
-                            DrawerSectionHeader(
-                                title: isHelpdeskReadOnly ? "DANH BẠ NHÂN SỰ" : "QUẢN LÝ NHÂN SỰ & TỔ CHỨC",
-                                headerColor: isHelpdeskReadOnly ? Color(hex: "#0284C7") : Color(hex: "#6366F1"),
-                                isExpanded: $isPersonnelExpanded
-                            )
-                            if isPersonnelExpanded {
-                                VStack(spacing: 2) {
-                                    drawerItemRow(
-                                        title: isHelpdeskReadOnly ? "Danh bạ nhân sự (Chỉ xem)" : "Quản lý người dùng",
-                                        icon: isHelpdeskReadOnly ? "person.crop.rectangle.stack.fill" : "person.2.fill",
-                                        color: isHelpdeskReadOnly ? Color(hex: "#0284C7") : Color(hex: "#3B82F6"),
-                                        isSelected: currentDestination == .userManagement
-                                    ) {
-                                        onSelect(.userManagement)
-                                    }
-                                    if isAdmin || (isHelpDesk && allowHelpdeskUserManagement) {
-                                        drawerItemRow(
-                                            title: "Quản lý phòng ban",
-                                            icon: "building.2.fill",
-                                            color: Color(hex: "#818CF8"),
-                                            isSelected: currentDestination == .departmentManagement
-                                        ) {
-                                            onSelect(.departmentManagement)
-                                        }
-                                        drawerItemRow(
-                                            title: "Quản lý đơn vị",
-                                            icon: "building.columns.fill",
-                                            color: Color(hex: "#6366F1"),
-                                            isSelected: currentDestination == .unitManagement
-                                        ) {
-                                            onSelect(.unitManagement)
-                                        }
-                                        drawerItemRow(
-                                            title: "Quản lý khu vực",
-                                            icon: "map.circle.fill",
-                                            color: Color(hex: "#F59E0B"),
-                                            isSelected: currentDestination == .regionManagement
-                                        ) {
-                                            onSelect(.regionManagement)
-                                        }
-                                        drawerItemRow(
-                                            title: "Quản lý tổ nghiệp vụ",
-                                            icon: "person.3.fill",
-                                            color: Color(hex: "#8B5CF6"),
-                                            isSelected: currentDestination == .specialistTeams
-                                        ) {
-                                            onSelect(.specialistTeams)
-                                        }
-                                    }
-                                }
-                                .padding(.leading, 6)
-                            }
-                        }
+                        // Nhóm Quản lý Nhân sự & Tổ chức được gom tập trung trên Web Portal & Desktop (Phương án A)
 
                         // --- NHÓM 3: CHẤM CÔNG & ĐIỀU PHỐI (KTV, SỰ CỐ, CHUYÊN VIÊN, QUẢN LÝ) ---
                         if canViewAttendanceSection {
