@@ -85,10 +85,29 @@ public struct AddDeviceView: View {
         return viewModel.units.first ?? "Co.opMart Thắng Nhất"
     }
 
+    private var assetOwnerDepts: [String] {
+        let itSubKeys = ["helpdesk", "it tập trung", "it tap trung", "ittt", "phòng nghiệp vụ", "phong nghiep vu", "pnv"]
+        let filtered = viewModel.departments.filter { raw in
+            let low = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !low.isEmpty && low != "general" && !itSubKeys.contains(where: { low == $0 || low.contains($0) })
+        }
+        let base = filtered.isEmpty ? ["Phòng CNTT & CĐS"] : Array(Set(filtered))
+        return base.sorted { a, b in
+            let aIt = a.lowercased().contains("cntt") || a.lowercased() == "pcntt"
+            let bIt = b.lowercased().contains("cntt") || b.lowercased() == "pcntt"
+            if aIt != bIt { return aIt }
+            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+    }
+
     private var userPhongBan: String {
         let p = viewModel.user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !p.isEmpty && p.uppercased() != "ALL" { return p }
-        return viewModel.departments.first ?? "Phòng Kế Toán"
+        let low = p.lowercased()
+        let itSubKeys = ["helpdesk", "it tập trung", "it tap trung", "ittt", "phòng nghiệp vụ", "phong nghiep vu", "pnv"]
+        if !p.isEmpty && p.uppercased() != "ALL" && p.uppercased() != "GENERAL" && !itSubKeys.contains(where: { low == $0 || low.contains($0) }) {
+            return p
+        }
+        return assetOwnerDepts.first ?? "Phòng CNTT & CĐS"
     }
 
     private var isUnitStaffMode: Bool {
@@ -516,7 +535,7 @@ public struct AddDeviceView: View {
 
                 // Khi chọn Phòng ban cấp phát: cho phép chọn chính xác Phòng ban cấp (VD: Phòng CNTT, Hành chính, Kế toán...)
                 if selectedNguonGoc == DeviceOriginConstants.originDept {
-                    let deptList = Array(Set(viewModel.departments + [userPhongBan].filter { !$0.isEmpty })).sorted()
+                    let deptList = assetOwnerDepts
                     let activeDept = selectedIssuingDept.isEmpty ? userPhongBan : selectedIssuingDept
 
                     Text("Phòng ban cấp phát *")

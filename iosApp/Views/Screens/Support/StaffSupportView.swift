@@ -903,14 +903,7 @@ public struct CreateTicketSheetView: View {
                     Text("🟡 Cần gấp (4h)").tag("HIGH")
                     Text("🔴 Khẩn cấp (<1h)").tag("URGENT")
                 }
-            }
-
-            Section(header: Text("Thông tin thiết bị (nếu có)")) {
-                TextField("Mã thiết bị (Asset ID)", text: $assetId)
-                    .font(.system(size: 13.5))
-
-                TextField("Tên thiết bị (Model / Tên gọi)", text: $assetName)
-                    .font(.system(size: 13.5))
+                // Đã tách biệt Hỗ trợ trực tuyến & Quản lý Thiết bị: bỏ mục nhập thiết bị khi gửi yêu cầu hỗ trợ
             }
 
             Section(header: HStack {
