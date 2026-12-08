@@ -421,10 +421,7 @@ public struct DeviceTypeManagerView: View {
             ("SERVER", "Máy chủ (Server / Storage)"),
             ("UPS", "Bộ lưu điện (UPS)"),
             ("TIME_ATT", "Máy chấm công (Vân tay / FaceID)"),
-            ("CCTV", "Camera quan sát & an ninh (CCTV)"),
-            ("COLD_FREEZE", "Tủ đông / Tủ mát siêu thị"),
-            ("HVAC", "Máy lạnh / Điều hòa không khí"),
-            ("GENERATOR", "Máy phát điện / Trạm biến áp")
+            ("CCTV", "Camera quan sát & an ninh (CCTV)")
         ]
         self.types = defaultTypes.map { DeviceType(id: $0.id, name: $0.name) }
     }
