@@ -1,7 +1,7 @@
 import SwiftUI
 
-// MARK: - SPECIALIST TEAM DEFINITIONS (ĐỒNG BỘ 1:1 VỚI ANDROID SPECIALISTTEAMDEFAULTS)
-public let DEFAULT_SPECIALIST_TEAMS: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
+// MARK: - SPECIALIST TEAM DEFINITIONS (ĐỒNG BỘ ĐỘNG TỪ SERVER)
+public let DEFAULT_SPECIALIST_TEAMS: [SpecialistTeamInfo] = []
 
 // MARK: - DISPATCH TICKET SHEET (120Hz NATIVE LIST, KHÔNG GIẬT LAG, CHUYỂN TAB TỨC THÌ)
 public struct DispatchTicketSheet: View {
@@ -20,7 +20,7 @@ public struct DispatchTicketSheet: View {
     @State private var selectedTechName: String = ""
 
     // Specialist state
-    @State private var selectedSpecialistTeamId: String = "TO_KY_THUAT_UNG_DUNG"
+    @State private var selectedSpecialistTeamId: String = ""
     @State private var selectedApp: String = ""
     @State private var selectedSpecialistEmail: String = ""
     @State private var selectedSpecialistName: String = ""
@@ -34,7 +34,7 @@ public struct DispatchTicketSheet: View {
     // Snapshot cục bộ đã tính sẵn — chỉ cập nhật khi người dùng đổi bộ lọc hoặc dữ liệu nhân sự vừa tải xong
     @State private var ktvs: [KtvOnlineLocation] = []
     @State private var staff: [User] = []
-    @State private var teams: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
+    @State private var teams: [SpecialistTeamInfo] = []
     @State private var units: [DonVi] = []
     @State private var workloadMap: [String: Int] = [:]
     @State private var isLoadingList: Bool = false
@@ -78,12 +78,14 @@ public struct DispatchTicketSheet: View {
         _selectedSpecialistName = State(initialValue: ticket.isSpecialistAssigned ? ticket.assignedToName : "")
         if ticket.isSpecialistAssigned && !ticket.assignedDepartmentId.isEmpty {
             _selectedSpecialistTeamId = State(initialValue: ticket.assignedDepartmentId)
+        } else {
+            _selectedSpecialistTeamId = State(initialValue: viewModel.specialistTeams.first?.id ?? "")
         }
 
         // Snapshot sẵn dữ liệu đã có trong ViewModel để mở lên có danh sách ngay trong 0ms
         _ktvs = State(initialValue: viewModel.ktvTechnicians)
         _staff = State(initialValue: viewModel.allStaffList)
-        _teams = State(initialValue: viewModel.specialistTeams.isEmpty ? SpecialistTeamDefaults.TEAMS : viewModel.specialistTeams)
+        _teams = State(initialValue: viewModel.specialistTeams)
         _units = State(initialValue: viewModel.companyUnits)
         _workloadMap = State(initialValue: viewModel.getActiveWorkloadMap())
         _isLoadingList = State(initialValue: viewModel.ktvTechnicians.isEmpty && viewModel.allStaffList.isEmpty)
@@ -103,9 +105,8 @@ public struct DispatchTicketSheet: View {
         return sel.components(separatedBy: "-").first ?? ""
     }
 
-    private var currentSpecialistTeam: SpecialistTeamInfo {
-        let list = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
-        return list.first { $0.id.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame } ?? list[0]
+    private var currentSpecialistTeam: SpecialistTeamInfo? {
+        return teams.first { $0.id.caseInsensitiveCompare(selectedSpecialistTeamId) == .orderedSame } ?? teams.first
     }
 
     // MARK: - RECOMPUTE CACHED LISTS (CHỈ CHẠY KHI ĐỔI FILTER / DỮ LIỆU, KHÔNG CHẠY KHI CUỘN)
@@ -205,10 +206,10 @@ public struct DispatchTicketSheet: View {
 
     private func recomputeSpecialists() {
         let team = currentSpecialistTeam
-        let teamName = team.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let teamName = (team?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSelectedApp = selectedApp.trimmingCharacters(in: .whitespacesAndNewlines)
         let matchedAppGroup = !cleanSelectedApp.isEmpty
-            ? team.appGroups.first { $0.appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(cleanSelectedApp) == .orderedSame }
+            ? team?.appGroups.first { $0.appName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(cleanSelectedApp) == .orderedSame }
             : nil
         let appGroupEmails = Set(
             (matchedAppGroup?.memberEmails ?? [])
@@ -216,7 +217,7 @@ public struct DispatchTicketSheet: View {
                 .filter { $0.contains("@") }
         )
         let teamAllGroupEmails = Set(
-            team.appGroups
+            (team?.appGroups ?? [])
                 .flatMap { $0.memberEmails }
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 .filter { $0.contains("@") }
@@ -802,7 +803,7 @@ public struct DispatchTicketSheet: View {
     private var specialistHeaderControls: some View {
         let tealColor = colorScheme == .dark ? Color(hex: "#2DD4BF") : Color(hex: "#0D9488")
         let activeChipBg = colorScheme == .dark ? Color(hex: "#134E4A") : Color(hex: "#CCFBF1")
-        let teamList = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
+        let teamList = teams
 
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
@@ -881,7 +882,7 @@ public struct DispatchTicketSheet: View {
                         }
                         .buttonStyle(BorderlessButtonStyle())
 
-                        ForEach(currentSpecialistTeam.applications, id: \.self) { app in
+                        ForEach(currentSpecialistTeam?.applications ?? [], id: \.self) { app in
                             let isSel = selectedApp.caseInsensitiveCompare(app) == .orderedSame
                             Button(action: {
                                 if isSel {
@@ -929,7 +930,7 @@ public struct DispatchTicketSheet: View {
         let isTeamSelected = selectedSpecialistEmail.isEmpty
         return Button(action: {
             selectedSpecialistEmail = ""
-            selectedSpecialistName = "Tổ \(currentSpecialistTeam.name)"
+            selectedSpecialistName = "Tổ \(currentSpecialistTeam?.name ?? selectedSpecialistTeamId)"
         }) {
             HStack(spacing: 12) {
                 ZStack {
@@ -945,7 +946,7 @@ public struct DispatchTicketSheet: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text("Phân công chung cho cả \(currentSpecialistTeam.name)")
+                        Text("Phân công chung cho cả \(currentSpecialistTeam?.name ?? "Tổ chuyên môn")")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundColor(isTeamSelected ? tealColor : Color.appTextPrimary)
 
@@ -1142,10 +1143,10 @@ public struct DispatchTicketSheet: View {
                 effectiveTeamId = selectedSpecialistTeamId
             }
 
-            let teamList = teams.isEmpty ? SpecialistTeamDefaults.TEAMS : teams
+            let teamList = teams
             let effectiveTeamObj = teamList.first { $0.id.caseInsensitiveCompare(effectiveTeamId) == .orderedSame } ?? currentSpecialistTeam
             let resolvedName = SpecialistTeamDefaults.resolveTeamDisplayName(effectiveTeamId)
-            let effectiveTeamName = resolvedName.isEmpty ? effectiveTeamObj.name : resolvedName
+            let effectiveTeamName = resolvedName.isEmpty ? (effectiveTeamObj?.name ?? effectiveTeamId) : resolvedName
 
             viewModel.assignTicket(
                 ticketId: ticket.id,

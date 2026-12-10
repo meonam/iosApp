@@ -2414,7 +2414,7 @@ public class SupportViewModel: ObservableObject {
             }
 
             let teamDetail = !cleanTeam.isEmpty ? " (\(cleanTeam))" : ""
-            let finalDeptName = (isSpecialist && !cleanTeam.isEmpty) ? cleanTeam : (deptName.isEmpty ? "IT TẬP TRUNG" : deptName)
+            let finalDeptName = (isSpecialist && !cleanTeam.isEmpty) ? cleanTeam : deptName
 
             let techInfo: String
             if !techName.isEmpty {

@@ -174,40 +174,10 @@ public struct SpecialistTeamInfo: Identifiable, Hashable, Codable {
 }
 
 public struct SpecialistTeamDefaults {
-    public static let TEAMS: [SpecialistTeamInfo] = [
-        SpecialistTeamInfo(
-            teamId: "TO_HA_TANG_BAO_MAT",
-            teamName: "HẠ TẦNG MẠNG & BẢO MẬT",
-            applications: ["HẠ TẦNG & MẠNG", "AN NINH BẢO MẬT"],
-            description: "Chuyên trách hệ thống mạng, bảo mật, máy chủ hạ tầng"
-        ),
-        SpecialistTeamInfo(
-            teamId: "TO_KY_THUAT_UNG_DUNG",
-            teamName: "KỸ THUẬT ỨNG DỤNG",
-            applications: ["MMS (Kỹ thuật)", "ORACLE", "Văn phòng điện tử", "KHTV", "TOPOS"],
-            description: "Hỗ trợ kỹ thuật ứng dụng lõi, POS, CSDL Oracle"
-        ),
-        SpecialistTeamInfo(
-            teamId: "TO_PHAN_TICH_NGHIEP_VU",
-            teamName: "PHÂN TÍCH NGHIỆP VỤ",
-            applications: ["MMS (Nghiệp vụ)", "OMNI", "Nhập liệu tự động", "ERP MCS/Bách Hóa"],
-            description: "Nghiệp vụ MMS, bán lẻ OMNI, quy trình ERP"
-        ),
-        SpecialistTeamInfo(
-            teamId: "TO_NEN_TANG_DU_LIEU",
-            teamName: "NỀN TẢNG DỮ LIỆU",
-            applications: ["TOOLS NỘI BỘ", "REPORT TOOL"],
-            description: "Phân tích, báo cáo dữ liệu và công cụ nội bộ"
-        ),
-        SpecialistTeamInfo(
-            teamId: "TO_RND_CONG_NGHE",
-            teamName: "NGHIÊN CỨU VÀ PHÁT TRIỂN CÔNG NGHỆ",
-            applications: ["CHƯƠNG TRÌNH ĐẶT HÀNG OMS", "CHƯƠNG TRÌNH ĐẶT HÀNG D&F", "APP CHÀO HÀNG ONLINE"],
-            description: "Ứng dụng di động, OMS, thương mại điện tử R&D"
-        )
-    ]
+    // Dữ liệu Tổ nghiệp vụ được đồng bộ hoàn toàn từ Server; không hardcode mảng tĩnh cục bộ
+    public static let TEAMS: [SpecialistTeamInfo] = []
 
-    public static let ALL_APPLICATIONS: [String] = Array(Set(TEAMS.flatMap { $0.applications })).sorted()
+    public static let ALL_APPLICATIONS: [String] = []
 
     public static func getApplicationsForTeam(teamName: String) -> [String] {
         let team = TEAMS.first {
@@ -243,20 +213,14 @@ public struct SpecialistTeamDefaults {
 
         if let found = TEAMS.first(where: {
             $0.teamId.caseInsensitiveCompare(t) == .orderedSame ||
-            $0.teamName.caseInsensitiveCompare(t) == .orderedSame ||
-            $0.teamId.localizedCaseInsensitiveContains(t) ||
-            t.localizedCaseInsensitiveContains($0.teamId) ||
-            $0.teamName.localizedCaseInsensitiveContains(t)
+            $0.teamName.caseInsensitiveCompare(t) == .orderedSame
         }) {
             return found.teamName
         }
 
-        let upper = t.uppercased()
-        if upper.contains("HA_TANG") || upper.contains("HẠ TẦNG") { return "HẠ TẦNG MẠNG & BẢO MẬT" }
-        if upper.contains("KY_THUAT") || upper.contains("KỸ THUẬT") { return "KỸ THUẬT ỨNG DỤNG" }
-        if upper.contains("PHAN_TICH") || upper.contains("PHÂN TÍCH") { return "PHÂN TÍCH NGHIỆP VỤ" }
-        if upper.contains("NEN_TANG") || upper.contains("NỀN TẢNG") { return "NỀN TẢNG DỮ LIỆU" }
-        if upper.contains("RND") || upper.contains("NGHIÊN CỨU") || upper.contains("CONG_NGHE") { return "NGHIÊN CỨU VÀ PHÁT TRIỂN CÔNG NGHỆ" }
+        if t.uppercased().hasPrefix("TO_") {
+            return String(t.dropFirst(3)).replacingOccurrences(of: "_", with: " ")
+        }
 
         return t
     }

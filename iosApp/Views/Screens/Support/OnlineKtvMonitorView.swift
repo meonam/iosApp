@@ -1296,7 +1296,7 @@ public struct OnlineKtvMonitorView: View {
                             .cornerRadius(4)
                     }
 
-                    Text("🎯 \(violator.maKhuVuc.isEmpty ? "Chưa gán" : TicketChatDetailView.formatClusterOrTeamName(violator.maKhuVuc)) • 🏢 \(violator.unitName.isEmpty ? "IT TẬP TRUNG" : violator.unitName)" + (!violator.phone.isEmpty ? " • 📞 \(violator.phone)" : ""))
+                    Text("🎯 \(violator.maKhuVuc.isEmpty ? "Chưa gán" : TicketChatDetailView.formatClusterOrTeamName(violator.maKhuVuc)) • 🏢 \(violator.unitName.isEmpty ? "Chưa gán" : violator.unitName)" + (!violator.phone.isEmpty ? " • 📞 \(violator.phone)" : ""))
                         .font(.system(size: 11))
                         .foregroundColor(Color.appTextSecondary)
                 }
