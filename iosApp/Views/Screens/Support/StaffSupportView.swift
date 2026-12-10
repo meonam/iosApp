@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 // MARK: - MÀN HÌNH HỖ TRỢ KỸ THUẬT DÀNH CHO NHÂN VIÊN (ĐỒNG BỘ 1:1 VỚI STAFFSUPPORTSCREEN.KT TRÊN ANDROID)
 public struct StaffSupportView: View {
@@ -953,32 +954,9 @@ public struct CreateTicketSheetView: View {
                 .background(Color(.tertiarySystemFill))
                 .cornerRadius(5)
             }) {
-                // 1. Đơn vị / Vị trí yêu cầu (Gom gọn trong 1 ô duy nhất - Cố định tài khoản)
-                HStack(spacing: 8) {
-                    Image(systemName: "mappin.and.ellipse")
-                        .foregroundColor(Color.appPrimaryPink)
-                        .font(.system(size: 14))
-                        .frame(width: 20)
+                // Đã ẩn mục Đơn vị / Chi nhánh cố định tài khoản để form gọn gàng (tự gắn ngầm donVi + fallback GPS nếu trống)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Đơn vị / Chi nhánh")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                        Text(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có đơn vị được gán cho tài khoản" : donVi)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(donVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-                .padding(.vertical, 2)
-
-                // 2. Số điện thoại liên hệ (Cố định tài khoản)
+                // Số điện thoại liên hệ (Cố định tài khoản)
                 HStack(spacing: 8) {
                     Image(systemName: "phone.fill")
                         .foregroundColor(Color(hex: "#10B981"))
@@ -1227,7 +1205,18 @@ public struct CreateTicketSheetView: View {
                 }
             }
 
-            // 3. Tạo ticket trên Firestore
+            // 3. Tạo ticket trên Firestore (tự động gắn tọa độ GPS dự phòng nếu tài khoản trống đơn vị)
+            let trimmedDonVi = donVi.trimmingCharacters(in: .whitespacesAndNewlines)
+            var fallbackLat = 0.0
+            var fallbackLng = 0.0
+            var finalDonVi = trimmedDonVi
+            if finalDonVi.isEmpty, let coord = CLLocationManager().location?.coordinate {
+                fallbackLat = coord.latitude
+                fallbackLng = coord.longitude
+                if fallbackLat != 0.0 || fallbackLng != 0.0 {
+                    finalDonVi = String(format: "GPS (%.5f, %.5f)", fallbackLat, fallbackLng)
+                }
+            }
             supportVM.createTicket(
                 subject: subject.trimmingCharacters(in: .whitespacesAndNewlines),
                 message: message.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1237,9 +1226,9 @@ public struct CreateTicketSheetView: View {
                 assetName: assetName.trimmingCharacters(in: .whitespacesAndNewlines),
                 phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
                 images: uploadedImageUrls,
-                donVi: donVi.trimmingCharacters(in: .whitespacesAndNewlines),
-                gpsLat: 0.0,
-                gpsLng: 0.0,
+                donVi: finalDonVi,
+                gpsLat: fallbackLat,
+                gpsLng: fallbackLng,
                 scope: ticketScope,
                 attachments: uploadedAttachments,
                 assignedApplication: selectedApplication.trimmingCharacters(in: .whitespacesAndNewlines),
