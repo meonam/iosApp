@@ -559,97 +559,107 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                // 2. Nút Gọi thoại trực tiếp giữa Người tạo <-> KTV (P2P In-App) — chặn tự gọi cho chính mình
-                let callTargetEmail = (isCreator ? currentTicket.assignedToEmail : currentTicket.creatorEmail)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                let myLowerEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let isSelfTarget = !callTargetEmail.isEmpty && callTargetEmail.lowercased() == myLowerEmail
-                let callTargetName = isCreator
-                    ? (currentTicket.assignedToName.isEmpty ? "Kỹ thuật viên" : currentTicket.assignedToName)
-                    : (currentTicket.creatorName.isEmpty ? "Người gửi yêu cầu" : currentTicket.creatorName)
-
-                if !callTargetEmail.isEmpty && !isSelfTarget && !isClosed {
-                    Button(action: {
-                        WebRtcCallManager.shared.companyId = viewModel.companyId
-                        WebRtcCallManager.shared.idToken = viewModel.idToken
-                        WebRtcCallManager.shared.startCall(
-                            targetEmail: callTargetEmail,
-                            targetName: callTargetName,
-                            callerName: viewModel.user.fullName,
-                            callerEmail: viewModel.user.email,
-                            callerRole: viewModel.user.role,
-                            ticketId: currentTicket.id
-                        )
-                        showCallView = true
-                    }) {
-                        Image(systemName: "phone.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color(hex: "#38BDF8"))
-                            .clipShape(Circle())
-                            .contentShape(Rectangle())
-                    }
-                }
-
-                // 3. Nút Gọi thoại Trực ban HelpDesk hoặc Quản trị viên (Admin)
+                // 2. Nút Gọi thoại nội bộ P2P thông minh theo vai trò (Đồng bộ 100% với Web, Desktop & Android)
                 if !isClosed {
-                    Menu {
-                        Button(action: {
-                            WebRtcCallManager.shared.companyId = viewModel.companyId
-                            WebRtcCallManager.shared.idToken = viewModel.idToken
-                            WebRtcCallManager.shared.startSmartQueueCall(
-                                companyId: viewModel.companyId,
-                                callerEmail: viewModel.user.email,
-                                callerName: viewModel.user.fullName,
-                                callerRole: viewModel.user.role,
-                                ticketId: ticket.id,
-                                targetGroup: "HELPDESK"
-                            )
-                            showCallView = true
-                        }) {
-                            Label("Gọi Trực ban HelpDesk", systemImage: "headphones")
-                        }
+                    let myLowerEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let isAdminRole = viewModel.user.isAdmin || viewModel.user.isSuperAdmin
+                    let isHelpDeskRole = !isAdminRole && viewModel.user.isHelpDesk
+                    let isViewerTechOrSpec = isAssignedTech || viewModel.user.isTechnician || viewModel.user.isSpecialist
 
-                        Button(action: {
-                            WebRtcCallManager.shared.companyId = viewModel.companyId
-                            WebRtcCallManager.shared.idToken = viewModel.idToken
-                            WebRtcCallManager.shared.startSmartQueueCall(
-                                companyId: viewModel.companyId,
-                                callerEmail: viewModel.user.email,
-                                callerName: viewModel.user.fullName,
-                                callerRole: viewModel.user.role,
-                                ticketId: ticket.id,
-                                targetGroup: "ADMIN"
-                            )
-                            showCallView = true
-                        }) {
-                            Label("Gọi Quản trị viên (Admin)", systemImage: "shield.lefthalf.filled")
-                        }
+                    let techEmail = currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let techName = currentTicket.assignedToName.isEmpty ? "Kỹ thuật viên" : currentTicket.assignedToName
+                    let techLabel = currentTicket.assignedRole.uppercased().contains("SPECIALIST") ? "Chuyên viên" : "KTV"
+                    let canCallTech = !techEmail.isEmpty && techEmail != myLowerEmail && !isViewerTechOrSpec
 
-                        Button(action: {
-                            WebRtcCallManager.shared.companyId = viewModel.companyId
-                            WebRtcCallManager.shared.idToken = viewModel.idToken
-                            WebRtcCallManager.shared.startSmartQueueCall(
-                                companyId: viewModel.companyId,
-                                callerEmail: viewModel.user.email,
-                                callerName: viewModel.user.fullName,
-                                callerRole: viewModel.user.role,
-                                ticketId: ticket.id,
-                                targetGroup: "ALL"
-                            )
-                            showCallView = true
-                        }) {
-                            Label("Gọi Tổng đài chung (HelpDesk & Admin)", systemImage: "phone.connection")
+                    let creatorEmail = currentTicket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let creatorName = currentTicket.creatorName.isEmpty ? "Người gửi yêu cầu" : currentTicket.creatorName
+                    let canCallCreator = !creatorEmail.isEmpty && creatorEmail != myLowerEmail && !isCreator
+
+                    let canCallHelpDesk = !isHelpDeskRole
+                    let canCallAdmin = !isAdminRole
+
+                    if canCallTech || canCallCreator || canCallHelpDesk || canCallAdmin {
+                        Menu {
+                            if canCallTech {
+                                Button(action: {
+                                    WebRtcCallManager.shared.companyId = viewModel.companyId
+                                    WebRtcCallManager.shared.idToken = viewModel.idToken
+                                    WebRtcCallManager.shared.startCall(
+                                        targetEmail: techEmail,
+                                        targetName: techName,
+                                        callerName: viewModel.user.fullName,
+                                        callerEmail: viewModel.user.email,
+                                        callerRole: viewModel.user.role,
+                                        ticketId: currentTicket.id
+                                    )
+                                    showCallView = true
+                                }) {
+                                    Label("Gọi \(techLabel) (\(techName))", systemImage: "wrench.and.screwdriver.fill")
+                                }
+                            }
+
+                            if canCallCreator {
+                                Button(action: {
+                                    WebRtcCallManager.shared.companyId = viewModel.companyId
+                                    WebRtcCallManager.shared.idToken = viewModel.idToken
+                                    WebRtcCallManager.shared.startCall(
+                                        targetEmail: creatorEmail,
+                                        targetName: creatorName,
+                                        callerName: viewModel.user.fullName,
+                                        callerEmail: viewModel.user.email,
+                                        callerRole: viewModel.user.role,
+                                        ticketId: currentTicket.id
+                                    )
+                                    showCallView = true
+                                }) {
+                                    Label("Gọi Người gửi (\(creatorName))", systemImage: "phone.fill")
+                                }
+                            }
+
+                            if canCallHelpDesk {
+                                Button(action: {
+                                    WebRtcCallManager.shared.companyId = viewModel.companyId
+                                    WebRtcCallManager.shared.idToken = viewModel.idToken
+                                    WebRtcCallManager.shared.startSmartQueueCall(
+                                        companyId: viewModel.companyId,
+                                        callerEmail: viewModel.user.email,
+                                        callerName: viewModel.user.fullName,
+                                        callerRole: viewModel.user.role,
+                                        ticketId: ticket.id,
+                                        targetGroup: "HELPDESK"
+                                    )
+                                    showCallView = true
+                                }) {
+                                    Label("Gọi HelpDesk", systemImage: "headphones")
+                                }
+                            }
+
+                            if canCallAdmin {
+                                Button(action: {
+                                    WebRtcCallManager.shared.companyId = viewModel.companyId
+                                    WebRtcCallManager.shared.idToken = viewModel.idToken
+                                    WebRtcCallManager.shared.startSmartQueueCall(
+                                        companyId: viewModel.companyId,
+                                        callerEmail: viewModel.user.email,
+                                        callerName: viewModel.user.fullName,
+                                        callerRole: viewModel.user.role,
+                                        ticketId: ticket.id,
+                                        targetGroup: "ADMIN"
+                                    )
+                                    showCallView = true
+                                }) {
+                                    Label("Gọi Admin", systemImage: "shield.lefthalf.filled")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color(hex: "#38BDF8"))
+                                .clipShape(Circle())
+                                .contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: "headphones")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color(hex: "#FBBF24"))
-                            .clipShape(Circle())
-                            .contentShape(Rectangle())
                     }
                 }
 
