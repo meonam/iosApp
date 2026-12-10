@@ -856,7 +856,7 @@ public struct LiquidationRequestView: View {
         let code = "TL-\(df.string(from: Date()))-\(Int.random(in: 100...999))"
         let targetDonVi = user.donVi.isEmpty ? (staged.first?.tenDonVi ?? "Đơn vị") : user.donVi
         let depts = Array(Set(staged.compactMap { $0.phongBan?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).joined(separator: ", ")
-        let targetPb = depts.isEmpty ? (user.departmentId.isEmpty ? user.phongBan : user.departmentId) : depts
+        let targetPb = depts.isEmpty ? (user.departmentId.isEmpty ? user.donVi : user.departmentId) : depts
         let cleanTitle = formTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "Đề nghị thanh lý \(staged.count) thiết bị — \(targetDonVi)"
             : formTitle.trimmingCharacters(in: .whitespacesAndNewlines)
