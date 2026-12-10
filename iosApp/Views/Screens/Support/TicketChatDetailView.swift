@@ -569,7 +569,7 @@ public struct TicketChatDetailView: View {
                     let techEmail = currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     let techName = currentTicket.assignedToName.isEmpty ? "Kỹ thuật viên" : currentTicket.assignedToName
                     let techLabel = currentTicket.assignedRole.uppercased().contains("SPECIALIST") ? "Chuyên viên" : "KTV"
-                    let canCallTech = !techEmail.isEmpty && techEmail != myLowerEmail && !isViewerTechOrSpec
+                    let canCallTech = !techEmail.isEmpty && techEmail != myLowerEmail && (!isViewerTechOrSpec || isCreator)
 
                     let creatorEmail = currentTicket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     let creatorName = currentTicket.creatorName.isEmpty ? "Người gửi yêu cầu" : currentTicket.creatorName

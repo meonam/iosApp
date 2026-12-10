@@ -214,8 +214,9 @@ public struct User: Identifiable, Codable, Hashable {
     /// Quyền tạo yêu cầu hỗ trợ mới: Chỉ dành cho Nhân viên (Staff/User) và Quản lý phòng ban (Manager).
     /// Admin, HelpDesk, Kỹ thuật viên (KTV), và Chuyên viên nghiệp vụ KHÔNG được tạo phiếu mới (chỉ nhận và xử lý điều phối).
     /// Đồng bộ chuẩn xác 1:1 với MainActivity.kt (Android), SupportTicketList.tsx (Web), và SupportScreen.kt (Desktop).
+    /// Cho phép Nhân viên, Quản lý, KTV (khóa gửi Chuyên viên) và Chuyên viên (khóa gửi KTV) tạo phiếu yêu cầu mới.
     public var canCreateTicket: Bool {
-        return !isSuperAdmin && !isAdmin && !isHelpDesk && !isTechnician && !isSpecialist
+        return !isSuperAdmin && !isAdmin && !isHelpDesk
     }
 
     public var roleTitle: String {

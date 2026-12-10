@@ -748,6 +748,12 @@ public struct CreateTicketSheetView: View {
             let u = authViewModel?.currentUser ?? supportVM.user
             phone = u.phone
             donVi = u.donVi
+            if u.isTechnician {
+                ticketScope = "DEPARTMENT"
+                if category == "HARDWARE" { category = "SOFTWARE" }
+            } else if u.isSpecialist {
+                ticketScope = "UNIT"
+            }
             if !initialAssetId.isEmpty {
                 assetId = initialAssetId
             }
@@ -779,65 +785,91 @@ public struct CreateTicketSheetView: View {
     private var step0View: some View {
         Form {
             Section(header: Text("Bộ phận tiếp nhận hỗ trợ (*)")) {
-                HStack(spacing: 8) {
-                    Button(action: { ticketScope = "UNIT" }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "bicycle")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(ticketScope == "UNIT" ? .blue : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("KTV Đơn vị")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(ticketScope == "UNIT" ? .blue : .primary)
-                                    .lineLimit(1)
-                                Text("Đến đơn vị/Từ xa")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
-                        .background(ticketScope == "UNIT" ? Color.blue.opacity(0.10) : Color(.secondarySystemGroupedBackground))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(ticketScope == "UNIT" ? Color.blue : Color(.separator), lineWidth: ticketScope == "UNIT" ? 1.5 : 0.8)
-                        )
-                        .cornerRadius(8)
-                    }
-                    .buttonStyle(PlainButtonStyle())
+                let currentActor = authViewModel?.currentUser ?? supportVM.user
+                let lockedScope: String? = currentActor.isTechnician ? "DEPARTMENT" : (currentActor.isSpecialist ? "UNIT" : nil)
+                let unitDisabled = lockedScope == "DEPARTMENT"
+                let deptDisabled = lockedScope == "UNIT"
 
-                    Button(action: {
-                        ticketScope = "DEPARTMENT"
-                        if category == "HARDWARE" { category = "SOFTWARE" }
-                    }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "building.2.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(ticketScope == "DEPARTMENT" ? .purple : .secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Chuyên viên phòng ban")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(ticketScope == "DEPARTMENT" ? .purple : .primary)
-                                    .lineLimit(2)
-                                Text("Khối ứng dụng")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let locked = lockedScope {
+                        HStack {
+                            Spacer()
+                            Text(locked == "DEPARTMENT" ? "🔒 KTV → Chuyên viên" : "🔒 Chuyên viên → KTV")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#92400E"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: "#FFFBEB"))
+                                .cornerRadius(999)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
-                        .background(ticketScope == "DEPARTMENT" ? Color.purple.opacity(0.10) : Color(.secondarySystemGroupedBackground))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(ticketScope == "DEPARTMENT" ? Color.purple : Color(.separator), lineWidth: ticketScope == "DEPARTMENT" ? 1.5 : 0.8)
-                        )
-                        .cornerRadius(8)
                     }
-                    .buttonStyle(PlainButtonStyle())
+
+                    HStack(spacing: 8) {
+                        Button(action: { if !unitDisabled { ticketScope = "UNIT" } }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "bicycle")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(unitDisabled ? .secondary.opacity(0.45) : (ticketScope == "UNIT" ? .blue : .secondary))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("KTV Đơn vị")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(unitDisabled ? .secondary : (ticketScope == "UNIT" ? .blue : .primary))
+                                        .lineLimit(1)
+                                    Text(unitDisabled ? "Không gửi cùng khối KTV" : "Đến đơn vị/Từ xa")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
+                            .background(unitDisabled ? Color(.tertiarySystemGroupedBackground) : (ticketScope == "UNIT" ? Color.blue.opacity(0.10) : Color(.secondarySystemGroupedBackground)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(unitDisabled ? Color(.separator) : (ticketScope == "UNIT" ? Color.blue : Color(.separator)), lineWidth: ticketScope == "UNIT" ? 1.5 : 0.8)
+                            )
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(unitDisabled)
+                        .opacity(unitDisabled ? 0.55 : 1.0)
+
+                        Button(action: {
+                            if !deptDisabled {
+                                ticketScope = "DEPARTMENT"
+                                if category == "HARDWARE" { category = "SOFTWARE" }
+                            }
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "building.2.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(deptDisabled ? .secondary.opacity(0.45) : (ticketScope == "DEPARTMENT" ? .purple : .secondary))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Chuyên viên phòng ban")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(deptDisabled ? .secondary : (ticketScope == "DEPARTMENT" ? .purple : .primary))
+                                        .lineLimit(2)
+                                    Text(deptDisabled ? "Không gửi cùng khối CV" : "Khối ứng dụng")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
+                            .background(deptDisabled ? Color(.tertiarySystemGroupedBackground) : (ticketScope == "DEPARTMENT" ? Color.purple.opacity(0.10) : Color(.secondarySystemGroupedBackground)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(deptDisabled ? Color(.separator) : (ticketScope == "DEPARTMENT" ? Color.purple : Color(.separator)), lineWidth: ticketScope == "DEPARTMENT" ? 1.5 : 0.8)
+                            )
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(deptDisabled)
+                        .opacity(deptDisabled ? 0.55 : 1.0)
+                    }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
                 .listRowBackground(Color.clear)
