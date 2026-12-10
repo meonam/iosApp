@@ -477,17 +477,23 @@ public struct TicketChatDetailView: View {
             )
         }
         .confirmationDialog("Điều chỉnh Mức độ ưu tiên (SLA)", isPresented: $showChangePriorityDialog, titleVisibility: .visible) {
-            Button("🔴 Khẩn cấp (Urgent)") {
-                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "urgent")
+            let slaCfg = LiveSlaConfigHolder.current
+            let fmtSla: (Int) -> String = { m in
+                if m >= 60 && m % 60 == 0 { return "\(m / 60)h" }
+                if m >= 60 { return "\(m / 60)h\(m % 60)p" }
+                return "\(m)p"
             }
-            Button("🟠 Cần gấp (High)") {
-                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "high")
+            Button("🔴 Khẩn cấp (P1 - \(fmtSla(slaCfg.resolveMinutesUrgent)))") {
+                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "URGENT")
             }
-            Button("🔵 Thường (Normal)") {
-                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "normal")
+            Button("🟠 Cần gấp (P2 - \(fmtSla(slaCfg.resolveMinutesHigh)))") {
+                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "HIGH")
             }
-            Button("⚪ Thấp (Low)") {
-                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "low")
+            Button("🟢 Bình thường (P3 - \(fmtSla(slaCfg.resolveMinutesNormal)))") {
+                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "NORMAL")
+            }
+            Button("⚪ Thấp (P4 - \(fmtSla(slaCfg.resolveMinutesLow)))") {
+                viewModel.updateTicketPriority(ticketId: currentTicket.id, newPriority: "LOW")
             }
             Button("Hủy", role: .cancel) {}
         }
@@ -2893,22 +2899,22 @@ public struct TicketChatDetailView: View {
 
     // MARK: - HELPERS
     private func priorityColor(_ p: String) -> Color {
-        switch p.lowercased() {
-        case "urgent": return Color(hex: "#DC2626")
-        case "high":   return Color(hex: "#EA580C")
-        case "normal": return Color(hex: "#2563EB")
-        case "low":    return Color(hex: "#6B7280")
-        default:       return Color(hex: "#2563EB")
+        switch p.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "URGENT", "CRITICAL": return Color(hex: "#DC2626")
+        case "HIGH":               return Color(hex: "#EA580C")
+        case "NORMAL":             return Color(hex: "#2563EB")
+        case "LOW":                return Color(hex: "#6B7280")
+        default:                   return Color(hex: "#2563EB")
         }
     }
 
     private func priorityLabel(_ p: String) -> String {
-        switch p.lowercased() {
-        case "urgent": return "Khẩn cấp"
-        case "high":   return "Cần gấp"
-        case "normal": return "Thường"
-        case "low":    return "Thấp"
-        default:       return p.isEmpty ? "Thường" : p.uppercased()
+        switch p.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "URGENT", "CRITICAL": return "Khẩn cấp"
+        case "HIGH":               return "Cần gấp"
+        case "NORMAL":             return "Thường"
+        case "LOW":                return "Thấp"
+        default:                   return p.isEmpty ? "Thường" : p.uppercased()
         }
     }
 

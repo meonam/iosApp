@@ -572,7 +572,7 @@ public class ShiftViewModel: ObservableObject {
                     employeeName: fullName.isEmpty ? id : fullName.uppercased(),
                     days: [:],
                     maKhuVuc: maKhuVuc,
-                    donVi: dv.isEmpty ? "IT TẬP TRUNG" : dv,
+                    donVi: dv,
                     employeeEmail: email
                 ))
             }

@@ -127,7 +127,7 @@ class KtvMapAnnotation: NSObject, MKAnnotation {
     var subtitle: String? {
         let status = ktv.isOnline ? "🟢 Trực tuyến" : "⚪ Ngoại tuyến"
         let role = ktv.isSpecialist ? "Chuyên viên" : "KTV"
-        let unit = ktv.unitName.isEmpty ? "IT TẬP TRUNG" : ktv.unitName
+        let unit = ktv.unitName.isEmpty ? "Chưa gán" : ktv.unitName
         let phone = ktv.phone.isEmpty ? "" : " • 📞 \(ktv.phone)"
         return "\(role) • \(unit) • \(status)\(phone)"
     }
@@ -1199,7 +1199,7 @@ public struct OnlineKtvMonitorView: View {
                         .background(Color.dynamic(light: "#E0F2FE", dark: "#0C4A6E"))
                         .cornerRadius(4)
 
-                    Text("🏢 \(ktv.unitName.isEmpty ? "IT TẬP TRUNG" : ktv.unitName)")
+                    Text("🏢 \(ktv.unitName.isEmpty ? "Chưa gán" : ktv.unitName)")
                         .font(.system(size: 11))
                         .foregroundColor(Color.appTextSecondary)
                         .lineLimit(1)
@@ -1438,7 +1438,7 @@ struct KtvDetailSheet: View {
                     detailRow(icon: "creditcard", title: "Mã nhân viên", value: ktv.mnvDisplay)
                     detailRow(icon: "envelope", title: "Email", value: ktv.email)
                     detailRow(icon: "phone", title: "Số điện thoại", value: ktv.phone.isEmpty ? "Chưa cập nhật" : ktv.phone)
-                    detailRow(icon: "building.2", title: "Đơn vị", value: ktv.unitName.isEmpty ? "IT TẬP TRUNG" : ktv.unitName)
+                    detailRow(icon: "building.2", title: "Đơn vị", value: ktv.unitName.isEmpty ? "Chưa gán" : ktv.unitName)
                     detailRow(icon: "mappin.and.ellipse", title: "Cụm / Khu vực", value: ktv.maKhuVuc.isEmpty ? "Chưa gán" : ktv.maKhuVuc)
                     detailRow(icon: "calendar", title: "Ca trực hôm nay", value: ktv.todayShiftCode.isEmpty ? "Chưa xếp ca" : "Ca \(ktv.todayShiftCode)")
                     if ktv.trackingStatus == "EN_ROUTE" && !ktv.activeTicketCode.isEmpty {

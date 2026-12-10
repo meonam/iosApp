@@ -603,17 +603,20 @@ public struct HomeScreenView: View {
                         return "🏢 Đơn vị: \(cleanDv.isEmpty ? "Phòng Helpdesk" : cleanDv)"
                     }
                     if u.isSpecialist {
-                        let baseDept = (!cleanDept.isEmpty && cleanDept.uppercased() != "ITTT" && cleanDept.uppercased() != "HELPDESK") ? cleanDept : "Phòng nghiệp vụ"
+                        let baseDept = !cleanDept.isEmpty ? cleanDept : (!cleanDv.isEmpty ? cleanDv : "Phòng nghiệp vụ")
                         if !cleanTeam.isEmpty {
                             return "🏢 Đơn vị: \(baseDept) - \(cleanTeam)"
                         }
-                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? baseDept : cleanDv)"
+                        return "🏢 Đơn vị: \(baseDept)"
                     }
                     if u.isTechnician {
-                        if !cleanCluster.isEmpty {
-                            return "🏢 Đơn vị: IT TẬP TRUNG - \(cleanCluster)"
+                        let baseDept = !cleanDv.isEmpty ? cleanDv : cleanDept
+                        if !baseDept.isEmpty && !cleanCluster.isEmpty {
+                            return "🏢 Đơn vị: \(baseDept) - \(cleanCluster)"
                         }
-                        return "🏢 Đơn vị: \(cleanDv.isEmpty ? "IT TẬP TRUNG" : cleanDv)"
+                        if !baseDept.isEmpty { return "🏢 Đơn vị: \(baseDept)" }
+                        if !cleanCluster.isEmpty { return "🏢 Đơn vị: \(cleanCluster)" }
+                        return "🏢 Đơn vị: Chưa gán"
                     }
                     // Người dùng tại đơn vị: chỉ giữ đúng tên đơn vị (VD: CO.OPMART BẾN TRE)
                     return "🏢 Đơn vị: \(cleanDv.isEmpty ? "Chưa gán" : cleanDv)"

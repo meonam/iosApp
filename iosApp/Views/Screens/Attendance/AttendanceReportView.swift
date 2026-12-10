@@ -639,7 +639,7 @@ public struct AttendanceReportView: View {
                     }
                 }
 
-                let dName = tech.departmentName.isEmpty ? "IT TẬP TRUNG" : tech.departmentName
+                let dName = tech.departmentName.isEmpty ? "Chưa gán" : tech.departmentName
                 Text("\(dName) • \(tech.totalDays) ngày công (\(String(format: "%.1fh", tech.totalHours)))")
                     .font(.system(size: 11))
                     .foregroundColor(.gray)

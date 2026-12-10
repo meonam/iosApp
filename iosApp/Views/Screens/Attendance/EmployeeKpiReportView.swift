@@ -9,9 +9,9 @@ public struct EmployeeKpiRow: Identifiable {
     public var employeeName: String = ""
     public var email: String = ""
     public var phone: String = ""
-    public var donVi: String = "IT TẬP TRUNG"
-    public var maKhuVuc: String = "HCM_1"
-    public var departmentName: String = "Kỹ thuật IT"
+    public var donVi: String = ""
+    public var maKhuVuc: String = ""
+    public var departmentName: String = ""
     public var totalTickets: Int = 0
     public var p1OnTimeCount: Int = 0
     public var p1OnTimeRate: Double = 100.0
@@ -676,9 +676,9 @@ public struct EmployeeKpiReportView: View {
                     employeeName: (o["employeeName"] as? String) ?? "",
                     email: (o["email"] as? String) ?? "",
                     phone: (o["phone"] as? String) ?? "",
-                    donVi: (o["donVi"] as? String) ?? "IT TẬP TRUNG",
+                    donVi: (o["donVi"] as? String) ?? "",
                     maKhuVuc: (o["maKhuVuc"] as? String) ?? "",
-                    departmentName: (o["departmentName"] as? String) ?? "Kỹ thuật IT",
+                    departmentName: (o["departmentName"] as? String) ?? "",
                     totalTickets: (o["totalTickets"] as? NSNumber)?.intValue ?? 0,
                     p1OnTimeCount: (o["p1OnTimeCount"] as? NSNumber)?.intValue ?? 0,
                     p1OnTimeRate: (o["p1OnTimeRate"] as? NSNumber)?.doubleValue ?? 100.0,
@@ -880,10 +880,10 @@ public struct EmployeeKpiReportView: View {
                     role: DatabaseHelper.getFirstNonEmptyString(f, keys: ["role", "vaiTro"]),
                     phone: DatabaseHelper.getFirstNonEmptyString(f, keys: ["phone", "soDienThoai"]),
                     maNhanVien: mnv,
-                    donVi: { let d = DatabaseHelper.getFirstNonEmptyString(f, keys: ["donVi", "tenDonVi"]); return d.isEmpty ? "IT TẬP TRUNG" : d }(),
-                    maKhuVuc: { let k = DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]); return k.isEmpty ? "HCM_1" : k }(),
+                    donVi: DatabaseHelper.getFirstNonEmptyString(f, keys: ["donVi", "tenDonVi"]),
+                    maKhuVuc: DatabaseHelper.getString(f["maKhuVuc"] as? [String: Any]),
                     departmentId: DatabaseHelper.getFirstNonEmptyString(f, keys: ["departmentId", "phongBan"]),
-                    departmentName: { let d = DatabaseHelper.getFirstNonEmptyString(f, keys: ["departmentName", "phongBan", "departmentId"]); return d.isEmpty ? "Kỹ thuật IT" : d }(),
+                    departmentName: DatabaseHelper.getFirstNonEmptyString(f, keys: ["departmentName", "phongBan", "departmentId"]),
                     toNghiepVu: DatabaseHelper.getString(f["toNghiepVu"] as? [String: Any]),
                     isExemptedForMonth: isExempt
                 ))
@@ -1153,9 +1153,9 @@ public struct EmployeeKpiReportView: View {
                 employeeName: empName,
                 email: em,
                 phone: u?.phone ?? "",
-                donVi: u?.donVi ?? "IT TẬP TRUNG",
-                maKhuVuc: u?.maKhuVuc ?? "HCM_1",
-                departmentName: u?.departmentName ?? "Kỹ thuật IT",
+                donVi: u?.donVi ?? "",
+                maKhuVuc: u?.maKhuVuc ?? "",
+                departmentName: u?.departmentName ?? "",
                 totalTickets: totalT,
                 p1OnTimeCount: p1On,
                 p1OnTimeRate: (p1Rate * 10.0).rounded() / 10.0,

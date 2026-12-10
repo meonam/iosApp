@@ -36,9 +36,9 @@ public struct AutoDispatchedTechnician {
     public init(
         email: String,
         name: String,
-        departmentId: String = "ITTT",
-        departmentName: String = "IT TẬP TRUNG",
-        assignedCluster: String = "HCM_1",
+        departmentId: String = "",
+        departmentName: String = "",
+        assignedCluster: String = "",
         shiftType: String = "",
         dispatchNote: String = ""
     ) {
@@ -312,8 +312,8 @@ public enum WorkingHoursHelper {
         return AutoDispatchedTechnician(
             email: chosen.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
             name: !chosen.name.isEmpty ? chosen.name : chosen.email,
-            departmentId: "ITTT",
-            departmentName: "IT TẬP TRUNG",
+            departmentId: "",
+            departmentName: !chosen.unitName.isEmpty ? chosen.unitName : "",
             assignedCluster: isSameCluster ? cleanCluster : (!chosen.maKhuVuc.isEmpty ? chosen.maKhuVuc : cleanCluster),
             shiftType: "ONLINE",
             dispatchNote: "🤖 Hệ thống tự động chuyển cho KTV \(chosen.name) (\(onlineStatusText) • \(clusterLabel)\(loadDesc))"

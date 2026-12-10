@@ -13,8 +13,8 @@ public struct DispatchTicketSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var targetRole: String = "TECH" // "TECH" or "SPECIALIST"
-    @State private var selectedDeptId: String = "IT_TAP_TRUNG"
-    @State private var selectedDeptName: String = "IT TẬP TRUNG"
+    @State private var selectedDeptId: String = ""
+    @State private var selectedDeptName: String = ""
     @State private var selectedCluster: String = ""
     @State private var selectedTechEmail: String = ""
     @State private var selectedTechName: String = ""
@@ -440,6 +440,43 @@ public struct DispatchTicketSheet: View {
         if units.isEmpty {
             viewModel.fetchCompanyUnits()
         }
+        // Lấy động phòng ban xử lý sự cố từ Server (isIncidentHandler == true)
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !comp.isEmpty, let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            if !viewModel.idToken.isEmpty {
+                req.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization")
+            }
+            URLSession.shared.dataTask(with: req) { data, _, _ in
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let docs = json["documents"] as? [[String: Any]] else { return }
+                var matched: (String, String)? = nil
+                for d in docs {
+                    guard let f = d["fields"] as? [String: Any],
+                          let nameStr = d["name"] as? String else { continue }
+                    let docId = nameStr.components(separatedBy: "/").last ?? ""
+                    let deptId = DatabaseHelper.getString(f["departmentId"] as? [String: Any])
+                    let deptName = DatabaseHelper.getFirstNonEmptyString(f, keys: ["departmentName", "name"])
+                    let isInc = DatabaseHelper.getBool(f["isIncidentHandler"] as? [String: Any], defaultValue: false)
+                    let dType = DatabaseHelper.getString(f["departmentType"] as? [String: Any]).uppercased()
+                    if isInc || dType == "INCIDENT_HANDLER" {
+                        matched = (deptId.isEmpty ? docId : deptId, deptName.isEmpty ? docId : deptName)
+                        break
+                    }
+                    if matched == nil && !docId.isEmpty {
+                        matched = (deptId.isEmpty ? docId : deptId, deptName.isEmpty ? docId : deptName)
+                    }
+                }
+                if let m = matched {
+                    DispatchQueue.main.async {
+                        if self.selectedDeptId.isEmpty { self.selectedDeptId = m.0 }
+                        if self.selectedDeptName.isEmpty { self.selectedDeptName = m.1 }
+                    }
+                }
+            }.resume()
+        }
     }
 
     // MARK: - 0. MỨC ĐỘ ƯU TIÊN (SLA)
@@ -554,7 +591,7 @@ public struct DispatchTicketSheet: View {
                             .fill(Color.appPrimaryPink)
                             .frame(width: 10, height: 10)
                     }
-                    Text("IT TẬP TRUNG")
+                    Text(selectedDeptName.isEmpty ? (selectedDeptId.isEmpty ? "Phòng ban xử lý" : selectedDeptId) : selectedDeptName)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Color.appTextPrimary)
                 }

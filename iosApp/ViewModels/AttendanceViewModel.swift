@@ -3434,20 +3434,29 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if let loc = self.locationManager.location {
                 self.cfgTargetLatitude = String(format: "%.6f", loc.coordinate.latitude)
                 self.cfgTargetLongitude = String(format: "%.6f", loc.coordinate.longitude)
-                let geocoder = CLGeocoder()
-                geocoder.reverseGeocodeLocation(loc) { [weak self] placemarks, _ in
-                    guard let self = self else { return }
-                    if let pm = placemarks?.first {
-                        self.cfgTargetAddress = Self.formatPlacemarkAddress(pm)
+                Self.fetchServerAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] serverAddr in
+                    if let serverAddr = serverAddr, !serverAddr.isEmpty {
+                        Task { @MainActor in
+                            self?.cfgTargetAddress = serverAddr
+                            self?.isGettingCurrentLocation = false
+                        }
+                        return
                     }
-                    Self.fetchNominatimAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] osmAddress in
-                        if let osmAddress = osmAddress, !osmAddress.isEmpty {
-                            Task { @MainActor in
-                                self?.cfgTargetAddress = osmAddress
+                    let geocoder = CLGeocoder()
+                    geocoder.reverseGeocodeLocation(loc) { [weak self] placemarks, _ in
+                        guard let self = self else { return }
+                        if let pm = placemarks?.first {
+                            self.cfgTargetAddress = Self.formatPlacemarkAddress(pm)
+                        }
+                        Self.fetchNominatimAddress(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude) { [weak self] osmAddress in
+                            if let osmAddress = osmAddress, !osmAddress.isEmpty {
+                                Task { @MainActor in
+                                    self?.cfgTargetAddress = osmAddress
+                                }
                             }
                         }
+                        self.isGettingCurrentLocation = false
                     }
-                    self.isGettingCurrentLocation = false
                 }
             } else {
                 self.isGettingCurrentLocation = false

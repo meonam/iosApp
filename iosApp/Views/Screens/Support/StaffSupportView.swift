@@ -931,10 +931,17 @@ public struct CreateTicketSheetView: View {
                     }
                 }
 
+                let slaCfg = LiveSlaConfigHolder.current
+                let fmtSla: (Int) -> String = { mins in
+                    if mins >= 60 && mins % 60 == 0 { return "\(mins / 60)h" }
+                    if mins >= 60 { return "\(mins / 60)h\(mins % 60)p" }
+                    return "\(mins)p"
+                }
                 Picker("Mức độ khẩn cấp", selection: $priority) {
-                    Text("🟢 Bình thường (24h)").tag("NORMAL")
-                    Text("🟡 Cần gấp (4h)").tag("HIGH")
-                    Text("🔴 Khẩn cấp (<1h)").tag("URGENT")
+                    Text("⚪ Thấp (\(fmtSla(slaCfg.resolveMinutesLow)))").tag("LOW")
+                    Text("🟢 Bình thường (\(fmtSla(slaCfg.resolveMinutesNormal)))").tag("NORMAL")
+                    Text("🟡 Cần gấp (\(fmtSla(slaCfg.resolveMinutesHigh)))").tag("HIGH")
+                    Text("🔴 Khẩn cấp (\(fmtSla(slaCfg.resolveMinutesUrgent)))").tag("URGENT")
                 }
                 // Đã tách biệt Hỗ trợ trực tuyến & Quản lý Thiết bị: bỏ mục nhập thiết bị khi gửi yêu cầu hỗ trợ
             }
