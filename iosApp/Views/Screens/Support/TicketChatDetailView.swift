@@ -2700,6 +2700,20 @@ public struct TicketChatDetailView: View {
                     .cornerRadius(8)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
 
+                if ticket.hasAssignee && !ticket.isResolvedByHandlerForClose {
+                    Button(action: {
+                        rejectReasonText = "KTV / Chuyên viên không tiếp nhận hoặc không bấm Hoàn thành"
+                    }) {
+                        Text("KTV / Chuyên viên không tiếp nhận hoặc không bấm Hoàn thành")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(hex: "#B91C1C"))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(hex: "#FEE2E2"))
+                            .cornerRadius(8)
+                    }
+                }
+
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle.fill")
                         .foregroundColor(Color(hex: "#D97706"))

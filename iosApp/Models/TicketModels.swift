@@ -558,6 +558,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         tracking?.status.uppercased() == "CANCELLED_SELF_RESOLVED"
     }
 
+    public var isResolvedByHandlerForClose: Bool {
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return st == "RESOLVED" || (resolvedAt > 0 && (reopenedAt <= 0 || resolvedAt > reopenedAt))
+    }
+
     public var isAcceptedByHandler: Bool {
         let trSt = (tracking?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
