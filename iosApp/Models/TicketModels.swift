@@ -558,6 +558,18 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         tracking?.status.uppercased() == "CANCELLED_SELF_RESOLVED"
     }
 
+    public var isAcceptedByHandler: Bool {
+        let trSt = (tracking?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hasAck = isAcknowledged ||
+            (acknowledgedAt > 0 && (reopenedAt <= 0 || acknowledgedAt >= reopenedAt)) ||
+            (reopenedAt <= 0 && (!acknowledgedBy.trimmingCharacters(in: .whitespaces).isEmpty || !acknowledgedByName.trimmingCharacters(in: .whitespaces).isEmpty))
+        let hasActiveHandling = !handlingMethod.trimmingCharacters(in: .whitespaces).isEmpty ||
+            ["EN_ROUTE", "ARRIVED", "COMPLETED"].contains(trSt)
+        let isRes = st == "RESOLVED" || (resolvedAt > 0 && (reopenedAt <= 0 || resolvedAt > reopenedAt))
+        return hasAck || hasActiveHandling || isRes
+    }
+
     public var isAutoRateEligible: Bool {
         if isRejected || isInvalid || !invalidReason.isEmpty || status.uppercased() == "CANCELED" { return false }
         if isSelfResolved || !hasAssignee { return false }

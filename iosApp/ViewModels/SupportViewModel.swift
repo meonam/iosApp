@@ -2906,6 +2906,11 @@ public class SupportViewModel: ObservableObject {
                 DispatchQueue.main.async { completion?(false) }
                 return
             }
+            if let existing = tickets.first(where: { $0.id == ticketId }) ?? rawTickets.first(where: { $0.id == ticketId }),
+               existing.isAcceptedByHandler {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let creatorNameStr = !user.fullName.isEmpty ? user.fullName : (user.email.components(separatedBy: "@").first ?? "Người yêu cầu")

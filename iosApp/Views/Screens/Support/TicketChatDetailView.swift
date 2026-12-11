@@ -419,12 +419,12 @@ public struct TicketChatDetailView: View {
                     ticket: currentTicket,
                     viewModel: viewModel,
                     onDismiss: { activeSheet = nil },
-                    onSelfResolved: {
+                    onSelfResolved: (!currentTicket.isAcceptedByHandler) ? {
                         activeSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             activeSheet = .selfResolved
                         }
-                    },
+                    } : nil,
                     onTechResolve: {
                         activeSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -1068,8 +1068,8 @@ public struct TicketChatDetailView: View {
                 .buttonStyle(PlainButtonStyle())
             }
 
-            // ── Banner 2: Thẻ "Tôi đã tự xử lý xong" (cho User tạo phiếu, ẩn với Admin/KTV/HelpDesk/Chuyên viên) ──
-            if isCreator && isOpen && !isResolved && !isAdminOrHelpDesk && !isAssignedOrAckTech {
+            // ── Banner 2: Thẻ "Tôi đã tự xử lý xong" (chỉ hiện khi KTV/Chuyên viên chưa tiếp nhận, ẩn với Admin/KTV/HelpDesk/Chuyên viên) ──
+            if isCreator && isOpen && !isResolved && !isAdminOrHelpDesk && !isAssignedOrAckTech && !currentTicket.isAcceptedByHandler {
                 Button(action: { activeSheet = .selfResolved }) {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")

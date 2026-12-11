@@ -1541,7 +1541,7 @@ public struct LiveTrackingMapView: View {
                 .font(.system(size: 12))
                 .foregroundColor(Color.appTextSecondary)
 
-            if (isEnRoute || isArrived), let selfResolve = onSelfResolved, isCreator {
+            if (isEnRoute || isArrived), let selfResolve = onSelfResolved, isCreator, !currentTicket.isAcceptedByHandler {
                 Button(action: {
                     onDismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
