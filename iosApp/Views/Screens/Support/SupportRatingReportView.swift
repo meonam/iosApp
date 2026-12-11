@@ -643,7 +643,7 @@ public struct SupportRatingReportView: View {
         // 2. Lọc theo KTV (Admin / HelpDesk)
         let ktvFiltered = monthTickets.filter { t in
             if !canViewAllReports || selectedKtv == "Tất cả" { return true }
-            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
+            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : (!t.assignedTo.isEmpty ? t.assignedTo : (!t.acknowledgedByName.isEmpty ? t.acknowledgedByName : (!t.acknowledgedBy.isEmpty ? t.acknowledgedBy : (!t.resolvedByName.isEmpty ? t.resolvedByName : t.resolvedBy)))))
             let name = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
             return name == selectedKtv
         }

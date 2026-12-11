@@ -566,11 +566,16 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var isAcceptedByHandler: Bool {
         let trSt = (tracking?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hasCoAck = coTechnicians.contains { $0.isAcknowledged || ($0.acknowledgedAt > 0 && (reopenedAt <= 0 || $0.acknowledgedAt >= reopenedAt)) }
+        let hasCoTrack = collaboratorTrackings.values.contains { ["EN_ROUTE", "ARRIVED", "COMPLETED"].contains($0.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) }
         let hasAck = isAcknowledged ||
             (acknowledgedAt > 0 && (reopenedAt <= 0 || acknowledgedAt >= reopenedAt)) ||
-            (reopenedAt <= 0 && (!acknowledgedBy.trimmingCharacters(in: .whitespaces).isEmpty || !acknowledgedByName.trimmingCharacters(in: .whitespaces).isEmpty))
+            (reopenedAt <= 0 && (!acknowledgedBy.trimmingCharacters(in: .whitespaces).isEmpty || !acknowledgedByName.trimmingCharacters(in: .whitespaces).isEmpty)) ||
+            hasCoAck
         let hasActiveHandling = !handlingMethod.trimmingCharacters(in: .whitespaces).isEmpty ||
-            ["EN_ROUTE", "ARRIVED", "COMPLETED"].contains(trSt)
+            ["EN_ROUTE", "ARRIVED", "COMPLETED"].contains(trSt) ||
+            hasCoTrack ||
+            ["IN_PROGRESS", "PROCESSING"].contains(st)
         let isRes = st == "RESOLVED" || (resolvedAt > 0 && (reopenedAt <= 0 || resolvedAt > reopenedAt))
         return hasAck || hasActiveHandling || isRes
     }
