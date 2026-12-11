@@ -1726,16 +1726,41 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func updateTicketPriority(ticketId: String, newPriority: String, completion: ((Bool) -> Void)? = nil) {
-        let cleanPriority = newPriority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let priorityLabel: String = {
-            switch cleanPriority {
-            case "URGENT", "CRITICAL": return "Khẩn cấp"
-            case "HIGH": return "Cần gấp"
-            case "NORMAL": return "Thường"
-            case "LOW": return "Thấp"
-            default: return cleanPriority
+        let existing = tickets.first(where: { $0.id == ticketId }) ?? rawTickets.first(where: { $0.id == ticketId })
+        let stUp = (existing?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if ["RESOLVED", "CLOSED", "COMPLETED", "CANCELED", "CANCELLED", "REJECTED"].contains(stUp) ||
+           (existing != nil && (existing!.closedAt > 0 || (existing!.resolvedAt > 0 && existing!.resolvedAt > existing!.reopenedAt))) {
+            completion?(false)
+            return
+        }
+        func normPrio(_ raw: String) -> String {
+            switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+            case "URGENT", "CRITICAL", "KHAN_CAP", "KHANCAP", "KHẨN CẤP": return "URGENT"
+            case "HIGH", "CAO", "ƯU TIÊN": return "HIGH"
+            case "LOW", "THAP", "THẤP": return "LOW"
+            default: return "NORMAL"
             }
-        }()
+        }
+        let oldKey = normPrio(existing?.priority ?? "NORMAL")
+        let cleanPriority = normPrio(newPriority)
+        if oldKey == cleanPriority {
+            completion?(true)
+            return
+        }
+        let slaCfg = LiveSlaConfigHolder.current
+        func fmtSla(_ m: Int) -> String {
+            if m >= 60 && m % 60 == 0 { return "\(m / 60)h" }
+            if m >= 60 { return String(format: "%.1fh", Double(m) / 60.0) }
+            return "\(m)p"
+        }
+        func labelOf(_ p: String) -> String {
+            switch p {
+            case "URGENT": return "🔴 Khẩn cấp (SLA \(fmtSla(slaCfg.resolveMinutesUrgent)))"
+            case "HIGH": return "🟡 Cần gấp (SLA \(fmtSla(slaCfg.resolveMinutesHigh)))"
+            case "LOW": return "⚪ Thấp (SLA \(fmtSla(slaCfg.resolveMinutesLow)))"
+            default: return "🟢 Bình thường (SLA \(fmtSla(slaCfg.resolveMinutesNormal)))"
+            }
+        }
         // Optimistic UI update
         if let idx = tickets.firstIndex(where: { $0.id == ticketId }) {
             var updated = tickets[idx]
@@ -1748,7 +1773,12 @@ public class SupportViewModel: ObservableObject {
             rawTickets[idx] = updated
         }
         Task {
-            let mask = "updateMask.fieldPaths=priority"
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            let actorDisplay = (!user.fullName.isEmpty && user.fullName.lowercased() != "admin" && user.fullName.lowercased() != "user")
+                ? user.fullName
+                : (user.email.isEmpty ? "HelpDesk" : user.email)
+            let sysMsg = "⚡ [Cập nhật SLA] \(actorDisplay) đã đổi mức ưu tiên: \(labelOf(oldKey)) → \(labelOf(cleanPriority))."
+            let mask = "updateMask.fieldPaths=priority&updateMask.fieldPaths=slaUpdatedAt&updateMask.fieldPaths=slaUpdatedBy&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt&updateMask.fieldPaths=updatedAt"
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else {
                 DispatchQueue.main.async { completion?(false) }
@@ -1758,14 +1788,19 @@ public class SupportViewModel: ObservableObject {
             request.httpMethod = "PATCH"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let f: [String: Any] = ["priority": ["stringValue": cleanPriority]]
+            let f: [String: Any] = [
+                "priority": ["stringValue": cleanPriority],
+                "slaUpdatedAt": ["integerValue": "\(now)"],
+                "slaUpdatedBy": ["stringValue": actorDisplay],
+                "lastMessage": ["stringValue": sysMsg],
+                "lastMessageAt": ["integerValue": "\(now)"],
+                "updatedAt": ["integerValue": "\(now)"]
+            ]
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
             let resp = await DatabaseHelper.executeSafeRequest(request)
             let isSuccess = resp != nil && (resp!.1.statusCode >= 200 && resp!.1.statusCode < 300)
             if isSuccess {
-                let msg = "⚡ [Ưu tiên SLA] Đã cập nhật mức độ ưu tiên thành: \(priorityLabel)"
-                let sender = (!user.fullName.isEmpty && user.fullName.lowercased() != "admin" && user.fullName.lowercased() != "user") ? user.fullName : "Bộ phận HelpDesk"
-                sendMessage(ticketId: ticketId, text: msg, customSenderName: sender, isSystemMessage: true)
+                sendMessage(ticketId: ticketId, text: sysMsg, customSenderName: "\(actorDisplay) (HelpDesk)", isSystemMessage: true)
                 self.fetchTickets()
             }
             DispatchQueue.main.async { completion?(isSuccess) }
