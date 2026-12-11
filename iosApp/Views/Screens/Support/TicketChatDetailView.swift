@@ -789,14 +789,14 @@ public struct TicketChatDetailView: View {
                 // (Khi có thanh SLA, mức ưu tiên đã được hiển thị trên thanh SLA để tránh trùng lặp 2 mục)
                 if isTicketDone || currentTicket.slaTargetMinutes <= 0 {
                     Button(action: {
-                        if !isClosed && (isAdminOrHelpDesk || isAssignedOrAckTech) {
+                        if !isTicketDone && isAdminOrHelpDesk {
                             showChangePriorityDialog = true
                         }
                     }) {
                         HStack(spacing: 3) {
                             Text(priorityLabel(currentTicket.priority))
                                 .font(.system(size: 9.5, weight: .bold))
-                            if !isClosed && (isAdminOrHelpDesk || isAssignedOrAckTech) {
+                            if !isTicketDone && isAdminOrHelpDesk {
                                 Image(systemName: "pencil")
                                     .font(.system(size: 8))
                             }
@@ -980,14 +980,14 @@ public struct TicketChatDetailView: View {
 
             // Badge Mức độ ưu tiên
             Button(action: {
-                if !isClosed && (isAdminOrHelpDesk || isAssignedOrAckTech) {
+                if !isTicketDone && isAdminOrHelpDesk {
                     showChangePriorityDialog = true
                 }
             }) {
                 HStack(spacing: 3) {
                     Text(priorityLabel(currentTicket.priority))
                         .font(.system(size: 9.5, weight: .bold))
-                    if !isClosed && (isAdminOrHelpDesk || isAssignedOrAckTech) {
+                    if !isTicketDone && isAdminOrHelpDesk {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .bold))
                     }
