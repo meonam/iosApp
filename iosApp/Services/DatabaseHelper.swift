@@ -151,9 +151,28 @@ public struct DatabaseHelper {
                 return (data, httpResponse)
             }
 
-            // 3. Fallback on 401 Unauthorized or 403 Forbidden
+            // 3. Fallback on 401 Unauthorized or 403 Forbidden: Ưu tiên làm mới JWT của chính người dùng trước khi fallback Guest
             if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) {
-                if let freshToken = await AuthService.shared.ensureGuestToken() {
+                let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
+                if !savedRefresh.isEmpty,
+                   let refreshed = await AuthService.shared.refreshToken(refreshToken: savedRefresh) {
+                    UserDefaults.standard.set(refreshed.idToken, forKey: "saved_auth_token")
+                    if !refreshed.newRefreshToken.isEmpty {
+                        UserDefaults.standard.set(refreshed.newRefreshToken, forKey: "saved_auth_refresh_token")
+                    }
+                    SseRealtimeClient.shared.start(idToken: refreshed.idToken)
+                    var retryReq = originalRequest
+                    retryReq.timeoutInterval = timeoutInterval
+                    retryReq.setValue("Bearer \(refreshed.idToken)", forHTTPHeaderField: "Authorization")
+                    if let (retryData, retryResponse) = try? await URLSession.shared.data(for: retryReq),
+                       let retryHttp = retryResponse as? HTTPURLResponse,
+                       (200...299).contains(retryHttp.statusCode) {
+                        return (retryData, retryHttp)
+                    }
+                }
+
+                let isReadRequest = (originalRequest.httpMethod ?? "GET").uppercased() == "GET"
+                if isReadRequest, let freshToken = await AuthService.shared.ensureGuestToken() {
                     var retryReq = originalRequest
                     retryReq.timeoutInterval = timeoutInterval
                     retryReq.setValue("Bearer \(freshToken)", forHTTPHeaderField: "Authorization")
@@ -164,7 +183,7 @@ public struct DatabaseHelper {
                     }
                 }
 
-                if hadBearer {
+                if hadBearer && isReadRequest {
                     var retryReq = originalRequest
                     retryReq.timeoutInterval = timeoutInterval
                     retryReq.setValue(nil, forHTTPHeaderField: "Authorization")
@@ -284,7 +303,7 @@ public final class SseRealtimeClient {
             while !Task.isCancelled {
                 guard let self = self else { break }
                 let saved = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
-                let tok = !self.currentToken.isEmpty ? self.currentToken : saved
+                let tok = !saved.isEmpty ? saved : self.currentToken
                 if tok.isEmpty {
                     self.isConnected = false
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -303,7 +322,17 @@ public final class SseRealtimeClient {
 
                 do {
                     let (bytes, response) = try await self.sseSession.bytes(for: req)
-                    if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    if let http = response as? HTTPURLResponse, (http.statusCode == 401 || http.statusCode == 403) {
+                        let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
+                        if !savedRefresh.isEmpty,
+                           let refreshed = await AuthService.shared.refreshToken(refreshToken: savedRefresh) {
+                            UserDefaults.standard.set(refreshed.idToken, forKey: "saved_auth_token")
+                            if !refreshed.newRefreshToken.isEmpty {
+                                UserDefaults.standard.set(refreshed.newRefreshToken, forKey: "saved_auth_refresh_token")
+                            }
+                            self.currentToken = refreshed.idToken
+                        }
+                    } else if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
                         self.isConnected = true
                         backoffSec = 2
                         for try await line in bytes.lines {

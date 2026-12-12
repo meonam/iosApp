@@ -736,14 +736,16 @@ public struct DeviceListView: View {
     private func deviceItemCard(_ device: ThietBi, index: Int) -> some View {
         let isSelectedInBatch = viewModel.selectedBatchDeviceIds.contains(device.id)
         let isLiquidated = device.trangThai == DeviceStatusConstants.statusLiquidated
-        let isBorrowedByMe = !device.donViMuon.isNilOrEmpty &&
-            (device.donViMuon!.caseInsensitiveCompare(viewModel.user.unitId) == .orderedSame ||
-             (!device.phongBanMuon.isNilOrEmpty && device.phongBanMuon!.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame))
-        let isLentByMe = !device.donViMuon.isNilOrEmpty && !isBorrowedByMe
+        let donViMuonStr = device.donViMuon?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let phongBanMuonStr = device.phongBanMuon?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let isBorrowedByMe = !donViMuonStr.isEmpty &&
+            (donViMuonStr.caseInsensitiveCompare(viewModel.user.unitId) == .orderedSame ||
+             (!phongBanMuonStr.isEmpty && phongBanMuonStr.caseInsensitiveCompare(viewModel.user.departmentId) == .orderedSame))
+        let isLentByMe = !donViMuonStr.isEmpty && !isBorrowedByMe
         let isOnLoan = isBorrowedByMe || isLentByMe
         let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let isOwnCreator = !myEmail.isEmpty && !device.createdBy.isNilOrEmpty &&
-            device.createdBy!.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmail
+        let createdByStr = device.createdBy?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let isOwnCreator = !myEmail.isEmpty && !createdByStr.isEmpty && createdByStr == myEmail
         let isUnitSelfPurchased = (device.nguonGoc == DeviceOriginConstants.originUnit)
         // Quy tắc chính chủ: Nhân viên đơn vị chỉ được Sửa & Xóa thiết bị Tự mua do chính mình tạo
         let canDeleteThis = !isOnLoan && (

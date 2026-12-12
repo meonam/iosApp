@@ -224,10 +224,10 @@ public struct TravelExpenseConfig: Codable {
                     return 0.0
                 }()
                 guard lat != 0.0 && lng != 0.0 else { continue }
-                let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? (item["id"] as! String) : "loc_\(idx)"
-                let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? (item["name"] as! String) : "Điểm check-in \(idx + 1)"
+                let rawId = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let id = rawId.isEmpty ? "loc_\(idx)" : rawId
+                let rawName = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let name = rawName.isEmpty ? "Điểm check-in \(idx + 1)" : rawName
                 let rad: Double? = {
                     if let d = item["radiusMeters"] as? Double { return d }
                     if let n = item["radiusMeters"] as? NSNumber { return n.doubleValue }

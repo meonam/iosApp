@@ -72,7 +72,7 @@ public class ShiftViewModel: ObservableObject {
     }
 
     public var canAccessSchedule: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isTechnician || user.isSpecialist || !managedClusterCodes.isEmpty
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isClusterLeader || user.isTechnician || user.isSpecialist || !managedClusterCodes.isEmpty
     }
 
     public func fetchLeaderShiftPermissions() {

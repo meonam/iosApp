@@ -1417,7 +1417,7 @@ public struct AttendanceCheckInView: View {
                     .foregroundColor(Color.appTextPrimary)
                     .multilineTextAlignment(.center)
 
-                Text(isCheckedIn ? viewModel.todayRecord!.checkInTimeFormatted : "--:--")
+                Text(isCheckedIn ? (viewModel.todayRecord?.checkInTimeFormatted ?? "--:--") : "--:--")
                     .font(.system(size: 16, weight: .heavy))
                     .foregroundColor(isCheckedIn ? Color(hex: "#15803D") : .gray)
 
@@ -1475,13 +1475,13 @@ public struct AttendanceCheckInView: View {
                     .foregroundColor(Color.appTextPrimary)
                     .multilineTextAlignment(.center)
 
-                Text(isCheckedOut ? viewModel.todayRecord!.checkOutTimeFormatted : "--:--")
+                Text(isCheckedOut ? (viewModel.todayRecord?.checkOutTimeFormatted ?? "--:--") : "--:--")
                     .font(.system(size: 16, weight: .heavy))
                     .foregroundColor(isCheckedOut ? Color(hex: "#1D4ED8") : .gray)
 
                 if isCheckedOut {
                     let early = viewModel.todayRecord?.checkOutStatus == "EARLY"
-                    Text("⏱️ \(viewModel.todayRecord!.workHoursFormatted)")
+                    Text("⏱️ \(viewModel.todayRecord?.workHoursFormatted ?? "--")")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(early ? Color(hex: "#B45309") : Color(hex: "#1D4ED8"))
                         .padding(.horizontal, 6)

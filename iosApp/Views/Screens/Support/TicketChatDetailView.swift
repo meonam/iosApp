@@ -182,9 +182,7 @@ public struct TicketChatDetailView: View {
         if !deptName.isEmpty {
             if deptName.caseInsensitiveCompare(uDeptId) == .orderedSame ||
                deptName.caseInsensitiveCompare(uDonVi) == .orderedSame ||
-               deptName.caseInsensitiveCompare(uTeam) == .orderedSame ||
-               deptName.localizedCaseInsensitiveContains(uTeam) ||
-               (!uTeam.isEmpty && uTeam.localizedCaseInsensitiveContains(deptName)) {
+               (!uTeam.isEmpty && deptName.caseInsensitiveCompare(uTeam) == .orderedSame) {
                 return true
             }
         }
@@ -732,8 +730,11 @@ public struct TicketChatDetailView: View {
                             .contentShape(Rectangle())
                     }
 
-                    // Nút Nghiệm thu (✓) khi KTV đã xử lý xong hoặc đóng phiếu
-                    if isResolved {
+                    // Nút Nghiệm thu (✓) chỉ hiển thị khi phiếu đã được phân công & KTV/Chuyên viên đã báo xong
+                    let isAssignedTop = !currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        !currentTicket.assignedToName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        !currentTicket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if isResolved && isAssignedTop {
                         Button(action: { showCloseTicketAlert = true }) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 16, weight: .bold))
