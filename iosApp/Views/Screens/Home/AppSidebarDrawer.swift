@@ -580,13 +580,16 @@ public struct AppSidebarDrawer: View {
             .task(id: user.email) {
                 let em = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let comp = (user.companyId.isEmpty ? "SGCOOP" : user.companyId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                guard !em.isEmpty else { return }
-                let token = DatabaseHelper.shared.currentToken
-                let docs = await DatabaseHelper.shared.fetchCollection(path: "companies/\(comp)/departments", token: token)
+                guard !em.isEmpty,
+                      let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments"),
+                      let (data, statusCode) = await DatabaseHelper.safeGet(url: url),
+                      (200...299).contains(statusCode),
+                      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      let docs = json["documents"] as? [[String: Any]] else { return }
                 let matched = docs.contains { doc in
                     guard let fields = doc["fields"] as? [String: Any] else { return false }
-                    let isDevMgr = DatabaseHelper.getBool(fields["isDeviceManager"] as? [String: Any]) ||
-                                   DatabaseHelper.getBool(fields["isWarehouse"] as? [String: Any])
+                    let isDevMgr = DatabaseHelper.getBool(fields, "isDeviceManager") ||
+                                   DatabaseHelper.getBool(fields, "isWarehouse")
                     if !isDevMgr { return false }
                     let head = DatabaseHelper.getString(fields, "managerEmail").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     let mgrs = DatabaseHelper.getStringArray(fields, "deviceManagerEmails").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
