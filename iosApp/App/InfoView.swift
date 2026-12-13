@@ -189,6 +189,8 @@ public struct InfoView: View {
                 licenseRow(title: "Đơn vị sở hữu", value: "Saigon Co.op")
                 Divider().background(Color.appCardBorder)
                 licenseRow(title: "Đơn vị vận hành", value: "Phòng CNTT & CĐS")
+                Divider().background(Color.appCardBorder)
+                licenseRow(title: "Đơn vị phát triển", value: "")
             }
             .padding(12)
             .background(Color.appSurfaceVariant)
