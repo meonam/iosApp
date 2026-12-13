@@ -172,49 +172,23 @@ public struct InfoView: View {
         .shadow(color: Color.black.opacity(0.03), radius: 2, y: 1)
     }
 
-    // MARK: - CARD 2: BẢN QUYỀN / GÓI CƯỚC ENTERPRISE
+    // MARK: - CARD 2: ĐƠN VỊ SỞ HỮU & VẬN HÀNH (PHIÊN BẢN NỘI BỘ SAIGON CO.OP)
     private var enterpriseLicenseCard: some View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundColor(Color.appPrimaryPink)
                     .font(.system(size: 18))
-                Text("TÌNH TRẠNG BẢN QUYỀN")
+                Text("PHIÊN BẢN NỘI BỘ SAIGON CO.OP")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.appTextPrimary)
                 Spacer()
             }
 
-            // Enterprise / Tier Badge
-            HStack {
-                Text(companyLicense.tier.displayName.uppercased())
-                    .font(.system(size: 13, weight: .black))
-                    .foregroundColor(Color.dynamic(light: "#B45309", dark: "#FCD34D"))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Color.dynamic(light: "#FEF3C7", dark: "#451A03"))
-                    .cornerRadius(8)
-                Spacer()
-            }
-
             VStack(spacing: 8) {
-                let dispCompany = (companyLicense.companyName.isEmpty || companyLicense.companyName == "SGCOOP") ? (authViewModel.currentUser?.companyId ?? "Saigon Co.op") : companyLicense.companyName
-                licenseRow(title: "Doanh nghiệp", value: dispCompany)
+                licenseRow(title: "Đơn vị sở hữu", value: "Saigon Co.op")
                 Divider().background(Color.appCardBorder)
-                let dispCode = companyLicense.activationCode.isEmpty ? (companyLicense.tier == .ENTERPRISE ? "ITSA-ENT-F8CF2F" : "ITSA-TRIAL-ONLINE") : companyLicense.activationCode
-                licenseRow(title: "Mã kích hoạt", value: dispCode)
-                Divider().background(Color.appCardBorder)
-                let expFormatted: String = {
-                    if companyLicense.expiresAt > 0 {
-                        let df = DateFormatter()
-                        df.dateFormat = "dd/MM/yyyy"
-                        return df.string(from: Date(timeIntervalSince1970: Double(companyLicense.expiresAt) / 1000.0))
-                    }
-                    return companyLicense.tier == .ENTERPRISE ? "Vĩnh viễn theo hợp đồng" : "Không giới hạn ngày"
-                }()
-                licenseRow(title: "Hạn bản quyền", value: expFormatted, valueColor: Color.dynamic(light: "#15803D", dark: "#4ADE80"))
-                Divider().background(Color.appCardBorder)
-                licenseRow(title: "Số máy cài đặt", value: "Không giới hạn")
+                licenseRow(title: "Đơn vị vận hành", value: "Phòng CNTT & CĐS")
             }
             .padding(12)
             .background(Color.appSurfaceVariant)
