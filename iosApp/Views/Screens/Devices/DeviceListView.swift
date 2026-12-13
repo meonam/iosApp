@@ -47,8 +47,12 @@ public struct DeviceListView: View {
         viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isWarehouse
     }
 
+    private var isDeptDeviceManager: Bool {
+        viewModel.isDeptDeviceManager
+    }
+
     private var isDeptManager: Bool {
-        viewModel.user.isManager
+        viewModel.user.isManager || isDeptDeviceManager
     }
 
     private var isDeptStaff: Bool {
@@ -60,7 +64,7 @@ public struct DeviceListView: View {
     }
 
     private var isUnitStaff: Bool {
-        viewModel.user.isStaff
+        viewModel.user.isStaff && !isDeptDeviceManager
     }
 
     private var isManager: Bool {

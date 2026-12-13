@@ -10,7 +10,9 @@ public struct Department: Identifiable, Codable, Hashable {
     public var isHelpDesk: Bool
     public var isIncidentHandler: Bool
     public var isWarehouse: Bool
+    public var isDeviceManager: Bool
     public var isApplicationSupport: Bool
+    public var deviceManagerEmails: [String]
     public var managerEmail: String
     public var managerName: String
     public var hotline: String
@@ -31,7 +33,9 @@ public struct Department: Identifiable, Codable, Hashable {
         isHelpDesk: Bool = false,
         isIncidentHandler: Bool = false,
         isWarehouse: Bool = false,
+        isDeviceManager: Bool = false,
         isApplicationSupport: Bool = false,
+        deviceManagerEmails: [String] = [],
         managerEmail: String = "",
         managerName: String = "",
         hotline: String = "",
@@ -51,7 +55,9 @@ public struct Department: Identifiable, Codable, Hashable {
         self.isHelpDesk = isHelpDesk
         self.isIncidentHandler = isIncidentHandler
         self.isWarehouse = isWarehouse
+        self.isDeviceManager = isDeviceManager
         self.isApplicationSupport = isApplicationSupport
+        self.deviceManagerEmails = deviceManagerEmails
         self.managerEmail = managerEmail
         self.managerName = managerName
         self.hotline = hotline

@@ -111,11 +111,11 @@ public struct AddDeviceView: View {
     }
 
     private var isUnitStaffMode: Bool {
-        viewModel.user.isStaff
+        viewModel.user.isStaff && !viewModel.isDeptDeviceManager
     }
 
     private var canManageType: Bool {
-        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isWarehouse || viewModel.user.isManager || viewModel.user.isDeptStaff
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isWarehouse || viewModel.user.isManager || viewModel.user.isDeptStaff || viewModel.isDeptDeviceManager
     }
 
     public var body: some View {

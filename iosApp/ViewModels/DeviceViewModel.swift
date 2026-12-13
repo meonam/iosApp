@@ -29,6 +29,12 @@ public class DeviceViewModel: ObservableObject {
     @Published public var departments: [String] = []
     @Published public var units: [String] = []
     @Published public var unitToDeptMap: [String: String] = [:]
+    @Published public var managedDeviceDeptTokens: Set<String> = []
+    @Published public var selfDeptAliases: Set<String> = []
+
+    public var isDeptDeviceManager: Bool {
+        !user.isAdmin && !user.isSuperAdmin && !managedDeviceDeptTokens.isEmpty
+    }
 
     // Filters & Search
     @Published public var searchQuery: String = ""
@@ -86,30 +92,31 @@ public class DeviceViewModel: ObservableObject {
         let r = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let d = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
-        // 1. Phân quyền truy cập chính xác:
+        // 1. Phân quyền truy cập chính xác (strict role-based, không đoán theo tên phòng ban):
         // - Toàn quyền (isFullAccess): Warehouse, Admin, Super Admin, Helpdesk -> Thấy toàn bộ thiết bị
         let isFullAccess = user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isWarehouse ||
                            r == "ADMIN" || r.contains("ADMIN") || r == "SUPER_ADMIN" || r == "SUPERADMIN" || r == "QUANTRI" ||
-                           ["HELPDESK", "HELP_DESK", "HD"].contains(r) || r.contains("HELPDESK") || d.contains("HELPDESK") ||
-                           ["WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO"].contains(r) || r.contains("WAREHOUSE") || r.contains("KHO") || d.contains("KHO")
+                           ["HELPDESK", "HELP_DESK", "HD"].contains(r) || r.contains("HELPDESK") ||
+                           ["WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO"].contains(r) || r.contains("WAREHOUSE") || r.contains("KHO")
 
-        // - Quản lý phòng ban (isDeptManager): Không gộp DEPT_STAFF
-        let isDeptManager = !isFullAccess && !user.isDeptStaff && (
-            user.isManager ||
-            ["PHONGBAN", "QUANLY", "MANAGER", "LEADER", "TRUONGPHONG", "PHOPHONG"].contains(r) ||
+        // - Quản lý phòng ban / NV phòng ban / Người phụ trách Thiết bị phòng ban
+        let isDeptManager = !isFullAccess && (
+            isDeptDeviceManager ||
+            user.isManager || user.isDeptStaff ||
+            ["PHONGBAN", "QUANLY", "MANAGER", "LEADER", "TRUONGPHONG", "PHOPHONG", "DEPT_STAFF", "NHANVIEN_PHONGBAN"].contains(r) ||
             r.contains("QUANLY") || r.contains("TRUONG") || r.contains("MANAGER")
         )
 
-        // - Kỹ thuật viên / Chuyên viên (isTechnician)
+        // - Kỹ thuật viên / Chuyên viên (isTechnician) — strict role-based (không nâng quyền từ departmentId chứa "IT")
         let isTechnician = !isFullAccess && !isDeptManager && (
             user.isTechnician || user.isSpecialist ||
             ["KYTHUAT", "KTV", "TECHNICIAN", "TECH", "CHUYENVIEN", "SPECIALIST"].contains(r) ||
-            r.contains("KYTHUAT") || r.contains("KTV") || r.contains("TECH") || r.contains("SPECIALIST") || r.contains("CHUYENVIEN") ||
-            user.departmentId.uppercased().contains("KYTHUAT") || user.departmentId.uppercased().contains("IT")
+            r.contains("KYTHUAT") || r.contains("KTV") || r.contains("TECH") || r.contains("SPECIALIST") || r.contains("CHUYENVIEN")
         )
 
         let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let myDept = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawMyDept = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let myDept = (rawMyDept == "general") ? "" : rawMyDept
         let myUnit = user.donVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let myName = user.fullName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let myUser = myEmail.components(separatedBy: "@").first ?? myEmail
@@ -120,13 +127,16 @@ public class DeviceViewModel: ObservableObject {
             // Admin, Warehouse, Helpdesk: Thấy tất cả thiết bị toàn hệ thống
             baseList = rawDevices
         } else if isDeptManager {
-            // Quản lý: Thấy tất cả thiết bị thuộc các đơn vị hoặc phòng ban mình quản lý
+            // Quản lý / Người phụ trách TB phòng ban: Thấy thiết bị thuộc phòng ban mình phụ trách hoặc do mình tạo
+            var allowedTokens = managedDeviceDeptTokens.union(selfDeptAliases)
+            if !myDept.isEmpty { allowedTokens.insert(myDept) }
             baseList = rawDevices.filter { dev in
+                let devCreatedBy = (dev.createdBy ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let matchMine = !myEmail.isEmpty && (devCreatedBy == myEmail || devCreatedBy == myUser)
+                if matchMine { return true }
                 let devDept = (dev.phongBan ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let devUnit = dev.tenDonVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let matchDept = !myDept.isEmpty && (devDept == myDept || devDept.contains(myDept) || myDept.contains(devDept))
-                let matchUnit = !myUnit.isEmpty && (devUnit == myUnit || devUnit.contains(myUnit) || myUnit.contains(devUnit))
-                return matchDept || matchUnit
+                if devDept.isEmpty { return false }
+                return allowedTokens.contains(where: { t in !t.isEmpty && (devDept == t || devDept.contains(t) || t.contains(devDept)) })
             }
         } else if isTechnician {
             // KTV / Chuyên viên: Thấy thiết bị IT toàn công ty (nếu là IT trung tâm) hoặc thiết bị đơn vị/phòng ban mình phụ trách, thiết bị do mình tạo/tiếp nhận/mượn
@@ -149,6 +159,8 @@ public class DeviceViewModel: ObservableObject {
             }
         } else {
             // Nhân viên đơn vị (Siêu thị): lọc giao nhau Đơn vị × Phòng ban (nếu có gán Phòng ban) hoặc toàn bộ Đơn vị mình (nếu để trống Phòng ban)
+            var unitDeptTokens = selfDeptAliases
+            if !myDept.isEmpty { unitDeptTokens.insert(myDept) }
             baseList = rawDevices.filter { dev in
                 let devCreatedBy = (dev.createdBy ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let devNguoiMuon = (dev.nguoiMuon ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -160,8 +172,8 @@ public class DeviceViewModel: ObservableObject {
                 if matchMine { return true }
                 let matchUnit = !myUnit.isEmpty && !devUnit.isEmpty && (devUnit == myUnit || devUnit.contains(myUnit) || myUnit.contains(devUnit))
                 if !matchUnit { return false }
-                if !myDept.isEmpty {
-                    return !devDept.isEmpty && (devDept == myDept || devDept.contains(myDept) || myDept.contains(devDept))
+                if !unitDeptTokens.isEmpty {
+                    return !devDept.isEmpty && unitDeptTokens.contains(where: { t in !t.isEmpty && (devDept == t || devDept.contains(t) || t.contains(devDept)) })
                 }
                 return true
             }
@@ -709,17 +721,42 @@ public class DeviceViewModel: ObservableObject {
                    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                    let docs = json["documents"] as? [[String: Any]] {
                     var dList: [String] = []
+                    var mgrTokens: Set<String> = []
+                    var selfAliases: Set<String> = []
+                    let callerEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let rawUserDept = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let cleanUserDept = (rawUserDept == "general") ? "" : rawUserDept
                     for doc in docs {
                         if let f = doc["fields"] as? [String: Any] {
+                            let docId = (doc["name"] as? String)?.components(separatedBy: "/").last ?? ""
                             let name = DatabaseHelper.getString(f, "departmentName")
+                            let altName = DatabaseHelper.getString(f, "name")
+                            let displayName = !name.isEmpty ? name : altName
                             let dId = DatabaseHelper.getString(f, "departmentId")
-                            let effective = !name.isEmpty ? name : dId
+                            let effective = !displayName.isEmpty ? displayName : (!dId.isEmpty ? dId : docId)
                             if !effective.isEmpty && !dList.contains(effective) {
                                 dList.append(effective)
+                            }
+                            let isDevMgr = DatabaseHelper.getBool(f, "isDeviceManager") || DatabaseHelper.getBool(f, "isWarehouse")
+                            if isDevMgr && !callerEmail.isEmpty {
+                                let mgrEmails = DatabaseHelper.getStringArray(f, "deviceManagerEmails").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                                let headEmail = DatabaseHelper.getString(f, "managerEmail").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                if mgrEmails.contains(callerEmail) || (!headEmail.isEmpty && headEmail == callerEmail) {
+                                    if !docId.isEmpty { mgrTokens.insert(docId.lowercased()) }
+                                    if !dId.isEmpty { mgrTokens.insert(dId.lowercased()) }
+                                    if !displayName.isEmpty { mgrTokens.insert(displayName.lowercased()) }
+                                }
+                            }
+                            if !cleanUserDept.isEmpty && (docId.lowercased() == cleanUserDept || dId.lowercased() == cleanUserDept || displayName.lowercased() == cleanUserDept) {
+                                if !docId.isEmpty { selfAliases.insert(docId.lowercased()) }
+                                if !dId.isEmpty { selfAliases.insert(dId.lowercased()) }
+                                if !displayName.isEmpty { selfAliases.insert(displayName.lowercased()) }
                             }
                         }
                     }
                     self.departments = dList.sorted()
+                    self.managedDeviceDeptTokens = mgrTokens
+                    self.selfDeptAliases = selfAliases
                 }
             }
 

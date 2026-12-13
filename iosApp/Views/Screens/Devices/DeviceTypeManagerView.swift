@@ -11,6 +11,7 @@ public struct DeviceTypeManagerView: View {
     @State private var deviceCounts: [String: Int] = [:]
     @State private var isLoading: Bool = false
     @State private var searchQuery: String = ""
+    @State private var isDeptDeviceManager: Bool = false
 
     // Add Dialog
     @State private var showAddDialog: Bool = false
@@ -64,6 +65,7 @@ public struct DeviceTypeManagerView: View {
     }
 
     private var canManage: Bool {
+        if isDeptDeviceManager { return true }
         guard let u = authViewModel.currentUser else { return false }
         return u.isAdmin || u.isSuperAdmin || u.isWarehouse || u.isManager || u.isDeptStaff || u.hasPermission("MANAGE_CATEGORY_ONLY")
     }
@@ -174,6 +176,7 @@ public struct DeviceTypeManagerView: View {
         .ignoresSafeArea(edges: .top)
         .onAppear {
             loadDeviceTypes()
+            loadDeptDeviceManagerRole()
         }
         // ADD DIALOG
         .sheet(isPresented: $showAddDialog) {
@@ -517,5 +520,33 @@ public struct DeviceTypeManagerView: View {
         for t in types {
             deleteDeviceType(id: t.id)
         }
+    }
+
+    private func loadDeptDeviceManagerRole() {
+        let email = (authViewModel.currentUser?.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let comp = effectiveCompanyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !email.isEmpty, !comp.isEmpty,
+              let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments") else { return }
+        var req = URLRequest(url: url)
+        if !effectiveIdToken.isEmpty {
+            req.setValue("Bearer \(effectiveIdToken)", forHTTPHeaderField: "Authorization")
+        }
+        URLSession.shared.dataTask(with: req) { data, res, _ in
+            guard let data = data,
+                  let http = res as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let docs = json["documents"] as? [[String: Any]] else { return }
+            let matched = docs.contains { doc in
+                guard let f = doc["fields"] as? [String: Any] else { return false }
+                let isDevMgr = DatabaseHelper.getBool(f, "isDeviceManager") || DatabaseHelper.getBool(f, "isWarehouse")
+                if !isDevMgr { return false }
+                let mgrs = DatabaseHelper.getStringArray(f, "deviceManagerEmails").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                let head = DatabaseHelper.getString(f, "managerEmail").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return mgrs.contains(email) || (!head.isEmpty && head == email)
+            }
+            DispatchQueue.main.async {
+                self.isDeptDeviceManager = matched
+            }
+        }.resume()
     }
 }
