@@ -64,8 +64,8 @@ public struct DeviceTypeManagerView: View {
     }
 
     private var canManage: Bool {
-        let role = authViewModel.currentUser?.role.lowercased() ?? ""
-        return role == "admin" || role == "phongban" || role == "quanly" || true
+        guard let u = authViewModel.currentUser else { return false }
+        return u.isAdmin || u.isSuperAdmin || u.isWarehouse || u.isManager || u.isDeptStaff || u.hasPermission("MANAGE_CATEGORY_ONLY")
     }
 
     public var body: some View {

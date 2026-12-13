@@ -776,7 +776,11 @@ public struct MainContainerView: View {
             }
 
         case .superAdmin:
-            SuperAdminPortalView(authViewModel: authViewModel, onBack: { currentDestination = .home })
+            if user.isSuperAdmin {
+                SuperAdminPortalView(authViewModel: authViewModel, onBack: { currentDestination = .home })
+            } else {
+                AccessRestrictedView(title: "Quản trị hệ thống", message: "Chỉ dành cho SuperAdmin.", onBack: { currentDestination = .home })
+            }
         }
     }
 }

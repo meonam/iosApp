@@ -144,7 +144,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return SuperAdminConfig.isSuperAdmin(email: em, role: r) ||
                user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager ||
                upperR.contains("ADMIN") || upperR.contains("HELPDESK") || upperR == "HD" ||
-               upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR.contains("PHONGBAN")
+               upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR == "PHONGBAN"
     }
 
     public var canAccessExpenseReport: Bool {
@@ -153,7 +153,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let upperR = r.uppercased()
         let isAdm = SuperAdminConfig.isSuperAdmin(email: em, role: r) || user.isAdmin || user.isSuperAdmin || upperR.contains("ADMIN")
         let isHd = user.isHelpDesk || upperR.contains("HELPDESK") || upperR == "HD"
-        let isMgr = user.isManager || upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR.contains("PHONGBAN")
+        let isMgr = user.isManager || upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR == "PHONGBAN"
         let isTech = user.isTechnician || upperR.contains("KYTHUAT") || upperR.contains("KTV")
         return (isAdm || isHd || isMgr || canViewAllReports) && (!isTech || isAdm || isHd || isMgr)
     }

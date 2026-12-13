@@ -45,24 +45,15 @@ public struct AttendanceCheckInView: View {
         self.onNavigateToReport = onNavigateToReport
     }
 
-    // Role-based Access (Đồng bộ Android lines 706-722)
+    // Role-based Access (Chuẩn theo vai trò, tuyệt đối không nâng quyền theo tên phòng ban)
     private var roleLower: String { viewModel.userRole.lowercased() }
     private var isAdmin: Bool { roleLower == "admin" || viewModel.user.isAdmin || viewModel.user.isSuperAdmin }
     private var isHelpDesk: Bool { roleLower.contains("helpdesk") || viewModel.user.isHelpDesk }
-    private var isIncidentDept: Bool {
-        let dept = viewModel.userDeptId.uppercased()
-        let donVi = viewModel.userDonVi.uppercased()
-        let role = roleLower
-        return dept.contains("XỬ LÝ") || dept.contains("SỰ CỐ") || dept.contains("KỸ THUẬT") ||
-               dept.contains("IT") || dept.contains("BẢO TRÌ") ||
-               donVi.contains("KỸ THUẬT") ||
-               role.contains("kythuat") || role.contains("tech") || role.contains("support") || role.contains("ktv") ||
-               viewModel.user.isTechnician || viewModel.user.isSpecialist
-    }
+    private var isIncidentDept: Bool { viewModel.user.isTechnician || viewModel.user.isSpecialist }
 
     // Tạm thời khóa chấm công đối với role Nhân viên trên tất cả nền tảng theo yêu cầu
-    private var canAccessAttendance: Bool { isAdmin || isHelpDesk || isIncidentDept || viewModel.user.isSpecialist || viewModel.user.isTechnician }
-    private var canAccessReport: Bool { isAdmin || isHelpDesk || isIncidentDept || viewModel.user.isSpecialist || viewModel.user.isTechnician }
+    private var canAccessAttendance: Bool { isAdmin || isHelpDesk || viewModel.user.isManager || viewModel.user.isSpecialist || viewModel.user.isTechnician }
+    private var canAccessReport: Bool { isAdmin || isHelpDesk || viewModel.user.isManager || viewModel.user.isSpecialist || viewModel.user.isTechnician }
 
     public var body: some View {
         GeometryReader { geometry in

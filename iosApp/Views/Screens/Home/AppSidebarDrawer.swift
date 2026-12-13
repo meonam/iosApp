@@ -130,25 +130,11 @@ public struct AppSidebarDrawer: View {
     }
 
     private var isSpecialist: Bool {
-        !isManagerOrAdmin && (
-            user.isSpecialist ||
-            cleanRole.contains("chuyenvien") ||
-            cleanRole.contains("specialist") ||
-            user.departmentName.localizedCaseInsensitiveContains("NGHIỆP VỤ") ||
-            user.departmentName.localizedCaseInsensitiveContains("ỨNG DỤNG")
-        )
+        !isManagerOrAdmin && user.isSpecialist
     }
 
     private var isIncidentHandler: Bool {
-        !isManagerOrAdmin && !isSpecialist && (
-            user.isTechnician ||
-            user.departmentName.localizedCaseInsensitiveContains("XỬ LÝ") ||
-            user.departmentName.localizedCaseInsensitiveContains("SỰ CỐ") ||
-            user.departmentName.localizedCaseInsensitiveContains("KỸ THUẬT") ||
-            cleanRole.contains("kythuat") ||
-            cleanRole.contains("tech") ||
-            cleanRole.contains("support")
-        )
+        !isManagerOrAdmin && !isSpecialist && user.isTechnician
     }
 
     private var isDeptStaff: Bool {
