@@ -148,14 +148,22 @@ public class DeviceViewModel: ObservableObject {
                 }
             }
         } else {
-            // Nhân viên thường: Chỉ xem thiết bị do mình tạo HOẶC do mình mượn/được cấp phát (Đồng bộ 100% Android / Web / Desktop)
+            // Nhân viên đơn vị (Siêu thị): lọc giao nhau Đơn vị × Phòng ban (nếu có gán Phòng ban) hoặc toàn bộ Đơn vị mình (nếu để trống Phòng ban)
             baseList = rawDevices.filter { dev in
                 let devCreatedBy = (dev.createdBy ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let devNguoiMuon = (dev.nguoiMuon ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let devDept = (dev.phongBan ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let devUnit = dev.tenDonVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
                 let matchMine = (!myEmail.isEmpty && (devCreatedBy == myEmail || devCreatedBy == myUser || devCreatedBy.contains(myEmail) || devNguoiMuon == myEmail || devNguoiMuon == myUser || devNguoiMuon.contains(myEmail))) ||
                     (!myName.isEmpty && (devCreatedBy.contains(myName) || devNguoiMuon.contains(myName)))
-                return matchMine
+                if matchMine { return true }
+                let matchUnit = !myUnit.isEmpty && !devUnit.isEmpty && (devUnit == myUnit || devUnit.contains(myUnit) || myUnit.contains(devUnit))
+                if !matchUnit { return false }
+                if !myDept.isEmpty {
+                    return !devDept.isEmpty && (devDept == myDept || devDept.contains(myDept) || myDept.contains(devDept))
+                }
+                return true
             }
         }
 
