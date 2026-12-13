@@ -1005,7 +1005,8 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
             // 1. SỰ CỐ MỚI GỬI LÊN (Chỉ HelpDesk và Admin mới nhận)
             let isDispatched = !t.assignedTo.isEmpty || !t.assignedToEmail.isEmpty || t.assignedAt > 0 || !t.assignedDepartmentId.isEmpty
-            let isCreatedAfterStart = t.createdAt >= appStartTime && t.createdAt >= fiveMinutesAgo
+            let effectiveTime = max(t.createdAt, t.lastMessageAt)
+            let isCreatedAfterStart = effectiveTime >= (appStartTime - 300_000) && effectiveTime >= fiveMinutesAgo
             let isNotSelf = t.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != cleanEmail
 
             if !seenTicketIds.contains(t.id) {
