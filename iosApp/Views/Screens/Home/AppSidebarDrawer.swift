@@ -74,6 +74,7 @@ public struct AppSidebarDrawer: View {
     @State private var isAttendanceExpanded: Bool = false
     @State private var isReportExpanded: Bool = false
     @State private var isSystemExpanded: Bool = false
+    @State private var isDeptDeviceManager: Bool = false
     @AppStorage("key_voice_tts_enabled") private var voiceTtsEnabled: Bool = true
 
     public init(
@@ -306,13 +307,13 @@ public struct AppSidebarDrawer: View {
                         let hasCustomReportsPerm = user.hasPermission("ACCESS_REPORTS")
                         let hasCustomDevicePerm = user.hasPermission("ACCESS_DEVICES")
 
-                        let canViewDeviceSection = enableDeviceManagement && (!isSpecialist || hasCustomDevicePerm)
-                        let canAddDeviceMenu = isAdmin || user.isWarehouse || user.isManager || isDeptStaff || isUnitStaff
-                        let canManageDeviceTypes = isAdmin || user.isWarehouse || user.isManager || isDeptStaff
+                        let canViewDeviceSection = enableDeviceManagement && (!isSpecialist || isDeptDeviceManager || hasCustomDevicePerm)
+                        let canAddDeviceMenu = isAdmin || user.isWarehouse || user.isManager || isDeptStaff || isDeptDeviceManager || isUnitStaff
+                        let canManageDeviceTypes = isAdmin || user.isWarehouse || user.isManager || isDeptStaff || isDeptDeviceManager
                         let canViewPersonnelSection = isManagerOrAdmin
                         let canViewAttendanceSection = enableAttendance && (isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomPersonnelPerm)
-                        let canViewDeviceStats = enableDeviceManagement && (isManagerOrAdmin || isDeptStaff)
-                        let canViewReportSection = (!isEndUser || isDeptStaff || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomReportsPerm)
+                        let canViewDeviceStats = enableDeviceManagement && (isManagerOrAdmin || isDeptStaff || isDeptDeviceManager)
+                        let canViewReportSection = (!isEndUser || isDeptStaff || isDeptDeviceManager || hasCustomReportsPerm) && (canViewDeviceStats || isAdmin || isHelpDesk || isManagerOrAdmin || isIncidentHandler || isSpecialist || hasCustomReportsPerm)
 
                         // --- NHÓM 1: QUẢN LÝ THIẾT BỊ ---
                         if canViewDeviceSection {
@@ -576,6 +577,25 @@ public struct AppSidebarDrawer: View {
             .frame(width: min(geometry.size.width * 0.82, 320))
             .background(Color.appBackground)
             .ignoresSafeArea(edges: .all)
+            .task(id: user.email) {
+                let em = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let comp = (user.companyId.isEmpty ? "SGCOOP" : user.companyId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                guard !em.isEmpty else { return }
+                let token = DatabaseHelper.shared.currentToken
+                let docs = await DatabaseHelper.shared.fetchCollection(path: "companies/\(comp)/departments", token: token)
+                let matched = docs.contains { doc in
+                    guard let fields = doc["fields"] as? [String: Any] else { return false }
+                    let isDevMgr = DatabaseHelper.getBool(fields["isDeviceManager"] as? [String: Any]) ||
+                                   DatabaseHelper.getBool(fields["isWarehouse"] as? [String: Any])
+                    if !isDevMgr { return false }
+                    let head = DatabaseHelper.getString(fields, "managerEmail").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let mgrs = DatabaseHelper.getStringArray(fields, "deviceManagerEmails").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    return mgrs.contains(em) || (!head.isEmpty && head == em)
+                }
+                await MainActor.run {
+                    isDeptDeviceManager = matched
+                }
+            }
         }
     }
 
