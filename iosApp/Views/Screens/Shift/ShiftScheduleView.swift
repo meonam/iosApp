@@ -15,6 +15,7 @@ public struct ShiftScheduleView: View {
     @State private var ktvToDelete: ShiftEntry? = nil
     @State private var showingShareSheet: Bool = false
     @State private var shareText: String = ""
+    @State private var showingOtApprovalSheet: Bool = false
 
     // Quick Assign States
     @State private var quickAssignTargetId: String = "ALL" // "ALL" or employeeId
@@ -119,6 +120,26 @@ public struct ShiftScheduleView: View {
         .onAppear {
             viewModel.fetchLeaderShiftPermissions()
             viewModel.fetchShiftSchedule()
+            viewModel.loadApprovedOtBadges()
+        }
+        .onChange(of: viewModel.currentWeekOffset) { _ in
+            viewModel.loadApprovedOtBadges()
+        }
+        // Sheet duyệt OT nhanh
+        .sheet(isPresented: $showingOtApprovalSheet) {
+            let activeMonth = viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? {
+                let df = DateFormatter()
+                df.dateFormat = "yyyy-MM"
+                return df.string(from: Date())
+            }()
+            OvertimeQuickApprovalSheet(
+                companyId: viewModel.companyId,
+                idToken: viewModel.idToken,
+                initialMonth: activeMonth,
+                onDecisionSuccess: {
+                    viewModel.loadApprovedOtBadges()
+                }
+            )
         }
         // Sheet sửa ca của 1 ô
         .sheet(isPresented: $showingEditSheet) {
@@ -209,6 +230,18 @@ public struct ShiftScheduleView: View {
                         .padding(.vertical, 3)
                         .background(Color(hex: "#FEF3C7"))
                         .cornerRadius(6)
+                }
+
+                // Nút Duyệt OT nhanh (Admin / HelpDesk / Quản lý / Trưởng cụm)
+                if viewModel.hasGlobalShiftEdit {
+                    Button(action: {
+                        self.showingOtApprovalSheet = true
+                    }) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 18))
+                            .foregroundColor(Color(hex: "#FDE047"))
+                    }
+                    .frame(width: 34, height: 36)
                 }
 
                 // Nút Xuất CSV / Chia sẻ
@@ -661,8 +694,16 @@ public struct ShiftScheduleView: View {
                                     ?? ""
 
                                 let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(entry)
+                                let otHours: Double = {
+                                    let em = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    if !em.isEmpty && !fullKey.isEmpty {
+                                        return viewModel.approvedOtMap["\(em)|\(fullKey)"] ?? 0
+                                    }
+                                    return 0
+                                }()
                                 shiftCell(
                                     code: code,
+                                    otHours: otHours,
                                     width: 68,
                                     height: 46,
                                     isEditable: rowEditable
@@ -713,24 +754,40 @@ public struct ShiftScheduleView: View {
             .border(Color.white.opacity(0.2), width: 0.5)
     }
 
-    private func shiftCell(code: String, width: CGFloat, height: CGFloat, isEditable: Bool, onClick: @escaping () -> Void) -> some View {
+    private func shiftCell(code: String, otHours: Double = 0, width: CGFloat, height: CGFloat, isEditable: Bool, onClick: @escaping () -> Void) -> some View {
         Button(action: onClick) {
-            ZStack {
+            VStack(spacing: 1) {
                 if code.isEmpty {
-                    Text("-")
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(hex: "#94A3B8"))
+                    if otHours <= 0 {
+                        Text("-")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color(hex: "#94A3B8"))
+                    }
                 } else {
                     Text(code)
-                        .font(.system(size: 12, weight: .black))
+                        .font(.system(size: otHours > 0 ? 10 : 12, weight: .black))
                         .foregroundColor(.white)
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, otHours > 0 ? 1.5 : 3)
                         .background(shiftColor(for: code))
                         .cornerRadius(6)
                 }
+                if otHours > 0 {
+                    let hStr = otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(otHours))h" : String(format: "%.1fh", otHours)
+                    Text("⚡+\(hStr)")
+                        .font(.system(size: 8.5, weight: .heavy))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color(hex: "#7C3AED"))
+                        .cornerRadius(4)
+                }
             }
             .frame(width: width, height: height)
+            .overlay(
+                RoundedRectangle(cornerRadius: 2)
+                    .stroke(otHours > 0 ? Color(hex: "#7C3AED") : Color.clear, lineWidth: otHours > 0 ? 1.2 : 0)
+            )
             .contentShape(Rectangle())
         }
         .disabled(!isEditable)
@@ -1180,4 +1237,307 @@ private struct ActivityViewController: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: UIViewControllerRepresentableContext<ActivityViewController>) {}
+}
+
+// MARK: - SHEET DUYỆT OT NHANH TRÊN iOS
+private struct IosOtEntryItem: Identifiable {
+    let id = UUID()
+    let fullName: String
+    let date: String
+    let otHours: Double
+    let startTime: String
+}
+
+private struct IosOtRequestItem: Identifiable {
+    let id: String
+    let reason: String
+    let location: String
+    let proposerName: String
+    let status: String
+    let rejectReason: String
+    let entries: [IosOtEntryItem]
+}
+
+private struct OvertimeQuickApprovalSheet: View {
+    let companyId: String
+    let idToken: String
+    let initialMonth: String
+    let onDecisionSuccess: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var month: String = ""
+    @State private var loading: Bool = true
+    @State private var errorMsg: String? = nil
+    @State private var requests: [IosOtRequestItem] = []
+    @State private var canApprove: Bool = false
+    @State private var rejectTarget: IosOtRequestItem? = nil
+    @State private var rejectReason: String = ""
+    @State private var statusBanner: String? = nil
+
+    private func vnDate(_ iso: String) -> String {
+        let p = iso.prefix(10).split(separator: "-")
+        return p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : iso
+    }
+
+    private func vnMonth(_ ym: String) -> String {
+        let p = ym.split(separator: "-")
+        return p.count == 2 ? "\(p[1])/\(p[0])" : ym
+    }
+
+    private func shiftMonth(_ ym: String, delta: Int) -> String {
+        let p = ym.split(separator: "-")
+        guard p.count == 2, var y = Int(p[0]), var m = Int(p[1]) else { return ym }
+        m += delta
+        while m < 1 { m += 12; y -= 1 }
+        while m > 12 { m -= 12; y += 1 }
+        return String(format: "%04d-%02d", y, m)
+    }
+
+    private func loadRequests() {
+        let targetMonth = month.isEmpty ? initialMonth : month
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let mEnc = targetMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests?month=\(mEnc)") else { return }
+        loading = true
+        errorMsg = nil
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        Task {
+            defer { Task { @MainActor in self.loading = false } }
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                await MainActor.run { self.errorMsg = "Không thể kết nối máy chủ." }
+                return
+            }
+            if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                let err = (json["error"] as? String) ?? "Lỗi tải phiếu OT (HTTP \(resp.statusCode))"
+                await MainActor.run { self.errorMsg = err }
+                return
+            }
+            let roleObj = json["role"] as? [String: Any] ?? [:]
+            let approveFlag = (roleObj["canApprove"] as? Bool) ?? false
+            let arr = json["requests"] as? [[String: Any]] ?? []
+            let parsed: [IosOtRequestItem] = arr.map { o in
+                let eArr = o["entries"] as? [[String: Any]] ?? []
+                let entries = eArr.map { eo in
+                    IosOtEntryItem(
+                        fullName: (eo["fullName"] as? String) ?? "",
+                        date: (eo["date"] as? String) ?? "",
+                        otHours: (eo["otHours"] as? Double) ?? Double(eo["otHours"] as? Int ?? 0),
+                        startTime: (eo["startTime"] as? String) ?? "17:30"
+                    )
+                }
+                return IosOtRequestItem(
+                    id: (o["id"] as? String) ?? UUID().uuidString,
+                    reason: (o["reason"] as? String) ?? "",
+                    location: (o["location"] as? String) ?? "",
+                    proposerName: (o["proposerName"] as? String) ?? "",
+                    status: ((o["status"] as? String) ?? "PENDING").uppercased(),
+                    rejectReason: (o["rejectReason"] as? String) ?? "",
+                    entries: entries
+                )
+            }
+            await MainActor.run {
+                self.canApprove = approveFlag
+                self.requests = parsed
+            }
+        }
+    }
+
+    private func sendDecision(requestId: String, decision: String, reason: String = "") {
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let rEnc = requestId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests/\(rEnc)/decision") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "PATCH"
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = ["decision": decision]
+        if !reason.isEmpty { body["rejectReason"] = reason }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        Task {
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (200...299).contains(resp.statusCode),
+                  (json["success"] as? Bool) == true else {
+                await MainActor.run { self.errorMsg = "Không thể xử lý phiếu OT." }
+                return
+            }
+            await MainActor.run {
+                self.statusBanner = decision == "APPROVE" ? "✅ Đã duyệt phiếu OT & đưa lên Bảng Phân ca!" : "Đã từ chối phiếu OT."
+                self.rejectTarget = nil
+                self.rejectReason = ""
+                self.loadRequests()
+                self.onDecisionSuccess()
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Branded Header
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("⚡ Duyệt Làm Thêm Giờ (OT)")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month)) • Phê duyệt nhanh 1 chạm")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+                Spacer()
+                Button(action: { dismiss() }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 24))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing))
+
+            // Month switcher
+            HStack {
+                Button(action: {
+                    month = shiftMonth(month.isEmpty ? initialMonth : month, delta: -1)
+                    loadRequests()
+                }) {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold))
+                }
+                Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month))")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Color(hex: "#003087"))
+                    .padding(.horizontal, 8)
+                Button(action: {
+                    month = shiftMonth(month.isEmpty ? initialMonth : month, delta: 1)
+                    loadRequests()
+                }) {
+                    Image(systemName: "chevron.right").font(.system(size: 16, weight: .bold))
+                }
+                Spacer()
+                Button(action: { loadRequests() }) {
+                    Image(systemName: "arrow.clockwise").foregroundColor(Color(hex: "#003087"))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(.secondarySystemBackground))
+
+            if let banner = statusBanner {
+                Text(banner)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: "#15803D"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color(hex: "#DCFCE7"))
+            }
+            if let err = errorMsg {
+                Text("⚠️ \(err)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: "#BE123C"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color(hex: "#FFF1F2"))
+            }
+
+            if loading {
+                Spacer()
+                ProgressView("Đang tải danh sách phiếu OT...")
+                Spacer()
+            } else if requests.isEmpty {
+                Spacer()
+                Text("Không có phiếu đề xuất OT nào trong tháng \(vnMonth(month.isEmpty ? initialMonth : month)).")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(requests) { req in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(req.status == "APPROVED" ? "✅ ĐÃ DUYỆT" : (req.status == "REJECTED" ? "❌ TỪ CHỐI" : "⏳ CHỜ DUYỆT"))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(req.status == "APPROVED" ? Color(hex: "#15803D") : (req.status == "REJECTED" ? Color(hex: "#B91C1C") : Color(hex: "#B45309")))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(req.status == "APPROVED" ? Color(hex: "#DCFCE7") : (req.status == "REJECTED" ? Color(hex: "#FEE2E2") : Color(hex: "#FEF3C7")))
+                                        .cornerRadius(6)
+                                    Spacer()
+                                    let tot = req.entries.reduce(0) { $0 + $1.otHours }
+                                    let totStr = tot.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(tot))h" : String(format: "%.1fh", tot)
+                                    Text("Tổng: \(totStr)")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(Color(hex: "#BE123C"))
+                                }
+                                Text(req.reason)
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("📍 \(req.location) • 👤 \(req.proposerName)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                ForEach(req.entries) { e in
+                                    let hStr = e.otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(e.otHours))h" : String(format: "%.1fh", e.otHours)
+                                    Text("• \(e.fullName): \(vnDate(e.date)) (+\(hStr) từ \(e.startTime))")
+                                        .font(.system(size: 12))
+                                }
+                                if !req.rejectReason.isEmpty {
+                                    Text("Lý do từ chối: \(req.rejectReason)")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.red)
+                                }
+                                if req.status == "PENDING" && canApprove {
+                                    HStack(spacing: 10) {
+                                        Button(action: { sendDecision(requestId: req.id, decision: "APPROVE") }) {
+                                            Text("✓ Phê duyệt")
+                                                .font(.system(size: 12.5, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 8)
+                                                .background(Color(hex: "#059669"))
+                                                .cornerRadius(8)
+                                        }
+                                        Button(action: { rejectTarget = req; rejectReason = "" }) {
+                                            Text("✕ Từ chối")
+                                                .font(.system(size: 12.5, weight: .bold))
+                                                .foregroundColor(Color(hex: "#DC2626"))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 8)
+                                                .background(Color(hex: "#FEF2F2"))
+                                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
+                                                .cornerRadius(8)
+                                        }
+                                    }
+                                    .padding(.top, 4)
+                                }
+                            }
+                            .padding(12)
+                            .background(Color(.secondarySystemBackground))
+                            .cornerRadius(12)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        }
+        .onAppear {
+            if month.isEmpty { month = initialMonth }
+            loadRequests()
+        }
+        .alert("Từ chối phiếu OT", isPresented: Binding(get: { rejectTarget != nil }, set: { if !$0 { rejectTarget = nil } })) {
+            TextField("Nhập lý do từ chối...", text: $rejectReason)
+            Button("Hủy", role: .cancel) { rejectTarget = nil }
+            Button("Xác nhận", role: .destructive) {
+                if let target = rejectTarget, !rejectReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    sendDecision(requestId: target.id, decision: "REJECT", reason: rejectReason.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+        }
+    }
 }

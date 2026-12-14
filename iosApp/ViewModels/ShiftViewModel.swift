@@ -16,6 +16,7 @@ public class ShiftViewModel: ObservableObject {
     @Published public var managedClusterCodes: [String] = []
     @Published public var parentLeaderByCluster: [String: String] = [:]
     @Published public var allTechUsers: [ShiftEntry] = []
+    @Published public var approvedOtMap: [String: Double] = [:]
     private var weekDocExistsOnServer: Bool = false
 
     public init(user: User, companyId: String, idToken: String) {
@@ -73,6 +74,43 @@ public class ShiftViewModel: ObservableObject {
 
     public var canAccessSchedule: Bool {
         user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isClusterLeader || user.isTechnician || user.isSpecialist || !managedClusterCodes.isEmpty
+    }
+
+    public func loadApprovedOtBadges() {
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let months = Set(fullDateKeys.compactMap { $0.count >= 7 ? String($0.prefix(7)) : nil })
+        guard !comp.isEmpty, !months.isEmpty, !idToken.isEmpty else { return }
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        Task {
+            var map: [String: Double] = [:]
+            for m in months {
+                guard let mEnc = m.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests?month=\(mEnc)&calendarOnly=1") else { continue }
+                var req = URLRequest(url: url)
+                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   resp.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let requests = json["requests"] as? [[String: Any]] {
+                    for r in requests {
+                        let st = (r["status"] as? String ?? "").uppercased()
+                        guard st == "APPROVED" else { continue }
+                        let entries = r["entries"] as? [[String: Any]] ?? []
+                        for e in entries {
+                            let em = (e["email"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            let dt = String((e["date"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
+                            let hrs = (e["otHours"] as? Double) ?? Double(e["otHours"] as? Int ?? 0)
+                            if !em.isEmpty && dt.count == 10 && hrs > 0 {
+                                let key = "\(em)|\(dt)"
+                                map[key] = (map[key] ?? 0) + hrs
+                            }
+                        }
+                    }
+                }
+            }
+            self.approvedOtMap = map
+        }
     }
 
     public func fetchLeaderShiftPermissions() {
