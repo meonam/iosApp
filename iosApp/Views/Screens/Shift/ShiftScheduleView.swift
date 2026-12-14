@@ -742,23 +742,24 @@ public struct ShiftScheduleView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Chọn Ca Trực")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.white)
                     Text("\(cell.employeeName) • \(cell.dayTitle)")
-                        .font(.system(size: 13))
-                        .foregroundColor(.gray)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.white.opacity(0.85))
                 }
                 Spacer()
                 Button(action: { showingEditSheet = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 24))
-                        .foregroundColor(.gray.opacity(0.6))
+                        .foregroundColor(.white.opacity(0.85))
                 }
             }
-            .padding(.top, 16)
+            .padding(.vertical, 14)
             .padding(.horizontal, 20)
-
-            Divider()
+            .background(
+                LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing)
+            )
 
             // Nút Xóa ca ngày này
             Button(action: {
@@ -837,19 +838,20 @@ public struct ShiftScheduleView: View {
         return VStack(spacing: 12) {
             HStack {
                 Text("Thêm KTV Vào Bảng")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(Color.appSecondaryDarkBlue)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(.white)
                 Spacer()
                 Button(action: { showingAddKtvSheet = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 24))
-                        .foregroundColor(.gray.opacity(0.6))
+                        .foregroundColor(.white.opacity(0.85))
                 }
             }
-            .padding(.top, 16)
+            .padding(.vertical, 14)
             .padding(.horizontal, 20)
-
-            Divider()
+            .background(
+                LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing)
+            )
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -963,19 +965,20 @@ public struct ShiftScheduleView: View {
         return VStack(spacing: 16) {
             HStack {
                 Text("⚡ Gán Ca Nhanh Hàng Loạt")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(Color.appSecondaryDarkBlue)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(.white)
                 Spacer()
                 Button(action: { showingQuickAssignSheet = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 24))
-                        .foregroundColor(.gray.opacity(0.6))
+                        .foregroundColor(.white.opacity(0.85))
                 }
             }
-            .padding(.top, 16)
+            .padding(.vertical, 14)
             .padding(.horizontal, 20)
-
-            Divider()
+            .background(
+                LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing)
+            )
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

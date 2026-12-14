@@ -21,6 +21,20 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // 0. Kích hoạt bộ gom lỗi & crash iOS gửi về máy chủ tập trung (/api/logs/client-error)
         ClientErrorReporter.install()
 
+        // 0b. Chuẩn hóa thanh tiêu đề xanh thương hiệu Saigon Co.op (#003087) cho toàn bộ Form Sheet dùng NavigationView
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithOpaqueBackground()
+        navAppearance.backgroundColor = UIColor(red: 0x00 / 255.0, green: 0x30 / 255.0, blue: 0x87 / 255.0, alpha: 1.0)
+        navAppearance.titleTextAttributes = [
+            .foregroundColor: UIColor.white,
+            .font: UIFont.boldSystemFont(ofSize: 16)
+        ]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
+        UINavigationBar.appearance().tintColor = .white
+
         // 1. Cấu hình AudioSession với tuỳ chọn mixWithOthers để không làm nhỏ tiếng YouTube/Nhạc của người dùng khi mở app
         do {
             let session = AVAudioSession.sharedInstance()

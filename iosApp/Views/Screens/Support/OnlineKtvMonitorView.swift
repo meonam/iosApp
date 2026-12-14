@@ -1541,43 +1541,35 @@ struct AssignShiftSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header Handle
-            Capsule()
-                .fill(Color.gray.opacity(0.4))
-                .frame(width: 40, height: 5)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-
-            // Title
+            // Title (Branded Saigon Co.op Blue Header)
             HStack(spacing: 10) {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 20))
-                    .foregroundColor(Color.appPrimaryPink)
+                    .font(.system(size: 18))
+                    .foregroundColor(.white)
                     .frame(width: 36, height: 36)
-                    .background(Color.appPrimaryPink.opacity(0.15))
+                    .background(Color.white.opacity(0.18))
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Gán ca hôm nay")
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(Color.appTextPrimary)
+                        .foregroundColor(.white)
                     Text(todayFormatted)
                         .font(.system(size: 12))
-                        .foregroundColor(Color.appTextSecondary)
+                        .foregroundColor(.white.opacity(0.85))
                 }
-
                 Spacer()
-
                 Button(action: onDismiss) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 22))
-                        .foregroundColor(Color.gray.opacity(0.6))
+                        .foregroundColor(.white.opacity(0.85))
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
-
-            Divider()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .background(
+                LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing)
+            )
 
             ScrollView {
                 VStack(spacing: 12) {
