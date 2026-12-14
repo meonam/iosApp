@@ -195,6 +195,12 @@ public struct InfoView: View {
             .padding(12)
             .background(Color.appSurfaceVariant)
             .cornerRadius(10)
+
+            Text("© 2026 Lê Thị Huyền Hân. All rights reserved.")
+                .font(.system(size: 11))
+                .foregroundColor(Color.appTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 2)
         }
         .padding(16)
         .background(Color.appSurface)
