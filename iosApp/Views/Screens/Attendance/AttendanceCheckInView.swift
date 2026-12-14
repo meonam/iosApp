@@ -246,14 +246,18 @@ public struct AttendanceCheckInView: View {
         }
     }
 
+    private var effectiveExtraDutyOn: Bool {
+        viewModel.isOnDuty && viewModel.hasApprovedOtToday
+    }
+
     private var isOffDayBlocked: Bool {
         let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
-        return viewModel.isScheduledOffDay && !viewModel.isOnDuty && !isCheckedIn
+        return viewModel.isScheduledOffDay && !effectiveExtraDutyOn && !isCheckedIn
     }
 
     private var isReinforcementSelection: Bool {
-        if viewModel.isScheduledOffDay && viewModel.isOnDuty { return true }
-        if let primary = scheduledPrimaryShift, viewModel.isOnDuty {
+        if viewModel.isScheduledOffDay && effectiveExtraDutyOn { return true }
+        if let primary = scheduledPrimaryShift, effectiveExtraDutyOn {
             let cur = viewModel.selectedShiftType
             if cur != primary && !(primary == "HC" && cur == "DAY") { return true }
         }
@@ -267,10 +271,10 @@ public struct AttendanceCheckInView: View {
         if isOnDutyNow {
             return targetCode == viewModel.selectedShiftType || (targetCode == "HC" && viewModel.selectedShiftType == "DAY")
         }
-        if viewModel.isScheduledOffDay { return viewModel.isOnDuty }
+        if viewModel.isScheduledOffDay { return effectiveExtraDutyOn }
         guard let primary = scheduledPrimaryShift else { return true }
         if targetCode == primary { return true }
-        if !viewModel.isOnDuty { return false }
+        if !effectiveExtraDutyOn { return false }
         let isPrimaryDone = primaryShiftCompletedToday || (isCheckedOut && (viewModel.selectedShiftType == primary || (primary == "HC" && viewModel.selectedShiftType == "DAY")))
         switch primary {
         case "SHIFT_1": return targetCode == "NIGHT" || (targetCode == "SHIFT_2" && isPrimaryDone)
@@ -284,8 +288,11 @@ public struct AttendanceCheckInView: View {
     private func shiftBlockedReason(_ targetCode: String) -> String {
         let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
         if isOnDutyNow { return "Bạn đang trong ca \(viewModel.selectedShiftType), vui lòng Tan ca trước." }
-        if viewModel.isScheduledOffDay && !viewModel.isOnDuty {
-            return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)). Hãy gạt bật 'Trực tăng cường' nếu có lệnh điều động!"
+        if viewModel.isScheduledOffDay && !effectiveExtraDutyOn {
+            if viewModel.hasApprovedOtToday {
+                return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) và bạn đã có lịch OT được duyệt (+\(viewModel.approvedOtHoursToday)h). Hãy gạt bật 'Trực tăng cường' để Check-in!"
+            }
+            return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) và chưa có lịch OT được Lãnh đạo duyệt. Liên hệ Trưởng cụm lập đề xuất OT!"
         }
         let primaryName: String = {
             switch scheduledPrimaryShift {
@@ -297,8 +304,11 @@ public struct AttendanceCheckInView: View {
             default: return ""
             }
         }()
-        if !viewModel.isOnDuty {
-            return "Lịch hôm nay của bạn là \(primaryName). Không thể điểm danh ca khác (chỉ gạt 'Trực tăng cường' khi có lệnh)."
+        if !effectiveExtraDutyOn {
+            if viewModel.hasApprovedOtToday {
+                return "Lịch hôm nay của bạn là \(primaryName). Hãy gạt bật 'Trực tăng cường' (đã duyệt +\(viewModel.approvedOtHoursToday)h) để điểm danh ca tăng cường."
+            }
+            return "Lịch hôm nay của bạn là \(primaryName). Chưa có lịch OT được duyệt hôm nay — liên hệ Trưởng cụm lập đề xuất trước."
         }
         if scheduledPrimaryShift == "SHIFT_1" && targetCode == "SHIFT_2" {
             return "Lịch Ca 1 (Sáng) không thể chuyển ngang sang Ca 2 khi chưa hoàn tất Ca 1 (chỉ tăng cường Ca 3 Đêm hoặc sau khi tan Ca 1)."
@@ -704,8 +714,9 @@ public struct AttendanceCheckInView: View {
 
     private var compactOnDutyBar: some View {
         let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
-        let switchChecked = isOnDutyNow ? true : viewModel.isOnDuty
-        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting
+        let hasOt = viewModel.hasApprovedOtToday
+        let switchChecked = isOnDutyNow ? true : effectiveExtraDutyOn
+        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting && hasOt
 
         let friendlyShift: String = {
             switch viewModel.selectedShiftType {
@@ -717,23 +728,35 @@ public struct AttendanceCheckInView: View {
             }
         }()
 
+        let titleText: String = {
+            if isOnDutyNow { return "Trực ca / Nhận việc 🔒" }
+            if hasOt { return "⚡ Trực tăng cường (+\(viewModel.approvedOtHoursToday)h đã duyệt)" }
+            return "Trực tăng cường ngoài giờ 🔒"
+        }()
+
+        let subtitleText: String = {
+            if isOnDutyNow { return "Tự động bật trong ca \(friendlyShift)" }
+            if !hasOt { return "Chưa có lịch OT được duyệt hôm nay • Liên hệ Trưởng cụm" }
+            let loc = viewModel.approvedOtLocationToday.isEmpty ? "theo lịch duyệt" : viewModel.approvedOtLocationToday
+            if effectiveExtraDutyOn { return "⚡ Đã bật • Bấm TĂNG CƯỜNG để Check-in (\(loc))" }
+            let prefix = viewModel.approvedOtStartTimeToday.isEmpty ? "" : "Từ \(viewModel.approvedOtStartTimeToday) • "
+            return "\(prefix)\(loc)"
+        }()
+
         return HStack(spacing: 8) {
             Image(systemName: switchChecked ? "headphones" : "headphones.circle")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundColor(switchChecked ? (isOnDutyNow ? Color(hex: "#16A34A") : Color(hex: "#D97706")) : .gray)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(isOnDutyNow ? "Trực ca / Nhận việc 🔒" : "Trực tăng cường ngoài giờ")
+                Text(titleText)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Color.appTextPrimary)
+                    .foregroundColor((!isOnDutyNow && !hasOt) ? Color.gray : Color.appTextPrimary)
                     .lineLimit(1)
-                Text(
-                    isOnDutyNow ? "Tự động bật trong ca \(friendlyShift)" :
-                    (viewModel.isOnDuty ? "⚡ Chưa Check-in • Bấm TĂNG CƯỜNG để vào ca" : "Gạt bật & Check-in để trực tăng cường")
-                )
-                .font(.system(size: 10))
-                .foregroundColor(Color.appTextSecondary)
-                .lineLimit(1)
+                Text(subtitleText)
+                    .font(.system(size: 10))
+                    .foregroundColor((!isOnDutyNow && hasOt) ? Color(hex: "#B45309") : Color.appTextSecondary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 4)

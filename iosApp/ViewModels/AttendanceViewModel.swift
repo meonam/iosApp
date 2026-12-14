@@ -28,6 +28,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOnDuty: Bool = false
     @Published public var onDutyShift: String = ""
     @Published public var onDutySource: String = ""
+    @Published public var hasApprovedOtToday: Bool = false
+    @Published public var approvedOtHoursToday: Double = 0.0
+    @Published public var approvedOtStartTimeToday: String = ""
+    @Published public var approvedOtLocationToday: String = ""
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {
@@ -945,8 +949,44 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             fetchUserProfileRealtime()
             fetchTravelExpenseConfig()
             fetchWeeklyShiftSchedule()
+            fetchMyApprovedOtToday()
             fetchTodayAttendance()
             fetchUserMonthAttendanceCount()
+        }
+    }
+
+    // Kiểm tra lịch Trực tăng cường (OT) đã được Lãnh đạo phê duyệt trên Bảng phân ca hôm nay
+    public func fetchMyApprovedOtToday() {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty else { return }
+        Task {
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/overtime/my-today") else { return }
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty {
+                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               (200...299).contains(resp.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let approved = (json["hasApprovedOtToday"] as? Bool) ?? false
+                let hrs = (json["otHours"] as? Double) ?? Double(json["otHours"] as? Int ?? 0)
+                let startT = (json["startTime"] as? String) ?? ""
+                let loc = (json["location"] as? String) ?? ""
+                await MainActor.run {
+                    self.hasApprovedOtToday = approved
+                    self.approvedOtHoursToday = hrs
+                    self.approvedOtStartTimeToday = startT
+                    self.approvedOtLocationToday = loc
+                }
+            } else {
+                await MainActor.run {
+                    self.hasApprovedOtToday = false
+                    self.approvedOtHoursToday = 0
+                    self.approvedOtStartTimeToday = ""
+                    self.approvedOtLocationToday = ""
+                }
+            }
         }
     }
 
