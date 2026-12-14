@@ -533,40 +533,56 @@ public class DeviceViewModel: ObservableObject {
         return trimmed
     }
 
-    // MARK: - CHECK 3-TIER PERMISSION ON DEVICE
+    // MARK: - CHECK 5-TIER PERMISSION ON DEVICE (STRICT ROLE-BASED + isDeviceManager + Đơn vị × Phòng ban)
     public func hasAccessToDevice(_ device: ThietBi) -> Bool {
         let r = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let d = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
         let isFullAccess = user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isWarehouse ||
                            r == "ADMIN" || r.contains("ADMIN") || r == "SUPER_ADMIN" || r == "SUPERADMIN" || r == "QUANTRI" ||
-                           ["HELPDESK", "HELP_DESK", "HD"].contains(r) || r.contains("HELPDESK") || d.contains("HELPDESK") ||
-                           ["WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO"].contains(r) || r.contains("WAREHOUSE") || r.contains("KHO") || d.contains("KHO")
+                           ["HELPDESK", "HELP_DESK", "HD"].contains(r) || r.contains("HELPDESK") ||
+                           ["WAREHOUSE", "KHO", "THUKHO", "QUANLYKHO"].contains(r) || r.contains("WAREHOUSE") || r.contains("KHO")
 
         if isFullAccess { return true }
 
-        let isDeptManager = user.isManager ||
-            ["PHONGBAN", "QUANLY", "MANAGER", "LEADER", "TRUONGPHONG", "PHOPHONG"].contains(r) ||
-            r.contains("PHONG") || r.contains("QUANLY") || r.contains("TRUONG") || r.contains("MANAGER")
+        let isDeptManager = isDeptDeviceManager || user.isManager || user.isDeptStaff ||
+            ["PHONGBAN", "QUANLY", "MANAGER", "LEADER", "TRUONGPHONG", "PHOPHONG", "DEPT_STAFF", "NHANVIEN_PHONGBAN"].contains(r) ||
+            r.contains("QUANLY") || r.contains("TRUONG") || r.contains("MANAGER")
 
-        let myDept = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawMyDept = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let myDept = (rawMyDept == "general") ? "" : rawMyDept
         let devDept = (device.phongBan ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let devDeptLoan = (device.phongBanMuon ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        if isDeptManager && !myDept.isEmpty {
-            return (devDept == myDept || devDept.contains(myDept) || myDept.contains(devDept)) ||
-                   (devDeptLoan == myDept || devDeptLoan.contains(myDept) || myDept.contains(devDeptLoan))
+        if isDeptManager {
+            var allowedTokens = managedDeviceDeptTokens.union(selfDeptAliases)
+            if !myDept.isEmpty { allowedTokens.insert(myDept) }
+            if allowedTokens.contains(where: { t in !t.isEmpty && ((devDept == t || devDept.contains(t) || t.contains(devDept)) || (!devDeptLoan.isEmpty && (devDeptLoan == t || devDeptLoan.contains(t) || t.contains(devDeptLoan)))) }) {
+                return true
+            }
         }
 
-        // Regular employee: see device created by them or loaned/assigned to them
+        // Regular employee (NHANVIEN): own created/borrowed OR (Unit x Department intersection)
         let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let myUser = myEmail.components(separatedBy: "@").first ?? myEmail
         let createdBy = (device.createdBy ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let nguoiMuon = (device.nguoiMuon ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return !myEmail.isEmpty && (
+        let matchMine = !myEmail.isEmpty && (
             createdBy == myEmail || createdBy == myUser || createdBy.contains(myEmail) ||
             nguoiMuon == myEmail || nguoiMuon == myUser || nguoiMuon.contains(myEmail)
         )
+        if matchMine { return true }
+
+        let myUnit = user.donVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let devUnit = device.tenDonVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matchUnit = !myUnit.isEmpty && !devUnit.isEmpty && (devUnit == myUnit || devUnit.contains(myUnit) || myUnit.contains(devUnit))
+        if !matchUnit { return false }
+
+        var unitDeptTokens = selfDeptAliases
+        if !myDept.isEmpty { unitDeptTokens.insert(myDept) }
+        if !unitDeptTokens.isEmpty {
+            return !devDept.isEmpty && unitDeptTokens.contains(where: { t in !t.isEmpty && (devDept == t || devDept.contains(t) || t.contains(devDept)) })
+        }
+        return true
     }
 
     // MARK: - GET DEVICE BY ID (WITH FULL RUNQUERY FALLBACK)

@@ -218,9 +218,7 @@ public struct TicketChatDetailView: View {
 
     private var canDispatch: Bool {
         if isCreator || isEndUserOrStaffRole { return false }
-        let myEmail = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let grpLeader = currentTicket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return isAdminOrHelpDesk || viewModel.user.isClusterLeader || (!grpLeader.isEmpty && grpLeader == myEmail)
+        return isAdminOrHelpDesk
     }
 
     private var isClosed: Bool {
@@ -2144,9 +2142,9 @@ public struct TicketChatDetailView: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.hasPrefix("🔄") ||
                t.hasPrefix("🛠️") ||
-               t.hasPrefix("✅") ||
+               (t.hasPrefix("✅") && (t.localizedCaseInsensitiveContains("nghiệm thu") || t.localizedCaseInsensitiveContains("đóng") || t.localizedCaseInsensitiveContains("hoàn tất") || t.localizedCaseInsensitiveContains("hoàn thành") || t.localizedCaseInsensitiveContains("tiếp nhận"))) ||
                t.hasPrefix("💻") ||
-               t.hasPrefix("⭐") ||
+               (t.hasPrefix("⭐") && (t.localizedCaseInsensitiveContains("đánh giá") || t.localizedCaseInsensitiveContains("sao") || t.contains("★") || t.localizedCaseInsensitiveContains("xử lý xong"))) ||
                t.hasPrefix("👥") ||
                t.hasPrefix("❌") ||
                t.hasPrefix("🛑") ||
@@ -3231,29 +3229,60 @@ public struct TicketChatDetailView: View {
     }
 }
 
-// MARK: - EMAIL QUOTE SPLITTER & MESSAGE BUBBLE VIEW
+// MARK: - EMAIL QUOTE & SIGNATURE SPLITTER + MESSAGE BUBBLE VIEW
 fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: String) {
-    let normalized = raw
+    let nfc = raw.precomposedStringWithCanonicalMapping
+    var text = nfc
+        .replacingOccurrences(of: #"\[cid:[^\]]+\]"#, with: "", options: [.regularExpression, .caseInsensitive])
         .replacingOccurrences(of: "\r\n", with: "\n")
         .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
         .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
-    let text = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { return ("", "") }
 
-    let pattern = #"(?:\r?\n|\r)\s*(?:_{5,}|-{5,}(?:Original Message|Thư gốc|Forwarded Message)-{5,}|(?:From|Từ):\s+[^\n\r]+(?:\r?\n|\r)\s*(?:Sent|Ngày gửi|Date):|Vào\s+[^\n\r]+đã\s+viết:|On\s+[^\n\r]+wrote:)"#
-
-    if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-        let nsString = text as NSString
-        let results = regex.matches(in: text, options: [], range: NSRange(location: 0, length: nsString.length))
-        if let firstMatch = results.first, firstMatch.range.location > 0 {
-            let reply = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
-            let quote = nsString.substring(from: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !reply.isEmpty {
-                return (reply, quote)
+    let quotePatterns = [
+        #"(?:^|\n)\s*_{5,}"#,
+        #"(?:^|\n)\s*-{5,}\s*(?:Original Message|Thư gốc|Forwarded Message)\s*-{5,}"#,
+        #"(?:^|\n|\s)(?:From|Từ)\s*:\s*[^\n]{2,140}(?:\n|\s)+(?:Sent|Đã gửi|Ngày gửi|Date)\s*:"#,
+        #"(?:^|\n)\s*Vào\s+[^\n]+đã\s+viết\s*:"#,
+        #"(?:^|\n)\s*On\s+[^\n]+wrote\s*:"#
+    ]
+    var quoted = ""
+    for pat in quotePatterns {
+        if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+            let nsString = text as NSString
+            if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
+               firstMatch.range.location > 0 {
+                let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cand.isEmpty {
+                    if quoted.isEmpty { quoted = nsString.substring(from: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines) }
+                    text = cand
+                }
             }
         }
     }
-    return (text, "")
+
+    let sigPatterns = [
+        #"\n\s*-{4,}\s*(?:\n|$)"#,
+        #"\n\s*--\s*\n"#,
+        #"\n\s*LIÊN\s+HIỆP\s+HỢP\s+TÁC\s+XÃ\s+THƯƠNG\s+MẠI\b"#,
+        #"\n\s*131\s+Điện\s+Biên\s+Phủ\b"#,
+        #"\n\s*199\s*-\s*205\s+Nguyễn\s+Thái\s+Học\b"#,
+        #"\n\s*(?:The\s+SaigonCo-?op\s+IT\s+Services|Send\s+by\s+Outlook|Sent\s+from\s+(?:my\s+iPhone|my\s+iPad|Outlook|Mail)|Get\s+Outlook\s+for)"#,
+        #"\n\s*Website\s*:\s*https?://(?:www\.)?saigonco-?op\.com\.vn"#,
+        #"\n\s*CO\.?OP\s*(?:MART|XTRA|FOOD|SMILE)[^\n]*\n\s*(?:Address|Địa\s+chỉ)\s*:"#
+    ]
+    for pat in sigPatterns {
+        if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+            let nsString = text as NSString
+            if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
+               firstMatch.range.location > 0 {
+                let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cand.isEmpty { text = cand }
+            }
+        }
+    }
+    return (text.trimmingCharacters(in: .whitespacesAndNewlines), quoted)
 }
 
 fileprivate struct TicketMessageBubbleContentView: View {

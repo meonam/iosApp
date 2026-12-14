@@ -107,6 +107,7 @@ public struct AddDeviceView: View {
         if !p.isEmpty && p.uppercased() != "ALL" && p.uppercased() != "GENERAL" && !itSubKeys.contains(where: { low == $0 || low.contains($0) }) {
             return p
         }
+        if isUnitStaffMode { return "" }
         return assetOwnerDepts.first ?? "Phòng CNTT & CĐS"
     }
 
@@ -841,8 +842,8 @@ public struct AddDeviceView: View {
 
         let cleanSerial = serialNumber.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let finalOrigin = selectedNguonGoc
-        let finalPhongBan = (finalOrigin == DeviceOriginConstants.originDept && !selectedIssuingDept.isEmpty) ? selectedIssuingDept : userPhongBan
+        let finalOrigin = isUnitStaffMode ? DeviceOriginConstants.originUnit : selectedNguonGoc
+        let finalPhongBan = isUnitStaffMode ? userPhongBan : ((finalOrigin == DeviceOriginConstants.originDept && !selectedIssuingDept.isEmpty) ? selectedIssuingDept : userPhongBan)
 
         viewModel.addDevice(
             id: cleanId,
