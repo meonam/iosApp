@@ -371,13 +371,15 @@ public struct AttendanceCheckInView: View {
 
     private var offDayWarningBanner: some View {
         HStack(spacing: 6) {
-            Image(systemName: viewModel.isOnDuty ? "bolt.fill" : "calendar.badge.exclamationmark")
+            Image(systemName: effectiveExtraDutyOn ? "bolt.fill" : "calendar.badge.exclamationmark")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(viewModel.isOnDuty ? Color(hex: "#EA580C") : Color(hex: "#D97706"))
+                .foregroundColor(effectiveExtraDutyOn ? Color(hex: "#EA580C") : Color(hex: "#D97706"))
             Text(
-                viewModel.isOnDuty
+                effectiveExtraDutyOn
                     ? "⚡ Tăng cường ngày nghỉ (\(viewModel.scheduledShiftCode)) — Chọn ca & bấm Vào ca"
-                    : "⚠️ Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) — Bật 'Trực tăng cường' nếu có lệnh!"
+                    : (viewModel.hasApprovedOtToday
+                        ? "⚡ Lịch NGHỈ (\(viewModel.scheduledShiftCode)) • Có OT duyệt (+\(viewModel.approvedOtHoursToday)h) — Gạt 'Trực tăng cường' để Check-in"
+                        : "🔒 Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) — Chưa có lịch OT được duyệt")
             )
             .font(.system(size: 11, weight: .bold))
             .foregroundColor(Color(hex: "#92400E"))
