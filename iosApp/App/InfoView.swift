@@ -72,9 +72,6 @@ public struct InfoView: View {
                             // CARD 4: NHẬT KÝ & BÁO CÁO LỖI HỆ THỐNG
                             systemLogsCard
 
-                            // CARD 5: LIÊN HỆ & HỖ TRỢ
-                            supportContactCard
-
                             // NÚT ĐĂNG XUẤT
                             logoutButton
                         }
