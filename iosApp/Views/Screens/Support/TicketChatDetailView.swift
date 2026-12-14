@@ -1348,6 +1348,8 @@ public struct TicketChatDetailView: View {
         }
 
         let isSysNotifMsg: (SupportMessage) -> Bool = { m in
+            if m.isSystemMessage { return true }
+            if m.id.hasPrefix("msg_em_") || m.senderName.contains("(Email)") || m.senderName.contains("qua Email)") { return false }
             if m.messageType.uppercased() == "CALL_LOG" { return true }
             let se = m.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let txt = m.message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1355,7 +1357,7 @@ public struct TicketChatDetailView: View {
             let prefixes = ["🤖", "🔵 [", "✅ [", "↩️ [", "🔄", "📢", "⚡", "⚠️", "💬 [Ghi chú trả phiếu", "⭐", "🛵", "🛠️", "🔧", "💻", "📵", "📞 Cuộc gọi", "[Hệ thống", "[Điều phối", "[Chuyên viên", "[KTV", "[Trả về"]
             if prefixes.contains(where: { txt.hasPrefix($0) }) { return true }
             let low = txt.lowercased()
-            let keywords = ["khách hàng đánh giá", "đã nghiệm thu và đánh giá", "đã tiếp nhận", "đã xử lý xong", "ktv báo xong", "báo hoàn tất", "đã đóng phiếu"]
+            let keywords = ["khách hàng đánh giá", "đã nghiệm thu và đánh giá", "đã tiếp nhận điều phối", "báo cáo đã xử lý xong", "ktv báo xong", "chuyên viên báo xong", "báo hoàn tất", "đã đóng phiếu"]
             return keywords.contains(where: { low.contains($0) })
         }
 
@@ -1810,14 +1812,18 @@ public struct TicketChatDetailView: View {
         if msg.messageType.uppercased() == "CALL_LOG" {
             callLogBubbleView(msg)
         } else {
-        let isSystem = msg.isSystemMessage ||
-            msg.senderEmail.lowercased() == "system" ||
-            msg.senderEmail.lowercased().starts(with: "system") ||
-            msg.senderEmail.lowercased().contains("system@") ||
-            msg.senderName.contains("Hệ thống") ||
-            msg.senderName.contains("Hệ Thống") ||
-            msg.senderName.contains("🤖") ||
-            isSystemSupportMessage(msg.text)
+        let isEmailReplyMsg = msg.id.hasPrefix("msg_em_") || msg.senderName.contains("(Email)") || msg.senderName.contains("qua Email)")
+        let isSystem = msg.isSystemMessage || (
+            !isEmailReplyMsg && (
+                msg.senderEmail.lowercased() == "system" ||
+                msg.senderEmail.lowercased().starts(with: "system") ||
+                msg.senderEmail.lowercased().contains("system@") ||
+                msg.senderName.contains("Hệ thống") ||
+                msg.senderName.contains("Hệ Thống") ||
+                msg.senderName.contains("🤖") ||
+                isSystemSupportMessage(msg.text)
+            )
+        )
 
         if isSystem {
             systemEventPillView(
@@ -2166,8 +2172,8 @@ public struct TicketChatDetailView: View {
                t.contains("[Đổi phương án]") ||
                t.contains("đến hiện trường") ||
                t.contains("báo cáo đã xử lý xong") ||
-               t.contains("đã xử lý xong") ||
-               t.contains("báo xong") ||
+               t.contains("KTV báo xong") ||
+               t.contains("Chuyên viên báo xong") ||
                t.contains("tự xử lý xong") ||
                t.contains("đánh giá chất lượng") ||
                t.contains("mở lại sự cố")
