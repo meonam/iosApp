@@ -334,7 +334,7 @@ public struct HelpView: View {
                                             Button(action: {
                                                 if let u = URL(string: pStr) { embedUrl = u }
                                             }) {
-                                                Text("📚 Cổng 5 quyển")
+                                                Text("📚 Cổng 6 quyển")
                                                     .font(.system(size: 11.5, weight: isPortal ? .bold : .medium))
                                                     .foregroundColor(isPortal ? .white : Color.appTextPrimary)
                                                     .padding(.horizontal, 10)
@@ -493,6 +493,7 @@ public struct HelpView: View {
 
                                                 if isHelpDeskOrMgr {
                                                     let hdBooks: [(label: String, file: String)] = [
+                                                        ("HDSD-06 Trưởng cụm", "HDSD_06_Truong_Cum.html"),
                                                         ("HDSD-01 Đơn vị", "HDSD_01_Nguoi_Dung_Don_Vi.html"),
                                                         ("HDSD-02 KTV", "HDSD_02_Ky_Thuat_Vien_KTV.html"),
                                                         ("HDSD-03 Chuyên viên", "HDSD_03_Chuyen_Vien_Email.html")
@@ -511,13 +512,26 @@ public struct HelpView: View {
                                                         }
                                                         .disabled(openingGuide != nil)
                                                     }
+                                                } else if !isAdminOnly && availableGuides.contains(where: { $0.code == "HDSD-06" }) {
+                                                    Button(action: {
+                                                        openSecureGuide(fileName: "HDSD_06_Truong_Cum.html")
+                                                    }) {
+                                                        Text("👑 HDSD-06 Trưởng cụm")
+                                                            .font(.system(size: 11.5, weight: .bold))
+                                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                                            .padding(.horizontal, 10)
+                                                            .padding(.vertical, 7)
+                                                            .background(Color.appSurfaceVariant)
+                                                            .cornerRadius(8)
+                                                    }
+                                                    .disabled(openingGuide != nil)
                                                 }
 
                                                 if isAdminOnly {
                                                     Button(action: {
                                                         openSecureGuide(fileName: "index.html")
                                                     }) {
-                                                        Text("Cổng 5 quyển")
+                                                        Text("Cổng 6 quyển")
                                                             .font(.system(size: 11.5, weight: .bold))
                                                             .foregroundColor(Color.appTextPrimary)
                                                             .padding(.horizontal, 10)
