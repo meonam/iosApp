@@ -619,7 +619,7 @@ public class ShiftViewModel: ObservableObject {
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
         cal.minimumDaysInFirstWeek = 4
-        let prevTarget = cal.date(byAdding: .weekOfYear, value: currentWeekOffset - 1, to: currentMondayDate) ?? currentMondayDate
+        let prevTarget = cal.date(byAdding: .weekOfYear, value: -1, to: currentMondayDate) ?? currentMondayDate
         let prevYear = cal.component(.yearForWeekOfYear, from: prevTarget)
         let prevWeek = cal.component(.weekOfYear, from: prevTarget)
         let prevWeekId = String(format: "%04d-W%02d", prevYear, prevWeek)

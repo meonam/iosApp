@@ -157,9 +157,6 @@ public struct AttendanceCheckInView: View {
                 isPulsing = true
             }
         }
-        .onChange(of: viewModel.selectedShiftType) { _ in
-            viewModel.fetchTodayAttendance()
-        }
     }
 
     // MARK: - TOP BAR
@@ -333,7 +330,7 @@ public struct AttendanceCheckInView: View {
             compactFooterRow
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: viewModel.isOnDuty) { newVal in
+        .onChange(of: effectiveExtraDutyOn) { newVal in
             if !newVal, viewModel.todayRecord?.isCheckedIn != true, let primary = scheduledPrimaryShift {
                 viewModel.selectedShiftType = primary
             }
@@ -388,11 +385,11 @@ public struct AttendanceCheckInView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(viewModel.isOnDuty ? Color(hex: "#FFEDD5") : Color(hex: "#FEF3C7"))
+        .background(effectiveExtraDutyOn ? Color(hex: "#FFEDD5") : Color(hex: "#FEF3C7"))
         .cornerRadius(10)
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(viewModel.isOnDuty ? Color(hex: "#EA580C") : Color(hex: "#F59E0B"), lineWidth: 1)
+                .stroke(effectiveExtraDutyOn ? Color(hex: "#EA580C") : Color(hex: "#F59E0B"), lineWidth: 1)
         )
     }
 
@@ -510,6 +507,7 @@ public struct AttendanceCheckInView: View {
                 Button(action: {
                     viewModel.refreshLocation()
                     viewModel.fetchTravelExpenseConfig()
+                    viewModel.fetchMyApprovedOtToday()
                     viewModel.fetchTodayAttendance()
                 }) {
                     ZStack {
@@ -1087,6 +1085,7 @@ public struct AttendanceCheckInView: View {
                 Button(action: {
                     viewModel.refreshLocation()
                     viewModel.fetchTravelExpenseConfig()
+                    viewModel.fetchMyApprovedOtToday()
                     viewModel.fetchTodayAttendance()
                 }) {
                     ZStack {
