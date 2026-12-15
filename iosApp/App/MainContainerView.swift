@@ -330,6 +330,30 @@ public struct MainContainerView: View {
                             authViewModel.logout()
                         }
                     }
+                    .onChange(of: authViewModel.currentIdToken) { newToken in
+                        guard !newToken.isEmpty, authViewModel.isAuthenticated else { return }
+                        SseRealtimeClient.shared.start(idToken: newToken)
+                        WebRtcCallManager.shared.idToken = newToken
+                        homeViewModel.idToken = newToken
+                        supportViewModel.idToken = newToken
+                        adminViewModel.idToken = newToken
+                        deviceViewModel.idToken = newToken
+                        shiftViewModel.idToken = newToken
+                        supportViewModel.fetchTickets()
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: DatabaseHelper.didRefreshAuthTokenNotification)) { notif in
+                        if let newTok = notif.userInfo?["idToken"] as? String, !newTok.isEmpty {
+                            authViewModel.currentIdToken = newTok
+                        }
+                        if let newRef = notif.userInfo?["refreshToken"] as? String, !newRef.isEmpty {
+                            authViewModel.currentRefreshToken = newRef
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: DatabaseHelper.didExpireSessionNotification)) { _ in
+                        if authViewModel.isAuthenticated {
+                            authViewModel.logout()
+                        }
+                    }
                     .onChange(of: scenePhase) { newPhase in
                         guard authViewModel.isAuthenticated, let user = authViewModel.currentUser else { return }
                         switch newPhase {
