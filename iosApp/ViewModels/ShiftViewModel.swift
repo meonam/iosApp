@@ -17,7 +17,13 @@ public class ShiftViewModel: ObservableObject {
     @Published public var parentLeaderByCluster: [String: String] = [:]
     @Published public var allTechUsers: [ShiftEntry] = []
     @Published public var approvedOtMap: [String: Double] = [:]
+    @Published public var canAccessOtApproval: Bool = false
     private var weekDocExistsOnServer: Bool = false
+
+    public var freshIdToken: String {
+        let saved = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return saved.isEmpty ? idToken : saved
+    }
 
     public init(user: User, companyId: String, idToken: String) {
         self.user = user
@@ -79,20 +85,26 @@ public class ShiftViewModel: ObservableObject {
     public func loadApprovedOtBadges() {
         let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let months = Set(fullDateKeys.compactMap { $0.count >= 7 ? String($0.prefix(7)) : nil })
-        guard !comp.isEmpty, !months.isEmpty, !idToken.isEmpty else { return }
+        let tok = freshIdToken
+        guard !comp.isEmpty, !months.isEmpty, !tok.isEmpty else { return }
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         Task {
             var map: [String: Double] = [:]
+            var canOt = false
             for m in months {
                 guard let mEnc = m.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                       let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests?month=\(mEnc)&calendarOnly=1") else { continue }
                 var req = URLRequest(url: url)
-                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                    resp.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let requests = json["requests"] as? [[String: Any]] {
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let roleObj = json["role"] as? [String: Any],
+                       ((roleObj["canApprove"] as? Bool) == true || (roleObj["canPropose"] as? Bool) == true) {
+                        canOt = true
+                    }
+                    let requests = json["requests"] as? [[String: Any]] ?? []
                     for r in requests {
                         let st = (r["status"] as? String ?? "").uppercased()
                         guard st == "APPROVED" else { continue }
@@ -110,6 +122,7 @@ public class ShiftViewModel: ObservableObject {
                 }
             }
             self.approvedOtMap = map
+            if canOt { self.canAccessOtApproval = true }
         }
     }
 

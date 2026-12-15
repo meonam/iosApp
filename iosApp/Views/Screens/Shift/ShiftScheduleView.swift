@@ -134,7 +134,7 @@ public struct ShiftScheduleView: View {
             }()
             OvertimeQuickApprovalSheet(
                 companyId: viewModel.companyId,
-                idToken: viewModel.idToken,
+                idToken: viewModel.freshIdToken,
                 initialMonth: activeMonth,
                 onDecisionSuccess: {
                     viewModel.loadApprovedOtBadges()
@@ -232,8 +232,8 @@ public struct ShiftScheduleView: View {
                         .cornerRadius(6)
                 }
 
-                // Nút Duyệt OT nhanh (Admin / HelpDesk / Quản lý / Trưởng cụm)
-                if viewModel.hasGlobalShiftEdit {
+                // Nút Duyệt OT nhanh (Admin / HelpDesk / Quản lý / Trưởng cụm / Người duyệt OT)
+                if viewModel.hasGlobalShiftEdit || viewModel.canAccessOtApproval {
                     Button(action: {
                         self.showingOtApprovalSheet = true
                     }) {
@@ -1273,6 +1273,13 @@ private struct OvertimeQuickApprovalSheet: View {
     @State private var rejectTarget: IosOtRequestItem? = nil
     @State private var rejectReason: String = ""
     @State private var statusBanner: String? = nil
+    @State private var isDeciding: Bool = false
+    @State private var loadGeneration: Int = 0
+
+    private var activeToken: String {
+        let saved = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return saved.isEmpty ? idToken : saved
+    }
 
     private func vnDate(_ iso: String) -> String {
         let p = iso.prefix(10).split(separator: "-")
@@ -1299,21 +1306,30 @@ private struct OvertimeQuickApprovalSheet: View {
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let mEnc = targetMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests?month=\(mEnc)") else { return }
+        loadGeneration += 1
+        let gen = loadGeneration
         loading = true
         errorMsg = nil
         var req = URLRequest(url: url)
-        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         Task {
-            defer { Task { @MainActor in self.loading = false } }
             guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                await MainActor.run { self.errorMsg = "Không thể kết nối máy chủ." }
+                await MainActor.run {
+                    guard self.loadGeneration == gen else { return }
+                    self.loading = false
+                    self.errorMsg = "Không thể kết nối máy chủ."
+                }
                 return
             }
             if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
                 let err = (json["error"] as? String) ?? "Lỗi tải phiếu OT (HTTP \(resp.statusCode))"
-                await MainActor.run { self.errorMsg = err }
+                await MainActor.run {
+                    guard self.loadGeneration == gen else { return }
+                    self.loading = false
+                    self.errorMsg = err
+                }
                 return
             }
             let roleObj = json["role"] as? [String: Any] ?? [:]
@@ -1340,6 +1356,8 @@ private struct OvertimeQuickApprovalSheet: View {
                 )
             }
             await MainActor.run {
+                guard self.loadGeneration == gen else { return }
+                self.loading = false
                 self.canApprove = approveFlag
                 self.requests = parsed
             }
@@ -1347,26 +1365,34 @@ private struct OvertimeQuickApprovalSheet: View {
     }
 
     private func sendDecision(requestId: String, decision: String, reason: String = "") {
+        guard !isDeciding else { return }
         let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let rEnc = requestId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests/\(rEnc)/decision") else { return }
+        isDeciding = true
+        errorMsg = nil
+        statusBanner = nil
         var req = URLRequest(url: url)
         req.httpMethod = "PATCH"
-        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: Any] = ["decision": decision]
         if !reason.isEmpty { body["rejectReason"] = reason }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         Task {
-            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  (200...299).contains(resp.statusCode),
-                  (json["success"] as? Bool) == true else {
-                await MainActor.run { self.errorMsg = "Không thể xử lý phiếu OT." }
-                return
-            }
+            let result = await DatabaseHelper.executeSafeRequest(req)
             await MainActor.run {
+                self.isDeciding = false
+                guard let (data, resp) = result,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.errorMsg = "Không thể kết nối máy chủ."
+                    return
+                }
+                if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                    self.errorMsg = (json["error"] as? String) ?? "Không thể xử lý phiếu OT (HTTP \(resp.statusCode))."
+                    return
+                }
                 self.statusBanner = decision == "APPROVE" ? "✅ Đã duyệt phiếu OT & đưa lên Bảng Phân ca!" : "Đã từ chối phiếu OT."
                 self.rejectTarget = nil
                 self.rejectReason = ""
@@ -1495,14 +1521,15 @@ private struct OvertimeQuickApprovalSheet: View {
                                 if req.status == "PENDING" && canApprove {
                                     HStack(spacing: 10) {
                                         Button(action: { sendDecision(requestId: req.id, decision: "APPROVE") }) {
-                                            Text("✓ Phê duyệt")
+                                            Text(isDeciding ? "Đang xử lý..." : "✓ Phê duyệt")
                                                 .font(.system(size: 12.5, weight: .bold))
                                                 .foregroundColor(.white)
                                                 .frame(maxWidth: .infinity)
                                                 .padding(.vertical, 8)
-                                                .background(Color(hex: "#059669"))
+                                                .background(Color(hex: "#059669").opacity(isDeciding ? 0.5 : 1.0))
                                                 .cornerRadius(8)
                                         }
+                                        .disabled(isDeciding)
                                         Button(action: { rejectTarget = req; rejectReason = "" }) {
                                             Text("✕ Từ chối")
                                                 .font(.system(size: 12.5, weight: .bold))
@@ -1513,6 +1540,7 @@ private struct OvertimeQuickApprovalSheet: View {
                                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
                                                 .cornerRadius(8)
                                         }
+                                        .disabled(isDeciding)
                                     }
                                     .padding(.top, 4)
                                 }
@@ -1534,8 +1562,13 @@ private struct OvertimeQuickApprovalSheet: View {
             TextField("Nhập lý do từ chối...", text: $rejectReason)
             Button("Hủy", role: .cancel) { rejectTarget = nil }
             Button("Xác nhận", role: .destructive) {
-                if let target = rejectTarget, !rejectReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    sendDecision(requestId: target.id, decision: "REJECT", reason: rejectReason.trimmingCharacters(in: .whitespacesAndNewlines))
+                let cleanReason = rejectReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleanReason.isEmpty {
+                    errorMsg = "Vui lòng nhập lý do từ chối phiếu OT."
+                    return
+                }
+                if let target = rejectTarget {
+                    sendDecision(requestId: target.id, decision: "REJECT", reason: cleanReason)
                 }
             }
         }

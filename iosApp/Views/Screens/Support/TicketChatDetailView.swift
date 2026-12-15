@@ -1907,8 +1907,11 @@ public struct TicketChatDetailView: View {
                     : (senderEmailLow.components(separatedBy: "@").first?.capitalized ?? "Người dùng"))
 
             let resolvedAvatarStr = !msg.avatarUrl.isEmpty ? msg.avatarUrl : (senderUser?.avatarUrl ?? "")
-            // Phân vai Trái / Phải đồng bộ 100% Web: Người yêu cầu bên trái, IT / Chuyên viên / HelpDesk / Admin bên phải
-            let isRightSide = isMine || isMsgAdmin || isMsgHelpDesk || isMsgSpecialist || isMsgTech
+            // Phân vai Trái / Phải đồng bộ 100% Web: Nếu người xem là IT/Admin/HelpDesk/KTV/Chuyên viên -> IT bên phải, Người yêu cầu bên trái; nếu người xem là Người dùng thường -> chính mình bên phải, IT bên trái
+            let isViewerSupportSide = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isTechnician || viewModel.user.isSpecialist || viewModel.user.isManager
+            let isRightSide = isViewerSupportSide
+                ? (isMine || isMsgAdmin || isMsgHelpDesk || isMsgSpecialist || isMsgTech)
+                : isMine
 
             HStack {
                 if isRightSide { Spacer(minLength: 48) }
@@ -1952,7 +1955,7 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(senderTextColor)
                     }
 
-                    TicketMessageBubbleContentView(text: msg.text, isMine: isRightSide)
+                    TicketMessageBubbleContentView(text: msg.text, isMine: isMine, isSupportRight: isRightSide && !isMine)
 
                     if msg.timestamp > 0 {
                         Text(formatMessageTime(msg.timestamp))
@@ -3290,15 +3293,17 @@ fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: Stri
 fileprivate struct TicketMessageBubbleContentView: View {
     let text: String
     let isMine: Bool
+    var isSupportRight: Bool = false
     @State private var isQuoteExpanded: Bool = false
 
     var body: some View {
         let (reply, quote) = splitEmailMessage(text)
+        let isRightAligned = isMine || isSupportRight
 
         VStack(alignment: .leading, spacing: 6) {
             Text(reply)
                 .font(.system(size: 13.5))
-                .foregroundColor(isMine ? Color.white : Color.appTextPrimary)
+                .foregroundColor(isMine ? Color.white : (isSupportRight ? Color(hex: "#0F172A") : Color.appTextPrimary))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
 
@@ -3336,13 +3341,13 @@ fileprivate struct TicketMessageBubbleContentView: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .background(isMine ? Color.appPrimaryPink : Color.appSurface)
+        .background(isMine ? Color.appPrimaryPink : (isSupportRight ? Color(hex: "#EFF6FF") : Color.appSurface))
         .cornerRadius(16)
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(isMine ? Color.clear : Color.appCardBorder, lineWidth: 1)
+                .stroke(isMine ? Color.clear : (isSupportRight ? Color(hex: "#BFDBFE") : Color.appCardBorder), lineWidth: 1)
         )
-        .frame(maxWidth: UIScreen.main.bounds.width * 0.78, alignment: isMine ? .trailing : .leading)
+        .frame(maxWidth: UIScreen.main.bounds.width * 0.78, alignment: isRightAligned ? .trailing : .leading)
         .contextMenu {
             Button {
                 UIPasteboard.general.string = text

@@ -1388,17 +1388,24 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 }
             }
 
+            // Ưu tiên kiểm tra ca OT (att_YYYYMMDD_email_OT) để KTV luôn thấy nút Tan ca OT ngay sau khi Check-in!
+            let otDocId = "att_\(cleanDate)_\(cleanEmail)_OT"
+            if !docIdsToTry.contains(otDocId) {
+                docIdsToTry.insert(otDocId, at: 0)
+            }
             // Fallback định dạng cũ
             if shift == "HC" || shift == "DAY" {
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_DAY")
                 docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)")
             }
             if allowFallbackOtherShifts {
-                for altShift in ["HC", "T7", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
-                    docIdsToTry.append("att_\(cleanDate)_\(cleanEmail)_\(altShift)")
+                for altShift in ["OT", "HC", "T7", "SHIFT_1", "SHIFT_2", "NIGHT"] where altShift != shift {
+                    let cand = "att_\(cleanDate)_\(cleanEmail)_\(altShift)"
+                    if !docIdsToTry.contains(cand) { docIdsToTry.append(cand) }
                 }
             }
 
+            var firstCompletedRec: AttendanceRecord? = nil
             for docId in docIdsToTry {
                 let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/attendances/\(docId)"
                 guard let url = URL(string: urlStr) else { continue }
@@ -1446,18 +1453,24 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         continue
                     }
 
-                    await MainActor.run {
-                        self.todayRecord = rec
-                        if !rec.shiftType.isEmpty && rec.shiftType != self.selectedShiftType && rec.checkOutTime == 0 {
-                            self.selectedShiftType = rec.shiftType
+                    // Nếu tìm thấy ca ĐANG MỞ (chưa tan ca) -> trả về ngay lập tức; nếu ca đã xong thì giữ làm fallback và tiếp tục tìm ca mở (VD: ca OT sau ca chính)
+                    if rec.checkInTime > 0 && rec.checkOutTime == 0 {
+                        await MainActor.run {
+                            self.todayRecord = rec
+                            if !rec.shiftType.isEmpty && rec.shiftType != self.selectedShiftType {
+                                self.selectedShiftType = rec.shiftType
+                            }
                         }
+                        return
                     }
-                    return
+                    if firstCompletedRec == nil {
+                        firstCompletedRec = rec
+                    }
                 }
             }
 
             await MainActor.run {
-                self.todayRecord = nil
+                self.todayRecord = firstCompletedRec
             }
         }
     }
@@ -1770,8 +1783,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 srvReq.httpMethod = "POST"
                 if !idToken.isEmpty { srvReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 srvReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let isExplicitOtCheckIn = self.effectiveExtraDutyOn && isUnscheduled
                 let srvBody: [String: Any] = [
-                    "id": docId,
+                    "id": isExplicitOtCheckIn ? "att_\(cleanDate)_\(cleanEmail)_OT" : docId,
                     "userName": self.userName,
                     "userPhone": self.user.phone,
                     "maNhanVien": self.userMnv,
@@ -1781,9 +1795,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     "checkInLat": lat,
                     "checkInLng": lng,
                     "checkInAddress": checkInAddrStr,
-                    "shiftType": self.selectedShiftType,
+                    "shiftType": isExplicitOtCheckIn ? "OT" : self.selectedShiftType,
                     "scheduledShiftCode": self.scheduledShiftCode,
-                    "isUnscheduled": isUnscheduled,
+                    "isOvertime": isExplicitOtCheckIn,
+                    "isExtraShift": isExplicitOtCheckIn,
+                    "isUnscheduled": isExplicitOtCheckIn ? false : isUnscheduled,
                     "checkInPlatform": "IOS",
                     "checkInDeviceId": self.currentDeviceId,
                     "checkInDeviceName": self.currentDeviceName,
