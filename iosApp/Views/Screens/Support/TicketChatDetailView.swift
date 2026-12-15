@@ -1850,12 +1850,9 @@ public struct TicketChatDetailView: View {
             let senderRoleUpper = (senderUser?.role ?? (isMine ? viewModel.user.role : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let senderDeptUpper = (senderUser?.departmentId ?? (isMine ? viewModel.user.departmentId : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
+            let senderNameLow = msg.senderName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let rawCleanName = msg.senderName
-                .replacingOccurrences(of: "(Ban Quản trị)", with: "", options: .caseInsensitive)
-                .replacingOccurrences(of: "(Admin)", with: "", options: .caseInsensitive)
-                .replacingOccurrences(of: "(HelpDesk)", with: "", options: .caseInsensitive)
-                .replacingOccurrences(of: "(KTV)", with: "", options: .caseInsensitive)
-                .replacingOccurrences(of: "(Chuyên viên)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "\\s*\\((Ban Quản trị|Admin|HelpDesk|KTV|Kỹ thuật viên|Chuyên viên|Chuyên viên qua Email|KTV qua Email|HelpDesk qua Email|Admin qua Email|Tiếp nhận qua Email|Xác nhận qua Email|Phản hồi qua Email|Đánh giá qua Email|Email)\\)", with: "", options: [.regularExpression, .caseInsensitive])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
             let genericAdminSet: Set<String> = ["admin", "admin sgcoop", "ban quản trị", "quản trị viên", "quản trị hệ thống", "administrator"]
@@ -1883,12 +1880,15 @@ public struct TicketChatDetailView: View {
                 senderRoleUpper.contains("CHUYENVIEN") || senderRoleUpper.contains("SPECIALIST") ||
                 senderDeptUpper.contains("NGHIỆP VỤ") || senderDeptUpper.contains("NGHIEP VU") ||
                 senderDeptUpper.contains("ỨNG DỤNG") || senderDeptUpper.contains("UNG DUNG") ||
+                senderNameLow.contains("chuyên viên") ||
+                currentTicket.assignedGroupEmails.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == senderEmailLow }) ||
                 (currentTicket.isSpecialistAssigned && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
             )
 
             let isMsgTech = !isMsgAdmin && !isExplicitHelpDesk && !isMsgSpecialist && (
                 ["KYTHUAT", "TECHNICIAN", "KTV", "KY_THUAT", "TECH"].contains(senderRoleUpper) ||
                 senderRoleUpper.contains("KYTHUAT") || senderRoleUpper.contains("TECHNICIAN") ||
+                senderNameLow.contains("(ktv") || senderNameLow.contains("kỹ thuật viên") ||
                 senderEmailLow.hasPrefix("ktv.") || senderEmailLow.contains("ktv@") ||
                 (!currentTicket.assignedToEmail.isEmpty && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ||
                 (!currentTicket.assignedTo.isEmpty && senderEmailLow == currentTicket.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
