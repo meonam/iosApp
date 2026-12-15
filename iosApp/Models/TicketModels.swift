@@ -823,7 +823,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         if isAcknowledged || acknowledgedAt > 0 || !acknowledgedBy.isEmpty { return true }
         if !handlingMethod.isEmpty { return true }
         let st = status.uppercased()
-        if ["PROCESSING", "IN_PROGRESS", "ASSIGNED", "RESOLVED", "CLOSED"].contains(st) { return true }
+        if ["PROCESSING", "IN_PROGRESS", "RESOLVED", "CLOSED"].contains(st) { return true }
         if let tr = tracking, !tr.status.isEmpty && tr.status.uppercased() != "IDLE" { return true }
         return false
     }

@@ -248,7 +248,7 @@ public struct TicketChatDetailView: View {
     }
 
     private var canReopen: Bool {
-        viewModel.isTicketReopenEnabled && isClosed && ticket.reopenCount < 2 && (ticket.isWithinQualityTrackingWindow || isAdminOrHelpDesk) && (isCreator || isAdminOrHelpDesk)
+        viewModel.isTicketReopenEnabled && isClosed && !currentTicket.isInvalid && currentTicket.reopenCount < 2 && (currentTicket.isWithinQualityTrackingWindow || isAdminOrHelpDesk) && (isCreator || isAdminOrHelpDesk)
     }
 
     private var effectiveInitialMsg: String {
@@ -1108,14 +1108,16 @@ public struct TicketChatDetailView: View {
             if isAssignedOrAckTech && !isAdminOrHelpDesk && isOpen && !isResolved {
                 let currentMethod = currentTicket.handlingMethod.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 let isSpecTicket = currentTicket.isSpecialistAssigned
-                let isAcknowledgedByUser = currentTicket.isAcknowledged
-                let needsSelection = !isAcknowledgedByUser || (currentMethod.isEmpty && !isSpecTicket)
+                let isAcknowledgedByUser = currentTicket.isUserAcknowledged(email: viewModel.user.email)
+                let needsSelection = !isAcknowledgedByUser || (currentMethod.isEmpty && !isSpecTicket && currentTicket.assignedToEmail.lowercased() == viewModel.user.email.lowercased())
 
                 if needsSelection {
                     // Thanh hành động 1 dòng siêu gọn ngay trên ô chat (vùng ngón cái, không chiếm không gian khung chat)
                     HStack(spacing: 6) {
                         Button(action: {
-                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: "REMOTE") { _ in }
+                            viewModel.selectHandlingMethod(ticketId: currentTicket.id, method: "REMOTE") { ok in
+                                if !ok { viewModel.fetchTickets() }
+                            }
                         }) {
                             Text("💻 Xử lý từ xa")
                                 .font(.system(size: 11.5, weight: .bold))
@@ -1128,8 +1130,13 @@ public struct TicketChatDetailView: View {
                         }
 
                         Button(action: {
-                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: "ONSITE") { _ in }
-                            activeSheet = .liveTracking
+                            viewModel.selectHandlingMethod(ticketId: currentTicket.id, method: "ONSITE") { ok in
+                                if ok {
+                                    activeSheet = .liveTracking
+                                } else {
+                                    viewModel.fetchTickets()
+                                }
+                            }
                         }) {
                             Text("🛵 Đến đơn vị")
                                 .font(.system(size: 11.5, weight: .bold))
@@ -1163,8 +1170,13 @@ public struct TicketChatDetailView: View {
                     HStack(spacing: 6) {
                         Button(action: {
                             let nextMethod = isRemoteNow ? "ONSITE" : "REMOTE"
-                            viewModel.selectHandlingMethod(ticketId: ticket.id, method: nextMethod) { _ in }
-                            if nextMethod == "ONSITE" { activeSheet = .liveTracking }
+                            viewModel.selectHandlingMethod(ticketId: currentTicket.id, method: nextMethod) { ok in
+                                if ok {
+                                    if nextMethod == "ONSITE" { activeSheet = .liveTracking }
+                                } else {
+                                    viewModel.fetchTickets()
+                                }
+                            }
                         }) {
                             Text(isRemoteNow ? "💻 Từ xa • Đổi 🛵" : "🛵 Đến đơn vị • Đổi 💻")
                                 .font(.system(size: 11, weight: .bold))
@@ -3138,7 +3150,9 @@ public struct TicketChatDetailView: View {
                         ? "Đã cắm lại dây nguồn / dây mạng / cáp kết nối"
                         : selfResolvedReason
                     activeSheet = nil
-                    viewModel.selfResolveTicket(ticketId: ticket.id, reason: reasonToSubmit) { _ in }
+                    viewModel.selfResolveTicket(ticketId: currentTicket.id, reason: reasonToSubmit) { ok in
+                        if !ok { viewModel.fetchTickets() }
+                    }
                 }
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(Color(hex: "#10B981"))

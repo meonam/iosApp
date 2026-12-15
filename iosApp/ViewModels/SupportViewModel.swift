@@ -737,10 +737,11 @@ public class SupportViewModel: ObservableObject {
         return rawTickets.filter { ticket in
             let tCreator = ticket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let tCreatorUserId = ticket.creatorUserId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let tExtSender = ticket.externalSenderId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let tDonVi = ticket.donVi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
             // 2. Người tạo Ticket luôn thấy
-            if tCreator == cleanEmail || tCreatorUserId == cleanEmail {
+            if tCreator == cleanEmail || tCreatorUserId == cleanEmail || tExtSender == cleanEmail {
                 return true
             }
 
@@ -770,7 +771,7 @@ public class SupportViewModel: ObservableObject {
                 }
                 let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
                 if !myCluster.isEmpty && !tCluster.isEmpty && noIndividualAssigned {
-                    if tCluster == myCluster || tCluster == myParent || myCluster.hasPrefix("\(tCluster)-") {
+                    if tCluster == myCluster {
                         return true
                     }
                 }
@@ -806,9 +807,6 @@ public class SupportViewModel: ObservableObject {
                         (tToNghiepVu == myToNghiepVu || tToNghiepVu.contains(myToNghiepVu) || myToNghiepVu.contains(tToNghiepVu)) {
                         return true
                     }
-                } else if user.isSpecialist && ticket.isSpecialistAssigned && ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty {
-                    // Fallback nếu specialist chưa có toNghiepVu cụ thể
-                    return true
                 }
             }
 
@@ -1266,7 +1264,7 @@ public class SupportViewModel: ObservableObject {
                 let hdAckBy = DatabaseHelper.getString(fields["helpdeskAcknowledgedBy"] as? [String: Any])
                 let rawMethod = DatabaseHelper.getString(fields["handlingMethod"] as? [String: Any])
                 let rawStatus = DatabaseHelper.getString(fields["status"] as? [String: Any]).uppercased()
-                let ack = ackBool || ackAt > 0 || !ackBy.isEmpty || !rawMethod.isEmpty || ["PROCESSING", "IN_PROGRESS", "ASSIGNED", "RESOLVED", "CLOSED"].contains(rawStatus)
+                let ack = ackBool || ackAt > 0 || !ackBy.isEmpty || !rawMethod.isEmpty || ["PROCESSING", "IN_PROGRESS", "RESOLVED", "CLOSED"].contains(rawStatus)
 
                 // Parse attachments if any
                 var attachmentsList: [AttachmentItem] = []
@@ -1651,10 +1649,7 @@ public class SupportViewModel: ObservableObject {
                     }
                 }
 
-                let autoRateCandidates = self.scopedTickets.filter { $0.isAutoRateEligible }
-                if !autoRateCandidates.isEmpty {
-                    self.checkAndApplyAutoRatings(candidates: autoRateCandidates)
-                }
+                // Đánh giá 5★ tự động sau 24h do Server tập trung xử lý (không chạy phía client để tránh ghi đè / spam chat)
             }
         }
 
@@ -1720,7 +1715,10 @@ public class SupportViewModel: ObservableObject {
             "initialMessage": ["stringValue": initialMessage],
             "lastMessage": ["stringValue": initialMessage],
             "category": ["stringValue": category],
-            "priority": ["stringValue": priority],
+            "priority": ["stringValue": {
+                let p = priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                return p.isEmpty ? "NORMAL" : p
+            }()],
             "status": ["stringValue": "OPEN"],
             "creatorUserId": ["stringValue": !user.id.isEmpty ? user.id : user.maNhanVien],
             "creatorEmail": ["stringValue": user.email],
@@ -2104,6 +2102,8 @@ public class SupportViewModel: ObservableObject {
             if isSuccess {
                 sendMessage(ticketId: ticketId, text: sysMsg, customSenderName: "\(actorDisplay) (HelpDesk)", isSystemMessage: true)
                 self.fetchTickets()
+            } else {
+                self.fetchTickets()
             }
             DispatchQueue.main.async { completion?(isSuccess) }
         }
@@ -2211,26 +2211,71 @@ public class SupportViewModel: ObservableObject {
     public func acknowledgeTicket(ticketId: String) {
         VoiceNotificationHelper.shared.stopAlert(ticketId: ticketId)
         let ticket = rawTickets.first { $0.id == ticketId }
+        let myEmailClean = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let primaryEmailClean = (ticket?.assignedToEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isCoTech = !primaryEmailClean.isEmpty && primaryEmailClean != myEmailClean &&
+            (ticket?.coTechnicians.contains(where: { $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmailClean }) == true)
         if let t = ticket {
             if t.status.uppercased() == "CLOSED" || t.closedAt > 0 || t.status.uppercased() == "RESOLVED" || t.resolvedAt > 0 {
                 print("[SupportVM] Ticket \(ticketId) is already CLOSED or RESOLVED, cannot acknowledge.")
                 return
             }
-            if t.isAcknowledged || t.acknowledgedAt > 0 {
-                print("[SupportVM] Ticket \(ticketId) is already acknowledged, skipping duplicate acknowledge.")
+            if t.isUserAcknowledged(email: myEmailClean) {
+                print("[SupportVM] Ticket \(ticketId) is already acknowledged by \(myEmailClean), skipping duplicate acknowledge.")
                 return
             }
         }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let isClaiming = (ticket?.assignedToEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let isClaiming = !isCoTech && primaryEmailClean.isEmpty
 
-            var maskFields = [
-                "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName"
-            ]
-            if isClaiming {
-                maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+            var maskFields: [String] = []
+            var f: [String: Any] = [:]
+
+            if isCoTech, let existingCo = ticket?.coTechnicians {
+                maskFields = ["coTechnicians"]
+                let coValues: [[String: Any]] = existingCo.map { co in
+                    let isMe = co.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmailClean
+                    return [
+                        "mapValue": [
+                            "fields": [
+                                "email": ["stringValue": co.email],
+                                "name": ["stringValue": co.name],
+                                "phone": ["stringValue": co.phone],
+                                "role": ["stringValue": co.role],
+                                "assignedAt": ["integerValue": String(co.assignedAt)],
+                                "assignedBy": ["stringValue": co.assignedBy],
+                                "isAcknowledged": ["booleanValue": isMe ? true : co.isAcknowledged],
+                                "acknowledgedAt": ["integerValue": String(isMe ? (co.acknowledgedAt > 0 ? co.acknowledgedAt : now) : co.acknowledgedAt)]
+                            ]
+                        ]
+                    ]
+                }
+                f["coTechnicians"] = ["arrayValue": ["values": coValues]]
+            } else {
+                maskFields = [
+                    "status", "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName"
+                ]
+                if isClaiming {
+                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+                }
+                let prevAckAt = ticket?.acknowledgedAt ?? 0
+                f = [
+                    "status": ["stringValue": "IN_PROGRESS"],
+                    "isAcknowledged": ["booleanValue": true],
+                    "acknowledged": ["booleanValue": true],
+                    "acknowledgedAt": ["integerValue": String(prevAckAt > 0 ? prevAckAt : now)],
+                    "acknowledgedBy": ["stringValue": (ticket?.acknowledgedBy.isEmpty == false ? ticket!.acknowledgedBy : user.email)],
+                    "acknowledgedByName": ["stringValue": (ticket?.acknowledgedByName.isEmpty == false ? ticket!.acknowledgedByName : user.fullName)]
+                ]
+                if isClaiming {
+                    f["assignedTo"] = ["stringValue": user.email]
+                    f["assignedToEmail"] = ["stringValue": user.email]
+                    f["assignedToName"] = ["stringValue": user.fullName]
+                    f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
+                }
             }
+
             let maskStr = maskFields.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(maskStr)"
             guard let url = URL(string: urlStr) else { return }
@@ -2239,20 +2284,6 @@ public class SupportViewModel: ObservableObject {
             request.httpMethod = "PATCH"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-            var f: [String: Any] = [
-                "isAcknowledged": ["booleanValue": true],
-                "acknowledged": ["booleanValue": true],
-                "acknowledgedAt": ["integerValue": String(now)],
-                "acknowledgedBy": ["stringValue": user.email],
-                "acknowledgedByName": ["stringValue": user.fullName]
-            ]
-            if isClaiming {
-                f["assignedTo"] = ["stringValue": user.email]
-                f["assignedToEmail"] = ["stringValue": user.email]
-                f["assignedToName"] = ["stringValue": user.fullName]
-                f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
-            }
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -2263,7 +2294,7 @@ public class SupportViewModel: ObservableObject {
             }
 
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
-            let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
+            let rolePrefix = isSpecialist ? (isCoTech ? "Chuyên viên phối hợp" : "Chuyên viên") : (isCoTech ? "KTV phối hợp" : "KTV")
             let ackMsg = "🎯 [Tiếp nhận ca] \(rolePrefix) \(user.fullName) đã tiếp nhận xử lý sự cố."
             sendMessage(ticketId: ticketId, text: ackMsg, isSystemMessage: true)
             self.fetchTickets()
@@ -2273,54 +2304,92 @@ public class SupportViewModel: ObservableObject {
     public func selectHandlingMethod(ticketId: String, method: String, completion: ((Bool) -> Void)? = nil) {
         VoiceNotificationHelper.shared.stopAlert(ticketId: ticketId)
         let ticket = rawTickets.first { $0.id == ticketId }
+        let myEmailClean = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let primaryEmailClean = (ticket?.assignedToEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isCoTech = !primaryEmailClean.isEmpty && primaryEmailClean != myEmailClean &&
+            (ticket?.coTechnicians.contains(where: { $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmailClean }) == true)
         if let t = ticket {
             if t.status.uppercased() == "CLOSED" || t.closedAt > 0 || t.status.uppercased() == "RESOLVED" || t.resolvedAt > 0 {
                 print("[SupportVM] Ticket \(ticketId) is already CLOSED or RESOLVED, cannot select handling method.")
-                completion?(false)
+                DispatchQueue.main.async { completion?(false) }
                 return
             }
-            if t.isAcknowledged && t.handlingMethod.uppercased() == method.uppercased() {
+            if !isCoTech && t.isAcknowledged && t.handlingMethod.uppercased() == method.uppercased() {
                 print("[SupportVM] Ticket \(ticketId) already selected method \(method), skipping duplicate.")
-                completion?(true)
+                DispatchQueue.main.async { completion?(true) }
                 return
             }
         }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let isClaiming = (ticket?.assignedToEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let isClaiming = !isCoTech && primaryEmailClean.isEmpty
+            let isSwitchingToRemote = method.uppercased() == "REMOTE"
 
-            var maskFields = [
-                "handlingMethod", "handlingMethodUpdatedAt",
-                "isAcknowledged", "acknowledged", "acknowledgedAt",
-                "acknowledgedBy", "acknowledgedByName"
-            ]
-            if isClaiming {
-                maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+            var maskFields: [String] = []
+            var f: [String: Any] = [:]
+
+            if isCoTech, let existingCo = ticket?.coTechnicians {
+                maskFields = ["coTechnicians"]
+                let coValues: [[String: Any]] = existingCo.map { co in
+                    let isMe = co.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmailClean
+                    return [
+                        "mapValue": [
+                            "fields": [
+                                "email": ["stringValue": co.email],
+                                "name": ["stringValue": co.name],
+                                "phone": ["stringValue": co.phone],
+                                "role": ["stringValue": co.role],
+                                "assignedAt": ["integerValue": String(co.assignedAt)],
+                                "assignedBy": ["stringValue": co.assignedBy],
+                                "isAcknowledged": ["booleanValue": isMe ? true : co.isAcknowledged],
+                                "acknowledgedAt": ["integerValue": String(isMe ? (co.acknowledgedAt > 0 ? co.acknowledgedAt : now) : co.acknowledgedAt)]
+                            ]
+                        ]
+                    ]
+                }
+                f["coTechnicians"] = ["arrayValue": ["values": coValues]]
+            } else {
+                maskFields = [
+                    "status", "handlingMethod", "handlingMethodUpdatedAt",
+                    "isAcknowledged", "acknowledged", "acknowledgedAt",
+                    "acknowledgedBy", "acknowledgedByName"
+                ]
+                if isClaiming {
+                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+                }
+                let prevAckAt = ticket?.acknowledgedAt ?? 0
+                f = [
+                    "status": ["stringValue": "IN_PROGRESS"],
+                    "handlingMethod": ["stringValue": method],
+                    "handlingMethodUpdatedAt": ["integerValue": String(now)],
+                    "isAcknowledged": ["booleanValue": true],
+                    "acknowledged": ["booleanValue": true],
+                    "acknowledgedAt": ["integerValue": String(prevAckAt > 0 ? prevAckAt : now)],
+                    "acknowledgedBy": ["stringValue": (ticket?.acknowledgedBy.isEmpty == false ? ticket!.acknowledgedBy : user.email)],
+                    "acknowledgedByName": ["stringValue": (ticket?.acknowledgedByName.isEmpty == false ? ticket!.acknowledgedByName : user.fullName)]
+                ]
+                if isSwitchingToRemote {
+                    maskFields.append(contentsOf: ["tracking.status", "tracking.cancelledAt", "tracking.cancelReason"])
+                    f["tracking.status"] = ["stringValue": "CANCELLED"]
+                    f["tracking.cancelledAt"] = ["integerValue": String(now)]
+                    f["tracking.cancelReason"] = ["stringValue": "Chuyển sang xử lý từ xa"]
+                }
+                if isClaiming {
+                    f["assignedTo"] = ["stringValue": user.email]
+                    f["assignedToEmail"] = ["stringValue": user.email]
+                    f["assignedToName"] = ["stringValue": user.fullName]
+                    f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
+                }
             }
+
             let maskStr = maskFields.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(maskStr)"
-            guard let url = URL(string: urlStr) else { completion?(false); return }
+            guard let url = URL(string: urlStr) else { DispatchQueue.main.async { completion?(false) }; return }
 
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-            var f: [String: Any] = [
-                "handlingMethod": ["stringValue": method],
-                "handlingMethodUpdatedAt": ["integerValue": String(now)],
-                "isAcknowledged": ["booleanValue": true],
-                "acknowledged": ["booleanValue": true],
-                "acknowledgedAt": ["integerValue": String(now)],
-                "acknowledgedBy": ["stringValue": user.email],
-                "acknowledgedByName": ["stringValue": user.fullName]
-            ]
-            if isClaiming {
-                f["assignedTo"] = ["stringValue": user.email]
-                f["assignedToEmail"] = ["stringValue": user.email]
-                f["assignedToName"] = ["stringValue": user.fullName]
-                f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
-            }
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -2331,8 +2400,12 @@ public class SupportViewModel: ObservableObject {
                 return
             }
 
+            if isSwitchingToRemote && IosTripTrackingManager.shared.isActive(for: ticketId) {
+                IosTripTrackingManager.shared.stop()
+            }
+
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
-            let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
+            let rolePrefix = isSpecialist ? (isCoTech ? "Chuyên viên phối hợp" : "Chuyên viên") : (isCoTech ? "KTV phối hợp" : "KTV")
             let donViText = !(ticket?.donVi ?? "").isEmpty ? " (\(ticket!.donVi))" : ""
             let modeText = method == "REMOTE" ? "XỬ LÝ TỪ XA (UltraViewer / ĐT)" : "DI CHUYỂN ĐẾN ĐƠN VỊ\(donViText)"
             let icon = method == "REMOTE" ? "💻" : "🛵"
@@ -2366,7 +2439,12 @@ public class SupportViewModel: ObservableObject {
                 ]
             ]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let ticket = rawTickets.first { $0.id == ticketId }
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
@@ -2417,7 +2495,12 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let closeMsg = !note.isEmpty ? "🔒 Yêu cầu hỗ trợ đã được đóng bởi \(user.fullName): \(note)" : "🔒 Yêu cầu hỗ trợ đã được đóng bởi \(user.fullName)."
             sendMessage(ticketId: ticketId, text: closeMsg)
@@ -2512,7 +2595,12 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": fields]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             sendMessage(ticketId: ticketId, text: finalRejectMsg)
             self.fetchTickets()
@@ -2523,14 +2611,49 @@ public class SupportViewModel: ObservableObject {
     // MARK: - REOPEN TICKET (MỞ LẠI SỰ CỐ)
     public func reopenTicket(ticketId: String, reason: String, completion: ((Bool) -> Void)? = nil) {
         guard isTicketReopenEnabled else {
-            completion?(false)
+            DispatchQueue.main.async { completion?(false) }
             return
         }
-        guard let ticket = rawTickets.first(where: { $0.id == ticketId }) else { completion?(false); return }
+        guard let ticket = rawTickets.first(where: { $0.id == ticketId }),
+              ticket.reopenCount < 2,
+              !ticket.isInvalid else {
+            DispatchQueue.main.async { completion?(false) }
+            return
+        }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?updateMask.fieldPaths=status&updateMask.fieldPaths=reopenCount&updateMask.fieldPaths=reopenedAt&updateMask.fieldPaths=reopenedByEmail&updateMask.fieldPaths=reopenedByName&updateMask.fieldPaths=reopenReason&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=resolvedAt&updateMask.fieldPaths=resolvedReason&updateMask.fieldPaths=rating&updateMask.fieldPaths=isQualityPassed&updateMask.fieldPaths=previousRating&updateMask.fieldPaths=previousFeedback"
-            guard let url = URL(string: urlStr) else { completion?(false); return }
+            let msg = "🔄 \(user.fullName) đã MỞ LẠI yêu cầu hỗ trợ (Lần \(ticket.reopenCount + 1)): \(reason)"
+            let resetCoValues: [[String: Any]] = ticket.coTechnicians.map { co in
+                return [
+                    "mapValue": [
+                        "fields": [
+                            "email": ["stringValue": co.email],
+                            "name": ["stringValue": co.name],
+                            "phone": ["stringValue": co.phone],
+                            "role": ["stringValue": co.role],
+                            "assignedAt": ["integerValue": String(co.assignedAt)],
+                            "assignedBy": ["stringValue": co.assignedBy],
+                            "isAcknowledged": ["booleanValue": false],
+                            "acknowledgedAt": ["integerValue": "0"]
+                        ]
+                    ]
+                ]
+            }
+            let maskFields = [
+                "status", "reopenCount", "reopenedAt", "reopenedByEmail", "reopenedByName", "reopenReason",
+                "closedAt", "closedByEmail", "closedByName", "closeMode", "closedHandlerNoResponse", "closedHandlerAcked",
+                "resolvedAt", "resolvedBy", "resolvedByName", "resolutionNote", "resolvedReason", "techResolved",
+                "isInvalid", "invalidReason",
+                "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
+                "handlingMethod", "handlingMethodUpdatedAt", "tracking", "collaboratorTrackings", "coTechnicians",
+                "rating", "ratingResponse", "ratingResolve", "ratingAttitude", "ratingQuality",
+                "isAutoRated", "ratingEmailSent", "ratingEmailSentAt", "ratingRequested", "ratingRequestedAt",
+                "feedback", "feedbackAt", "isQualityPassed", "previousRating", "previousFeedback",
+                "lastMessage", "lastMessageAt"
+            ]
+            let maskStr = maskFields.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(maskStr)"
+            guard let url = URL(string: urlStr) else { DispatchQueue.main.async { completion?(false) }; return }
 
             var request = URLRequest(url: url)
             request.httpMethod = "PATCH"
@@ -2546,18 +2669,56 @@ public class SupportViewModel: ObservableObject {
                     "reopenedByName": ["stringValue": user.fullName],
                     "reopenReason": ["stringValue": reason],
                     "closedAt": ["integerValue": "0"],
+                    "closedByEmail": ["stringValue": ""],
+                    "closedByName": ["stringValue": ""],
+                    "closeMode": ["stringValue": ""],
+                    "closedHandlerNoResponse": ["booleanValue": false],
+                    "closedHandlerAcked": ["booleanValue": false],
                     "resolvedAt": ["integerValue": "0"],
+                    "resolvedBy": ["stringValue": ""],
+                    "resolvedByName": ["stringValue": ""],
+                    "resolutionNote": ["stringValue": ""],
                     "resolvedReason": ["stringValue": ""],
+                    "techResolved": ["booleanValue": false],
+                    "isInvalid": ["booleanValue": false],
+                    "invalidReason": ["stringValue": ""],
+                    "isAcknowledged": ["booleanValue": false],
+                    "acknowledged": ["booleanValue": false],
+                    "acknowledgedAt": ["integerValue": "0"],
+                    "acknowledgedBy": ["stringValue": ""],
+                    "acknowledgedByName": ["stringValue": ""],
+                    "handlingMethod": ["stringValue": ""],
+                    "handlingMethodUpdatedAt": ["integerValue": "0"],
+                    "tracking": ["nullValue": NSNull()],
+                    "collaboratorTrackings": ["mapValue": ["fields": [String: Any]()]],
+                    "coTechnicians": ["arrayValue": ["values": resetCoValues]],
                     "rating": ["integerValue": "0"],
+                    "ratingResponse": ["integerValue": "0"],
+                    "ratingResolve": ["integerValue": "0"],
+                    "ratingAttitude": ["integerValue": "0"],
+                    "ratingQuality": ["integerValue": "0"],
+                    "isAutoRated": ["booleanValue": false],
+                    "ratingEmailSent": ["booleanValue": false],
+                    "ratingEmailSentAt": ["integerValue": "0"],
+                    "ratingRequested": ["booleanValue": false],
+                    "ratingRequestedAt": ["integerValue": "0"],
+                    "feedback": ["stringValue": ""],
+                    "feedbackAt": ["integerValue": "0"],
                     "isQualityPassed": ["booleanValue": false],
                     "previousRating": ["integerValue": String(ticket.rating)],
-                    "previousFeedback": ["stringValue": ticket.feedback]
+                    "previousFeedback": ["stringValue": ticket.feedback],
+                    "lastMessage": ["stringValue": msg],
+                    "lastMessageAt": ["integerValue": String(now)]
                 ]
             ]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
-            let msg = "🔄 \(user.fullName) đã MỞ LẠI yêu cầu hỗ trợ (Lần \(ticket.reopenCount + 1)): \(reason)"
             sendMessage(ticketId: ticketId, text: msg)
             self.fetchTickets()
             DispatchQueue.main.async { completion?(true) }
@@ -2643,7 +2804,12 @@ public class SupportViewModel: ObservableObject {
                 ]
             ]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             // Ghi nhận tin nhắn thông báo đánh giá vào cuộc hội thoại
             sendMessage(ticketId: ticketId, text: finalCloseMsg, customSenderName: "Hệ thống (Nghiệm thu)", isSystemMessage: true)
@@ -2680,7 +2846,12 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let clusterMsg = cluster.isEmpty ? "" : " (Cụm: \(cluster))"
             let noteMsg = note.isEmpty ? "" : " - Ghi chú: \(note)"
@@ -2714,8 +2885,11 @@ public class SupportViewModel: ObservableObject {
         if let t = rawTickets.first(where: { $0.id == ticketId }),
            t.assignedToEmail.caseInsensitiveCompare(techEmail) == .orderedSame,
            t.assignedDepartmentId.caseInsensitiveCompare(deptId) == .orderedSame,
+           t.assignedCluster.caseInsensitiveCompare(assignedCluster) == .orderedSame,
+           t.assignedApplication.caseInsensitiveCompare(assignedApplication) == .orderedSame,
+           ((newPriority ?? "").isEmpty || t.priority.caseInsensitiveCompare(newPriority ?? "") == .orderedSame),
            t.dispatchNote == note {
-            print("[SupportVM] Ticket \(ticketId) already assigned to \(techEmail), skipping duplicate dispatch.")
+            print("[SupportVM] Ticket \(ticketId) already assigned to \(techEmail) with identical details, skipping duplicate dispatch.")
             completion?(true)
             return
         }
@@ -2789,7 +2963,9 @@ public class SupportViewModel: ObservableObject {
 
             let curAssigned = (currentTicket?.assignedToEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let cleanTech = techEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !curAssigned.isEmpty && curAssigned == cleanTech && (currentTicket?.assignedDepartmentId ?? "") == deptId && (currentTicket?.dispatchNote ?? "") == note {
+            let cleanNewPrioCheck = (newPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let samePrio = cleanNewPrioCheck.isEmpty || (currentTicket?.priority.uppercased() ?? "") == cleanNewPrioCheck
+            if !curAssigned.isEmpty && curAssigned == cleanTech && (currentTicket?.assignedDepartmentId ?? "") == deptId && (currentTicket?.assignedCluster ?? "").caseInsensitiveCompare(effectiveCluster) == .orderedSame && (currentTicket?.assignedApplication ?? "").caseInsensitiveCompare(assignedApplication) == .orderedSame && samePrio && (currentTicket?.dispatchNote ?? "") == note {
                 completion?(true)
                 return
             }
@@ -2820,13 +2996,18 @@ public class SupportViewModel: ObservableObject {
             }
 
             var maskFields = [
-                "assignedDepartmentId", "assignedDepartmentName", "toNghiepVu",
-                "assignedToEmail", "assignedToName", "assignedCluster", "assignedRegion",
+                "status", "assignedDepartmentId", "assignedDepartmentName", "toNghiepVu",
+                "assignedTo", "assignedToEmail", "assignedToName", "assignedCluster", "assignedRegion",
                 "assignedApplication", "assignedRole", "scope", "isSpecialistAssigned",
-                "assignedByEmail", "assignedAt", "dispatchNote", "lastMessage", "lastMessageAt",
+                "assignedByEmail", "assignedAt", "isAutoDispatched", "escalationDeadline",
+                "dispatchNote", "lastMessage", "lastMessageAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
-                "tracking", "coTechnicians", "assignedTechnicianEmails"
+                "handlingMethod", "handlingMethodUpdatedAt",
+                "tracking", "collaboratorTrackings", "coTechnicians", "assignedTechnicianEmails"
             ]
+            if !isSpecialist {
+                maskFields.append(contentsOf: ["assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"])
+            }
             let cleanNewPriority = (newPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             if !cleanNewPriority.isEmpty {
                 maskFields.append("priority")
@@ -2862,31 +3043,43 @@ public class SupportViewModel: ObservableObject {
             }
 
             var f: [String: Any] = [
+                "status": ["stringValue": "ASSIGNED"],
                 "assignedDepartmentId": ["stringValue": deptId],
                 "assignedDepartmentName": ["stringValue": finalDeptName],
                 "toNghiepVu": ["stringValue": isSpecialist ? deptId : ""],
+                "assignedTo": ["stringValue": techEmail],
                 "assignedToEmail": ["stringValue": techEmail],
                 "assignedToName": ["stringValue": techName],
                 "assignedCluster": ["stringValue": effectiveCluster],
                 "assignedRegion": ["stringValue": effectiveRegion],
-                "assignedApplication": ["stringValue": assignedApplication],
+                "assignedApplication": ["stringValue": isSpecialist ? assignedApplication : ""],
                 "assignedRole": ["stringValue": isSpecialist ? "SPECIALIST" : "TECH"],
                 "scope": ["stringValue": isSpecialist ? "DEPARTMENT" : "UNIT"],
                 "isSpecialistAssigned": ["booleanValue": isSpecialist],
                 "assignedByEmail": ["stringValue": user.email],
                 "assignedAt": ["integerValue": String(now)],
+                "isAutoDispatched": ["booleanValue": false],
+                "escalationDeadline": ["integerValue": "0"],
                 "dispatchNote": ["stringValue": note],
                 "isAcknowledged": ["booleanValue": false],
                 "acknowledged": ["booleanValue": false],
                 "acknowledgedAt": ["integerValue": "0"],
                 "acknowledgedBy": ["stringValue": ""],
                 "acknowledgedByName": ["stringValue": ""],
+                "handlingMethod": ["stringValue": ""],
+                "handlingMethodUpdatedAt": ["integerValue": "0"],
                 "tracking": ["nullValue": NSNull()],
+                "collaboratorTrackings": ["mapValue": ["fields": [String: Any]()]],
                 "coTechnicians": ["arrayValue": ["values": coTechsValues]],
                 "assignedTechnicianEmails": ["arrayValue": ["values": assignedEmailsValues]],
                 "lastMessage": ["stringValue": dispatchMsg],
                 "lastMessageAt": ["integerValue": String(now)]
             ]
+            if !isSpecialist {
+                f["assignedGroupEmails"] = ["arrayValue": ["values": []]]
+                f["assignedGroupLeaderEmail"] = ["stringValue": ""]
+                f["assignedGroupLeaderName"] = ["stringValue": ""]
+            }
             if !cleanNewPriority.isEmpty {
                 f["priority"] = ["stringValue": cleanNewPriority]
             }
@@ -2956,18 +3149,21 @@ public class SupportViewModel: ObservableObject {
 
             var maskFields = [
                 "assignedByEmail", "assignedByName", "assignedAt",
+                "isAutoDispatched", "escalationDeadline",
                 "dispatchNote", "lastMessage", "lastMessageAt",
                 "lastHandoverType", "lastHandoverFromName", "lastHandoverFromCluster",
                 "lastHandoverFromIsLeader", "lastHandoverFromIsSpecialist", "lastHandoverToIsLeader", "lastHandoverAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt",
-                "acknowledgedBy", "acknowledgedByName", "handlingMethod",
-                "assignedTechnicianEmails", "coTechnicians", "tracking", "handoverHistory",
+                "acknowledgedBy", "acknowledgedByName", "handlingMethod", "handlingMethodUpdatedAt",
+                "assignedTechnicianEmails", "coTechnicians", "tracking", "collaboratorTrackings", "handoverHistory",
                 "toNghiepVu", "assignedApplication", "scope", "isSpecialistAssigned"
             ]
 
             var f: [String: Any] = [
                 "assignedByEmail": ["stringValue": user.email],
                 "assignedByName": ["stringValue": fromName],
+                "isAutoDispatched": ["booleanValue": false],
+                "escalationDeadline": ["integerValue": "0"],
                 "dispatchNote": ["stringValue": cleanReason],
                 "lastHandoverType": ["stringValue": hoType],
                 "lastHandoverFromName": ["stringValue": fromName],
@@ -2982,7 +3178,9 @@ public class SupportViewModel: ObservableObject {
                 "acknowledgedBy": ["stringValue": ""],
                 "acknowledgedByName": ["stringValue": ""],
                 "handlingMethod": ["stringValue": ""],
-                "tracking": ["nullValue": NSNull()]
+                "handlingMethodUpdatedAt": ["integerValue": "0"],
+                "tracking": ["nullValue": NSNull()],
+                "collaboratorTrackings": ["mapValue": ["fields": [String: Any]()]]
             ]
 
             let systemMsg: String
@@ -2996,7 +3194,8 @@ public class SupportViewModel: ObservableObject {
                 systemMsg = "🔄 [Bàn giao ca] \(fromTitle) \(fromName) đã bàn giao yêu cầu cho \(targetTitle) \(targetName). Lý do: \(cleanReason)"
 
                 f["assignedAt"] = ["integerValue": String(now)]
-                maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster", "assignedRegion"])
+                maskFields.append(contentsOf: ["status", "assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster", "assignedRegion"])
+                f["status"] = ["stringValue": "ASSIGNED"]
                 f["assignedTo"] = ["stringValue": cleanTargetEmail]
                 f["assignedToEmail"] = ["stringValue": cleanTargetEmail]
                 f["assignedToName"] = ["stringValue": targetName]
@@ -3114,15 +3313,19 @@ public class SupportViewModel: ObservableObject {
                 f["coTechnicians"] = ["arrayValue": ["values": []]]
                 maskFields.append(contentsOf: [
                     "status", "assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster",
-                    "assignedDepartmentId", "assignedDepartmentName", "assignedRegion", "helpdeskAcknowledgedAt", "helpdeskAcknowledgedBy"
+                    "assignedDepartmentId", "assignedDepartmentName", "assignedRegion", "helpdeskAcknowledgedAt", "helpdeskAcknowledgedBy",
+                    "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"
                 ])
                 f["status"] = ["stringValue": "OPEN"]
                 f["assignedTo"] = ["stringValue": ""]
                 f["assignedToEmail"] = ["stringValue": ""]
                 f["assignedToName"] = ["stringValue": ""]
-                f["assignedRole"] = ["stringValue": "TECH"]
+                f["assignedRole"] = ["stringValue": ""]
                 f["scope"] = ["stringValue": "UNIT"]
                 f["isSpecialistAssigned"] = ["booleanValue": false]
+                f["assignedGroupEmails"] = ["arrayValue": ["values": []]]
+                f["assignedGroupLeaderEmail"] = ["stringValue": ""]
+                f["assignedGroupLeaderName"] = ["stringValue": ""]
                 f["toNghiepVu"] = ["stringValue": ""]
                 f["assignedApplication"] = ["stringValue": ""]
                 f["assignedCluster"] = ["stringValue": ""]

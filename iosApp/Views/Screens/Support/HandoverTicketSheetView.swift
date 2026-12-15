@@ -633,7 +633,7 @@ public struct HandoverTicketSheetView: View {
             targetTechEmail: selectedTab == 0 ? selectedTech?.email ?? "" : "",
             targetTechName: selectedTab == 0 ? selectedTech?.name ?? "" : "",
             targetCluster: selectedTab == 0 ? selectedTech?.maKhuVuc ?? "" : "",
-            targetDeptId: selectedTab == 0 ? selectedTech?.departmentId ?? "" : "",
+            targetDeptId: selectedTab == 0 ? ((selectedTech?.departmentId.isEmpty == false ? selectedTech?.departmentId : (selectedTech?.isSpecialist == true ? selectedTech?.maKhuVuc : "")) ?? "") : "",
             targetDeptName: selectedTab == 0 ? selectedTech?.departmentName ?? "" : "",
             targetIsSpecialist: selectedTab == 0 ? (selectedTech?.isSpecialist ?? false) : false,
             targetIsLeader: selectedTab == 0 ? (selectedTech?.isClusterLeader ?? false) : false,

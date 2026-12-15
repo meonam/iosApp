@@ -198,7 +198,7 @@ public struct SupportRatingReportView: View {
                                 Spacer()
                                 if canViewAllReports {
                                     Menu {
-                                        ForEach(ktvList, id: \.self) { ktv in
+                                        ForEach(Array(ktvList.prefix(50)), id: \.self) { ktv in
                                             Button(ktv) {
                                                 selectedKtv = ktv
                                                 calculateStats()
