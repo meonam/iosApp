@@ -1907,11 +1907,13 @@ public struct TicketChatDetailView: View {
                     : (senderEmailLow.components(separatedBy: "@").first?.capitalized ?? "Người dùng"))
 
             let resolvedAvatarStr = !msg.avatarUrl.isEmpty ? msg.avatarUrl : (senderUser?.avatarUrl ?? "")
+            // Phân vai Trái / Phải đồng bộ 100% Web: Người yêu cầu bên trái, IT / Chuyên viên / HelpDesk / Admin bên phải
+            let isRightSide = isMine || isMsgAdmin || isMsgHelpDesk || isMsgSpecialist || isMsgTech
 
             HStack {
-                if isMine { Spacer(minLength: 48) }
+                if isRightSide { Spacer(minLength: 48) }
 
-                VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
+                VStack(alignment: isRightSide ? .trailing : .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         ZStack {
                             Circle()
@@ -1950,7 +1952,7 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(senderTextColor)
                     }
 
-                    TicketMessageBubbleContentView(text: msg.text, isMine: isMine)
+                    TicketMessageBubbleContentView(text: msg.text, isMine: isRightSide)
 
                     if msg.timestamp > 0 {
                         Text(formatMessageTime(msg.timestamp))
@@ -1976,7 +1978,7 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                if !isMine { Spacer(minLength: 48) }
+                if !isRightSide { Spacer(minLength: 48) }
             }
         }
         }
