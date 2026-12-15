@@ -1637,7 +1637,8 @@ public class SupportViewModel: ObservableObject {
                 VoiceNotificationHelper.shared.syncAdminConfig(companyId: self.companyId, idToken: self.idToken)
 
                 // Tự động dừng chạy ngầm GPS trên iOS nếu ticket đang đi bị hủy/đóng/hoàn thành/chuyển từ xa/chuyển KTV
-                if let activeId = IosTripTrackingManager.shared.activeTicketId,
+                let activeId = IosTripTrackingManager.shared.activeTicketId
+                if !activeId.isEmpty,
                    let tkNow = self.rawTickets.first(where: { $0.id == activeId }) {
                     let stUp = tkNow.status.uppercased()
                     let methodUp = tkNow.handlingMethod.uppercased()
@@ -1645,7 +1646,7 @@ public class SupportViewModel: ObservableObject {
                     let isCo = tkNow.coTechnicians.contains { $0.email.lowercased() == self.user.email.lowercased() }
                     let trSt = (isCo ? (tkNow.collaboratorTrackings[sanitizedKey]?.status ?? "IDLE") : (tkNow.tracking?.status ?? "IDLE")).uppercased()
                     let isAssignedAway = !isCo && !tkNow.assignedToEmail.isEmpty && tkNow.assignedToEmail.lowercased() != self.user.email.lowercased()
-                    if ["CLOSED", "RESOLVED", "CANCELLED"].contains(stUp) || (!isCo && methodUp == "REMOTE") || isAssignedAway || ["IDLE", "ARRIVED", "COMPLETED"].contains(trSt) || trSt.contains("CANCEL") {
+                    if ["CLOSED", "RESOLVED", "CANCELLED", "CANCELED"].contains(stUp) || (!isCo && methodUp == "REMOTE") || isAssignedAway || ["IDLE", "ARRIVED", "COMPLETED"].contains(trSt) || trSt.contains("CANCEL") {
                         IosTripTrackingManager.shared.stop()
                     }
                 }
