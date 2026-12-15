@@ -2256,7 +2256,11 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                return
+            }
 
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
             let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
@@ -2320,7 +2324,12 @@ public class SupportViewModel: ObservableObject {
 
             let body: [String: Any] = ["fields": f]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
             let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
@@ -3257,7 +3266,12 @@ public class SupportViewModel: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
 
-            _ = await DatabaseHelper.executeSafeRequest(request)
+            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
+                  (200...299).contains(httpResp.statusCode) else {
+                self.fetchTickets()
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
 
             sendMessage(
                 ticketId: ticketId,
