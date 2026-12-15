@@ -1783,7 +1783,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 srvReq.httpMethod = "POST"
                 if !idToken.isEmpty { srvReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 srvReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                let isExplicitOtCheckIn = self.effectiveExtraDutyOn && isUnscheduled
+                let cleanDate = dateStr.replacingOccurrences(of: "-", with: "")
+                let isExplicitOtCheckIn = self.isOnDuty && self.hasApprovedOtToday && isUnscheduled
                 let srvBody: [String: Any] = [
                     "id": isExplicitOtCheckIn ? "att_\(cleanDate)_\(cleanEmail)_OT" : docId,
                     "userName": self.userName,
