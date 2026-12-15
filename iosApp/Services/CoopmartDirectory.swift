@@ -1083,6 +1083,222 @@ public enum CoopmartDirectory {
             lat: 10.827732,
             lng: 106.721415,
             keyTokens: ["SENSE CITY PHẠM VĂN ĐỒNG", "GIGAMALL", "SENSE GIGAMALL", "SENSE PHẠM VĂN ĐỒNG"]
+        ),
+        CoopmartStore(
+            name: "VĂN PHÒNG LIÊN HIỆP (SAIGON CO.OP TOWER)",
+            address: "Tòa nhà Saigon Co.op, 131 Điện Biên Phủ, Phường Gia Định, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.360.143",
+            lat: 10.7969,
+            lng: 106.7031,
+            keyTokens: ["VPLH", "VĂN PHÒNG LIÊN HIỆP", "VAN PHONG LIEN HIEP", "131 ĐIỆN BIÊN PHỦ", "PHÒNG CNTT & CĐS", "PHÒNG HELPDESK", "PHÒNG KINH DOANH", "PHÒNG NGHIỆP VỤ", "PHÒNG QUẢN LÝ CONCEPT"]
+        ),
+        CoopmartStore(
+            name: "CO.OPXTRA (VĂN PHÒNG CTY)",
+            address: "Tầng 21 Tòa nhà Saigon Co.op, 131 Điện Biên Phủ, Phường Gia Định, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.360.143",
+            lat: 10.7969,
+            lng: 106.7031,
+            keyTokens: ["CO.OPXTRA (VĂN PHÒNG CTY)", "CTY - CO.OPXTRA", "COOPXTRA VAN PHONG CTY"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART BÌNH TRIỆU",
+            address: "68/1 Quốc lộ 13, Phường Hiệp Bình Chánh, TP. Thủ Đức, Thành phố Hồ Chí Minh",
+            phone: "(028) 37.269.444",
+            lat: 10.832729,
+            lng: 106.71552,
+            keyTokens: ["BÌNH TRIỆU", "BINH TRIEU", "186"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART FOODCOSA",
+            address: "304A Quang Trung, Phường 11 (Thông Tây Hội), Quận Gò Vấp, Thành phố Hồ Chí Minh",
+            phone: "(028) 39.210.888",
+            lat: 10.834817,
+            lng: 106.66401,
+            keyTokens: ["FOODCOSA", "QUANG TRUNG", "196"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART ĐỒNG VĂN CỐNG",
+            address: "Tầng 1 TTTM The CBD, 125 Đồng Văn Cống, Phường Thạnh Mỹ Lợi, TP. Thủ Đức, Thành phố Hồ Chí Minh",
+            phone: "(028) 37.425.111",
+            lat: 10.7741114,
+            lng: 106.7624071,
+            keyTokens: ["ĐỒNG VĂN CỐNG", "DONG VAN CONG", "THE CBD", "524"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART TÔ KÝ",
+            address: "557 Tô Ký, Phường Trung Mỹ Tây, Quận 12, Thành phố Hồ Chí Minh",
+            phone: "(028) 37.186.111",
+            lat: 10.8596271,
+            lng: 106.6172012,
+            keyTokens: ["TÔ KÝ", "TO KY", "556"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART NAM ĐỊNH",
+            address: "91 Phố Điện Biên, Phường Cửa Bắc, Thành phố Nam Định, Tỉnh Nam Định",
+            phone: "(0228) 3.848.888",
+            lat: 20.432212,
+            lng: 106.1553429,
+            keyTokens: ["NAM ĐỊNH", "NAM DINH", "525"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART TÂN CHÂU - AN GIANG",
+            address: "Đường Nguyễn Du, Khóm Long Thạnh D, Phường Long Thạnh, Thị xã Tân Châu, Tỉnh An Giang",
+            phone: "(0296) 3.532.999",
+            lat: 10.8004747,
+            lng: 105.2401498,
+            keyTokens: ["TÂN CHÂU AN GIANG", "TAN CHAU AN GIANG", "TÂN CHÂU - AN GIANG", "535"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART THOẠI SƠN",
+            address: "Đường tránh Tỉnh lộ 943, Ấp Bắc Sơn, Thị trấn Núi Sập, Huyện Thoại Sơn, Tỉnh An Giang",
+            phone: "(0296) 3.879.888",
+            lat: 10.2731536,
+            lng: 105.2738532,
+            keyTokens: ["THOẠI SƠN", "THOAI SON", "NÚI SẬP", "562"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART PRO 230 NGUYỄN TRÃI",
+            address: "Khối đế Lancaster Legacy, 230 Nguyễn Trãi, Phường Nguyễn Cư Trinh, Quận 1, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.360.143",
+            lat: 10.7658,
+            lng: 106.6908,
+            keyTokens: ["230 NGUYỄN TRÃI", "COOPMARTPRO230", "CO.OPMARTPRO230", "LANCASTER LEGACY"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART SCA HOÀNG VĂN THỤ",
+            address: "431A Hoàng Văn Thụ, Phường 4, Quận Tân Bình, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.118.888",
+            lat: 10.798048,
+            lng: 106.659398,
+            keyTokens: ["SCA HOÀNG VĂN THỤ", "HOÀNG VĂN THỤ", "549"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART SCA ÂU CƠ",
+            address: "856 Âu Cơ, Phường 13, Quận Tân Bình, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.496.888",
+            lat: 10.793544,
+            lng: 106.639269,
+            keyTokens: ["SCA ÂU CƠ", "ÂU CƠ", "AU CO", "559"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART SCA PHẠM VĂN CHIÊU",
+            address: "Tầng trệt Khu căn hộ I-Home, 359 Phạm Văn Chiêu, Phường 14, Quận Gò Vấp, Thành phố Hồ Chí Minh",
+            phone: "(028) 39.876.888",
+            lat: 10.8511314,
+            lng: 106.6534393,
+            keyTokens: ["SCA PHẠM VĂN CHIÊU", "PHẠM VĂN CHIÊU", "560"]
+        ),
+        CoopmartStore(
+            name: "CO.OPMART SCA TÂY NINH",
+            address: "217-219 Đường 30 Tháng 4, Phường 2, TP. Tây Ninh, Tỉnh Tây Ninh",
+            phone: "(0276) 3.818.888",
+            lat: 11.3162949,
+            lng: 106.0980777,
+            keyTokens: ["SCA TÂY NINH", "SCA TAY NINH", "557"]
+        ),
+        CoopmartStore(
+            name: "CO.OPXTRA PHẠM VĂN ĐỒNG",
+            address: "TTTM Gigamall, 240-242 Phạm Văn Đồng, Phường Hiệp Bình Chánh, TP. Thủ Đức, Thành phố Hồ Chí Minh",
+            phone: "(028) 7108 0888",
+            lat: 10.827732,
+            lng: 106.721415,
+            keyTokens: ["CO.OPXTRA PHẠM VĂN ĐỒNG", "COOPXTRA PHAM VAN DONG", "XTRA PHẠM VĂN ĐỒNG", "306"]
+        ),
+        CoopmartStore(
+            name: "CO.OPXTRA CRESCENT MALL",
+            address: "Tầng B1 TTTM Crescent Mall, 101 Tôn Dật Tiên, Phường Tân Phú, Quận 7, Thành phố Hồ Chí Minh",
+            phone: "(028) 54.133.333",
+            lat: 10.7289952,
+            lng: 106.7189174,
+            keyTokens: ["CO.OPXTRA CRESCENT MALL", "CRESCENT MALL", "548"]
+        ),
+        CoopmartStore(
+            name: "CO.OPXTRA LONG BÌNH",
+            address: "Tầng 2 TTTM Vincom Mega Mall Grand Park, 88 Phước Thiện, Phường Long Bình, TP. Thủ Đức, Thành phố Hồ Chí Minh",
+            phone: "(028) 37.252.888",
+            lat: 10.8433904,
+            lng: 106.842864,
+            keyTokens: ["CO.OPXTRA LONG BÌNH", "XTRA LONG BÌNH", "GRAND PARK"]
+        ),
+        CoopmartStore(
+            name: "FINELIFE URBAN HILL",
+            address: "51A Nguyễn Văn Linh, Chung cư Urban Hill, Phường Tân Phong, Quận 7, Thành phố Hồ Chí Minh",
+            phone: "(028) 54.122.888",
+            lat: 10.728191,
+            lng: 106.71182,
+            keyTokens: ["FINELIFE URBAN HILL", "URBAN HILL", "399"]
+        ),
+        CoopmartStore(
+            name: "FINELIFE HÀ ĐÔ",
+            address: "Tầng 1 Tòa Orchid, Hà Đô Centrosa Garden, 200 Đường 3 Tháng 2, Phường 12, Quận 10, Thành phố Hồ Chí Minh",
+            phone: "(028) 38.688.888",
+            lat: 10.7760032,
+            lng: 106.6788468,
+            keyTokens: ["FINELIFE HÀ ĐÔ", "FINELIFE HA DO", "HÀ ĐÔ CENTROSA", "4201"]
+        ),
+        CoopmartStore(
+            name: "FINELIFE RIVIERA POINT",
+            address: "Số 2 Nguyễn Văn Tưởng, Khu căn hộ Riviera Point, Phường Tân Phú, Quận 7, Thành phố Hồ Chí Minh",
+            phone: "0911 001 950",
+            lat: 10.732498,
+            lng: 106.72881,
+            keyTokens: ["FINELIFE RIVIERA", "FINELIFE RIVERA", "RIVIERA POINT", "4202"]
+        ),
+        CoopmartStore(
+            name: "FINELIFE SAIGON MIA",
+            address: "Tầng 1 Saigon Mia, Đường 9A, KDC Trung Sơn, Xã Bình Hưng, Huyện Bình Chánh, Thành phố Hồ Chí Minh",
+            phone: "(028) 54.318.888",
+            lat: 10.7321652,
+            lng: 106.6891499,
+            keyTokens: ["FINELIFE MIA", "FINELIFE SAIGON MIA", "SAIGON MIA", "4203"]
+        ),
+        CoopmartStore(
+            name: "TRUNG TÂM PHÂN PHỐI BẮC NINH",
+            address: "Số 1 Đường số 12, KCN VSIP Bắc Ninh, Xã Đại Đồng, TP. Từ Sơn, Tỉnh Bắc Ninh",
+            phone: "(0222) 3.765.888",
+            lat: 21.0794674,
+            lng: 105.9800708,
+            keyTokens: ["TTPP BẮC NINH", "TRUNG TÂM PHÂN PHỐI BẮC NINH", "VSIP BẮC NINH"]
+        ),
+        CoopmartStore(
+            name: "CO.OP FOOD CC HÀ ĐÔ",
+            address: "Tầng trệt Lô B, Chung cư Hà Đô, Số 3 Nguyễn Văn Công, Phường 3, Quận Gò Vấp, Thành phố Hồ Chí Minh",
+            phone: "",
+            lat: 10.8185,
+            lng: 106.6788,
+            keyTokens: ["CO.OP FOOD CC HÀ ĐÔ", "COOPFOOD CC HA DO"]
+        ),
+        CoopmartStore(
+            name: "CO.OP FOOD CC HOÀNG ANH RIVER VIEW",
+            address: "Tầng trệt Chung cư Hoàng Anh River View, 37 Nguyễn Văn Hưởng, Phường Thảo Điền, TP. Thủ Đức, Thành phố Hồ Chí Minh",
+            phone: "",
+            lat: 10.8047157,
+            lng: 106.7272126,
+            keyTokens: ["HOÀNG ANH RIVER VIEW", "CO.OP FOOD CC HOÀNG ANH RIVER VIEW"]
+        ),
+        CoopmartStore(
+            name: "CO.OP FOOD ĐÔNG HƯNG THUẬN 02",
+            address: "73 Đông Hưng Thuận 2, Phường Đông Hưng Thuận, Quận 12, Thành phố Hồ Chí Minh",
+            phone: "",
+            lat: 10.8430984,
+            lng: 106.625859,
+            keyTokens: ["ĐÔNG HƯNG THUẬN 02", "DONG HUNG THUAN 02"]
+        ),
+        CoopmartStore(
+            name: "CO.OP FOOD KDC HIỆP THÀNH 3",
+            address: "Khu dân cư Hiệp Thành 3, Phường Hiệp Thành, TP. Thủ Dầu Một, Bình Dương",
+            phone: "",
+            lat: 11.0023405,
+            lng: 106.6695622,
+            keyTokens: ["KDC HIỆP THÀNH 3", "HIEP THANH 3"]
+        ),
+        CoopmartStore(
+            name: "CO.OP FOOD THÁI HÀ CT4",
+            address: "Tầng 1 Tòa CT4, Khu nhà ở Bộ Công An (Thái Hà Constrexim), 43 Phạm Văn Đồng, Phường Cổ Nhuế 2, Quận Bắc Từ Liêm, Hà Nội",
+            phone: "",
+            lat: 21.055931,
+            lng: 105.777748,
+            keyTokens: ["THÁI HÀ CT4", "THAI HA CT4"]
         )
     ]
 
@@ -1135,6 +1351,10 @@ public enum CoopmartDirectory {
             return "SENSE_CITY"
         } else if norm.contains("coopxtra") || norm.contains("co opxtra") || norm.contains("xtra") {
             return "XTRA"
+        } else if norm.contains("finelife") || norm.contains("fine life") {
+            return "FINELIFE"
+        } else if norm.contains("coop food") || norm.contains("co op food") || norm.contains("coopfood") {
+            return "COOPFOOD"
         } else {
             return "COOPMART"
         }
@@ -1161,8 +1381,10 @@ public enum CoopmartDirectory {
         let hasStoreKeyword = normInput.contains("coop") || normInput.contains("co op") ||
                               normInput.contains("sieu thi") || normInput.contains("sense") ||
                               normInput.contains("xtra") || normInput.contains("mart") ||
+                              normInput.contains("finelife") || normInput.contains("fine life") ||
                               normInput.contains("st ") || normInput.contains("cn ") ||
                               normInput.contains("kho") || normInput.contains("tru so") ||
+                              normInput.contains("lien hiep") || normInput.contains("vplh") ||
                               normInput.contains("it") || normInput.contains("cntt")
         if !hasStoreKeyword && officePrefixes.contains(where: { normInput.hasPrefix($0) || normInput.contains(" \($0)") }) {
             return nil
@@ -1173,6 +1395,10 @@ public enum CoopmartDirectory {
             desiredBrand = "SENSE_CITY"
         } else if normInput.contains("coopxtra") || normInput.contains("co opxtra") || normInput.contains("xtra") {
             desiredBrand = "XTRA"
+        } else if normInput.contains("finelife") || normInput.contains("fine life") {
+            desiredBrand = "FINELIFE"
+        } else if normInput.contains("coop food") || normInput.contains("co op food") || normInput.contains("coopfood") {
+            desiredBrand = "COOPFOOD"
         } else if hasStoreKeyword {
             desiredBrand = "COOPMART"
         }
