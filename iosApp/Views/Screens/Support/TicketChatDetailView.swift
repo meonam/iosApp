@@ -1525,6 +1525,29 @@ public struct TicketChatDetailView: View {
         }
     }
 
+    private var hasTicketActivityOrDispatch: Bool {
+        let t = currentTicket
+        let st = t.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let hasReplyMeta = t.messageCount > 1 ||
+            t.hasNewReply ||
+            (t.createdAt > 0 && t.lastMessageAt > t.createdAt + 15_000 && !t.lastMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && t.lastMessage.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(t.initialMessage.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame)
+        let isDispatchedOrHandled = t.assignedAt > 0 ||
+            !t.assignedToEmail.isEmpty ||
+            !t.assignedTo.isEmpty ||
+            !t.assignedCluster.isEmpty ||
+            !t.assignedDepartmentId.isEmpty ||
+            t.isAcknowledged ||
+            t.acknowledgedAt > 0 ||
+            t.resolvedAt > 0 ||
+            t.closedAt > 0 ||
+            ["ASSIGNED", "IN_PROGRESS", "PROCESSING", "RESOLVED", "CLOSED"].contains(st)
+        return hasReplyMeta || isDispatchedOrHandled
+    }
+
+    private var effectiveOverviewCollapsed: Bool {
+        overviewManualToggled ? overviewCollapsed : (hasTicketActivityOrDispatch || overviewCollapsed)
+    }
+
     private var initialMessageCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Category & Priority & Time (đồng bộ thẻ thông tin Android)
@@ -1633,11 +1656,11 @@ public struct TicketChatDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Button(action: {
                     withAnimation {
+                        overviewCollapsed = !effectiveOverviewCollapsed
                         overviewManualToggled = true
-                        overviewCollapsed.toggle()
                     }
                 }) {
-                    Text(overviewCollapsed ? "📝 Xem nội dung gốc ▾" : "⤢ Thu gọn nội dung gốc ▴")
+                    Text(effectiveOverviewCollapsed ? "📝 Xem nội dung gốc ▾" : "⤢ Thu gọn nội dung gốc ▴")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(Color(hex: "#0369A1"))
                         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -1665,7 +1688,7 @@ public struct TicketChatDetailView: View {
                             }
                         }
                         Text(effectiveInitialMsg)
-                            .lineLimit(overviewCollapsed ? 2 : nil)
+                            .lineLimit(effectiveOverviewCollapsed ? 2 : nil)
                             .font(.system(size: 13))
                             .foregroundColor(Color.appTextPrimary)
                             .lineSpacing(3.5)
