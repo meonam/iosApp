@@ -130,6 +130,7 @@ public struct TicketTracking: Codable, Hashable {
     public var destAddress: String
     public var destName: String
     public var distanceKm: Double
+    public var initialDistanceKm: Double
     public var traveledDistanceKm: Double
     public var etaMinutes: Int
     public var status: String // IDLE, EN_ROUTE, ARRIVED, COMPLETED, CANCELLED, CANCELLED_SELF_RESOLVED, CANCELLED_BY_HELPDESK
@@ -141,6 +142,7 @@ public struct TicketTracking: Codable, Hashable {
     public var cancelReason: String
     public var cancelledAt: Int64
     public var routeCoordinates: [[Double]]
+    public var trailPoints: [[Double]]
 
     public init(
         ticketId: String = "",
@@ -160,6 +162,7 @@ public struct TicketTracking: Codable, Hashable {
         destAddress: String = "",
         destName: String = "",
         distanceKm: Double = 0.0,
+        initialDistanceKm: Double = 0.0,
         traveledDistanceKm: Double = 0.0,
         etaMinutes: Int = 0,
         status: String = "IDLE",
@@ -170,7 +173,8 @@ public struct TicketTracking: Codable, Hashable {
         cancelledBy: String = "",
         cancelReason: String = "",
         cancelledAt: Int64 = 0,
-        routeCoordinates: [[Double]] = []
+        routeCoordinates: [[Double]] = [],
+        trailPoints: [[Double]] = []
     ) {
         self.ticketId = ticketId
         self.technicianEmail = technicianEmail
@@ -189,6 +193,7 @@ public struct TicketTracking: Codable, Hashable {
         self.destAddress = destAddress
         self.destName = destName
         self.distanceKm = distanceKm
+        self.initialDistanceKm = initialDistanceKm
         self.traveledDistanceKm = traveledDistanceKm
         self.etaMinutes = etaMinutes
         self.status = status
@@ -200,6 +205,7 @@ public struct TicketTracking: Codable, Hashable {
         self.cancelReason = cancelReason
         self.cancelledAt = cancelledAt
         self.routeCoordinates = routeCoordinates
+        self.trailPoints = trailPoints
     }
 }
 

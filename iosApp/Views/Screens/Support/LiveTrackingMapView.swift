@@ -123,6 +123,7 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
     var isEnRoute: Bool
     var isGpsLost: Bool
     var roadCoordinates: [[Double]]
+    var trailPoints: [[Double]] = []
     var collaboratorTrackings: [String: TicketTracking]
     var arrivalRadiusMeters: Double
     @Binding var recenterTrigger: Int
@@ -217,7 +218,20 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
             uiView.addOverlay(circle, level: .aboveRoads)
         }
 
-        // Tuyến đường KTV / Chuyên viên chính
+        // Vết đường GPS thực tế KTV đã đi qua (nét liền xanh lá đậm)
+        if trailPoints.count >= 2 {
+            var tCoords = trailPoints.compactMap { pt -> CLLocationCoordinate2D? in
+                guard pt.count >= 2, pt[0] != 0, pt[1] != 0 else { return nil }
+                return CLLocationCoordinate2D(latitude: pt[0], longitude: pt[1])
+            }
+            if tCoords.count >= 2 {
+                let trailPoly = MKPolyline(coordinates: &tCoords, count: tCoords.count)
+                trailPoly.title = "TrailRoute"
+                uiView.addOverlay(trailPoly, level: .aboveRoads)
+            }
+        }
+
+        // Tuyến đường KTV / Chuyên viên chính (đoạn đường còn lại tới siêu thị)
         if roadCoordinates.count >= 2 {
             var coords = roadCoordinates.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
             let polyline = MKPolyline(coordinates: &coords, count: coords.count)
@@ -458,13 +472,19 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
             }
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
-                if polyline.title == "CoTechRoute" {
+                if polyline.title == "TrailRoute" {
+                    renderer.strokeColor = UIColor(red: 22/255, green: 163/255, blue: 74/255, alpha: 0.95)
+                    renderer.lineWidth = 5
+                } else if polyline.title == "CoTechRoute" {
                     renderer.strokeColor = UIColor(red: 139/255, green: 92/255, blue: 246/255, alpha: 0.85)
                     renderer.lineWidth = 4
                     renderer.lineDashPattern = [6, 6]
                 } else {
-                    renderer.strokeColor = UIColor(red: 14/255, green: 165/255, blue: 233/255, alpha: 0.95)
-                    renderer.lineWidth = 5
+                    renderer.strokeColor = UIColor(red: 14/255, green: 165/255, blue: 233/255, alpha: 0.9)
+                    renderer.lineWidth = 4.5
+                    if !parent.trailPoints.isEmpty {
+                        renderer.lineDashPattern = [8, 6]
+                    }
                 }
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
@@ -732,6 +752,9 @@ public struct LiveTrackingMapView: View {
                     isEnRoute: isEnRoute,
                     isGpsLost: tracking.isGpsLost,
                     roadCoordinates: roadCoordinates,
+                    trailPoints: IosTripTrackingManager.shared.isActive(for: currentTicket.id) && IosTripTrackingManager.shared.trailPoints.count > tracking.trailPoints.count
+                        ? IosTripTrackingManager.shared.trailPoints
+                        : tracking.trailPoints,
                     collaboratorTrackings: currentTicket.collaboratorTrackings,
                     arrivalRadiusMeters: arrivalRadiusMeters,
                     recenterTrigger: $recenterTrigger,
@@ -772,13 +795,30 @@ public struct LiveTrackingMapView: View {
         .onAppear {
             if isAssignedTech {
                 locationProvider.start(background: isMyTripEnRoute)
+                // Đảm bảo Singleton Background Tracking luôn chạy nếu KTV mở lại chuyến EN_ROUTE sau khi app bị đóng
+                if isMyTripEnRoute && !IosTripTrackingManager.shared.isActive(for: currentTicket.id) {
+                    IosTripTrackingManager.shared.start(
+                        companyId: viewModel.companyId,
+                        idToken: viewModel.idToken,
+                        userEmail: viewModel.user.email,
+                        userName: viewModel.user.fullName,
+                        userPhone: viewModel.user.phone,
+                        ticketId: currentTicket.id,
+                        startLat: myTracking.startLat != 0 ? myTracking.startLat : myTracking.currentLat,
+                        startLng: myTracking.startLng != 0 ? myTracking.startLng : myTracking.currentLng,
+                        destLat: myTracking.destLat,
+                        destLng: myTracking.destLng,
+                        initialDistanceKm: myTracking.initialDistanceKm > 0 ? myTracking.initialDistanceKm : myTracking.distanceKm,
+                        seedTraveledKm: myTracking.traveledDistanceKm,
+                        seedTrail: myTracking.trailPoints,
+                        isCoTech: isCoTechUser
+                    )
+                }
             }
         }
         .onDisappear {
             stopMapPolling()
-            if !isMyTripEnRoute {
-                locationProvider.stop()
-            }
+            locationProvider.stop()
         }
         .onChange(of: tracking.currentLat) { _ in
             fetchRoadRoute()
@@ -788,6 +828,8 @@ public struct LiveTrackingMapView: View {
         }
         .onReceive(locationProvider.$lastCLLocation) { newCLLoc in
             guard let clLoc = newCLLoc, isAssignedTech && isMyTripEnRoute else { return }
+            // Nếu Singleton IosTripTrackingManager đã đang chạy ngầm cho chuyến này -> không ghi đè/đếm trùng
+            if IosTripTrackingManager.shared.isActive(for: currentTicket.id) { return }
             let loc = clLoc.coordinate
             let now = Date()
             let elapsed = now.timeIntervalSince(lastReportedTime)

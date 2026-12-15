@@ -1,5 +1,265 @@
 import SwiftUI
 import UIKit
+import CoreLocation
+
+// MARK: - BACKGROUND TRIP TRACKING SINGLETON (CHẠY NGẦM LIÊN TỤC KỂ CẢ KHI ĐÓNG BẢN ĐỒ / KHÓA MÀN HÌNH)
+public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
+    public static let shared = IosTripTrackingManager()
+
+    private let manager = CLLocationManager()
+    private var isRunning: Bool = false
+    public private(set) var activeTicketId: String = ""
+    private var companyId: String = ""
+    private var idToken: String = ""
+    private var userEmail: String = ""
+    private var userName: String = ""
+    private var userPhone: String = ""
+    private var isCoTech: Bool = false
+    private var destLat: Double = 0.0
+    private var destLng: Double = 0.0
+    private var initialDistanceKm: Double = 0.0
+
+    private var prevLocation: CLLocation? = nil
+    private var prevLocationTime: Date = .distantPast
+    private var pendingJumpLocation: CLLocation? = nil
+    private var totalTraveledMeters: Double = 0.0
+    private var lastTrailLocation: CLLocation? = nil
+    public private(set) var trailPoints: [[Double]] = []
+    private var lastPushTime: Date = .distantPast
+
+    public var currentTraveledKm: Double {
+        return Double(round((totalTraveledMeters / 1000.0) * 10.0) / 10.0)
+    }
+
+    private override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 3
+    }
+
+    public func isActive(for ticketId: String) -> Bool {
+        return isRunning && activeTicketId == ticketId
+    }
+
+    public func start(
+        companyId: String,
+        idToken: String,
+        userEmail: String,
+        userName: String,
+        userPhone: String,
+        ticketId: String,
+        startLat: Double,
+        startLng: Double,
+        destLat: Double,
+        destLng: Double,
+        initialDistanceKm: Double,
+        seedTraveledKm: Double = 0.0,
+        seedTrail: [[Double]] = [],
+        isCoTech: Bool = false
+    ) {
+        if isRunning && activeTicketId == ticketId {
+            // Đang chạy đúng chuyến này rồi -> chỉ cập nhật token nếu mới
+            if !idToken.isEmpty { self.idToken = idToken }
+            return
+        }
+        self.companyId = companyId
+        self.idToken = idToken
+        self.userEmail = userEmail
+        self.userName = userName
+        self.userPhone = userPhone
+        self.activeTicketId = ticketId
+        self.destLat = destLat
+        self.destLng = destLng
+        self.initialDistanceKm = initialDistanceKm
+        self.isCoTech = isCoTech
+        self.totalTraveledMeters = max(0.0, seedTraveledKm * 1000.0)
+        self.pendingJumpLocation = nil
+        self.lastPushTime = .distantPast
+
+        if !seedTrail.isEmpty {
+            self.trailPoints = seedTrail
+            if let lastPt = seedTrail.last, lastPt.count >= 2 {
+                let loc = CLLocation(latitude: lastPt[0], longitude: lastPt[1])
+                self.prevLocation = loc
+                self.lastTrailLocation = loc
+                self.prevLocationTime = Date()
+            }
+        } else if startLat != 0 && startLng != 0 {
+            let loc = CLLocation(latitude: startLat, longitude: startLng)
+            self.prevLocation = loc
+            self.lastTrailLocation = loc
+            self.prevLocationTime = Date()
+            self.trailPoints = [[startLat, startLng]]
+        } else {
+            self.prevLocation = nil
+            self.lastTrailLocation = nil
+            self.prevLocationTime = Date()
+            self.trailPoints = []
+        }
+
+        self.isRunning = true
+        manager.requestAlwaysAuthorization()
+        manager.allowsBackgroundLocationUpdates = true
+        manager.pausesLocationUpdatesAutomatically = false
+        if #available(iOS 11.0, *) {
+            manager.showsBackgroundLocationIndicator = true
+        }
+        manager.startUpdatingLocation()
+    }
+
+    public func stop() {
+        isRunning = false
+        activeTicketId = ""
+        manager.allowsBackgroundLocationUpdates = false
+        manager.stopUpdatingLocation()
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard isRunning, !activeTicketId.isEmpty, let loc = locations.last else { return }
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 80 { return }
+        if #available(iOS 15.0, *) {
+            if loc.sourceInformation?.isSimulatedBySoftware == true { return }
+        }
+        let coord = loc.coordinate
+        if coord.latitude == 0 && coord.longitude == 0 { return }
+        let now = Date()
+
+        // 1. Cộng dồn quãng đường theo vận tốc hợp lý ≤ 120 km/h + phục hồi mốc neo (KHÔNG đóng băng khi qua hầm / khóa máy)
+        if let prev = prevLocation {
+            let stepMeters = prev.distance(from: loc)
+            let elapsedSec = max(1.0, now.timeIntervalSince(prevLocationTime))
+            let impliedSpeedKmh = (stepMeters / 1000.0) / (elapsedSec / 3600.0)
+            let maxReasonableMeters = max(500.0, elapsedSec * 33.4)
+
+            if stepMeters >= 5.0 && stepMeters <= maxReasonableMeters && impliedSpeedKmh <= 120.0 {
+                totalTraveledMeters += stepMeters
+                prevLocation = loc
+                prevLocationTime = now
+                pendingJumpLocation = nil
+
+                let trailGap = lastTrailLocation?.distance(from: loc) ?? 999.0
+                if trailGap >= 25.0 {
+                    lastTrailLocation = loc
+                    trailPoints.append([coord.latitude, coord.longitude])
+                    if trailPoints.count > 280 {
+                        trailPoints = trailPoints.enumerated().compactMap { (idx, pt) in
+                            (idx == 0 || idx == trailPoints.count - 1 || idx % 2 == 0) ? pt : nil
+                        }
+                    }
+                }
+            } else if stepMeters > maxReasonableMeters {
+                if let pJump = pendingJumpLocation {
+                    if pJump.distance(from: loc) <= 250.0 {
+                        prevLocation = loc
+                        prevLocationTime = now
+                        pendingJumpLocation = nil
+                    } else {
+                        pendingJumpLocation = loc
+                    }
+                } else {
+                    pendingJumpLocation = loc
+                }
+            }
+        } else {
+            prevLocation = loc
+            prevLocationTime = now
+            lastTrailLocation = loc
+            trailPoints = [[coord.latitude, coord.longitude]]
+        }
+
+        // 2. Adaptive push lên máy chủ (5s khi đang chạy, 30s khi đứng yên)
+        let speedKmh: Float = loc.speed >= 0 ? Float(loc.speed * 3.6) : 0
+        let heading: Float = loc.course >= 0 ? Float(loc.course) : 0
+        let interval: TimeInterval = speedKmh > 3.0 ? 5.0 : 30.0
+        guard now.timeIntervalSince(lastPushTime) >= interval else { return }
+        lastPushTime = now
+
+        var remDistKm: Double = 0.0
+        var etaMin: Int = 0
+        if destLat != 0 && destLng != 0 {
+            let dMeters = loc.distance(from: CLLocation(latitude: destLat, longitude: destLng))
+            remDistKm = Double(round((dMeters / 1000.0) * 10.0) / 10.0)
+            etaMin = max(1, Int((remDistKm / 25.0) * 60.0))
+        }
+        let traveledSnap = currentTraveledKm
+        let trailSnap = trailPoints
+        let initKmSnap = initialDistanceKm
+        let comp = companyId
+        let tkId = activeTicketId
+        let em = userEmail
+        let nm = userName
+        let ph = userPhone
+        let coFlag = isCoTech
+        let savedTok = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tok = savedTok.isEmpty ? idToken : savedTok
+
+        Task.detached {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let sanitizedKey = em.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+            let fieldPrefix = coFlag ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).speedKmh&updateMask.fieldPaths=\(fieldPrefix).heading&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=\(fieldPrefix).traveledDistanceKm"
+            if remDistKm > 0 { mask += "&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes" }
+            if initKmSnap > 0 { mask += "&updateMask.fieldPaths=\(fieldPrefix).initialDistanceKm" }
+            if !trailSnap.isEmpty { mask += "&updateMask.fieldPaths=\(fieldPrefix).trailPoints" }
+
+            var trackingFields: [String: Any] = [
+                "currentLat": ["doubleValue": coord.latitude],
+                "currentLng": ["doubleValue": coord.longitude],
+                "speedKmh": ["doubleValue": Double(speedKmh)],
+                "heading": ["doubleValue": Double(heading)],
+                "traveledDistanceKm": ["doubleValue": traveledSnap],
+                "lastUpdatedAt": ["integerValue": String(nowMs)]
+            ]
+            if remDistKm > 0 {
+                trackingFields["distanceKm"] = ["doubleValue": remDistKm]
+                trackingFields["etaMinutes"] = ["integerValue": String(etaMin)]
+            }
+            if initKmSnap > 0 {
+                trackingFields["initialDistanceKm"] = ["doubleValue": initKmSnap]
+            }
+            if !trailSnap.isEmpty {
+                let arr: [[String: Any]] = trailSnap.compactMap { pt in
+                    guard pt.count >= 2 else { return nil }
+                    return ["mapValue": ["fields": ["lat": ["doubleValue": pt[0]], "lng": ["doubleValue": pt[1]]]]]
+                }
+                trackingFields["trailPoints"] = ["arrayValue": ["values": arr]]
+            }
+
+            if let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/support_tickets/\(tkId)?\(mask)") {
+                var req = URLRequest(url: url)
+                req.httpMethod = "PATCH"
+                if !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let fieldsPayload: [String: Any] = coFlag
+                    ? ["collaboratorTrackings": ["mapValue": ["fields": [sanitizedKey: ["mapValue": ["fields": trackingFields]]]]]]
+                    : ["tracking": ["mapValue": ["fields": trackingFields]]]
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": fieldsPayload])
+                _ = await DatabaseHelper.executeSafeRequest(req)
+            }
+
+            // Đồng bộ lên technician_locations
+            let cleanEm = em.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: "/", with: "_")
+            if !cleanEm.isEmpty, let enc = cleanEm.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+               let locUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/technician_locations/\(enc)?updateMask.fieldPaths=email&updateMask.fieldPaths=name&updateMask.fieldPaths=phone&updateMask.fieldPaths=lat&updateMask.fieldPaths=lng&updateMask.fieldPaths=lastUpdatedAt") {
+                var lReq = URLRequest(url: locUrl)
+                lReq.httpMethod = "PATCH"
+                if !tok.isEmpty { lReq.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+                lReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let lFields: [String: Any] = [
+                    "email": ["stringValue": em],
+                    "name": ["stringValue": nm],
+                    "phone": ["stringValue": ph],
+                    "lat": ["doubleValue": coord.latitude],
+                    "lng": ["doubleValue": coord.longitude],
+                    "lastUpdatedAt": ["integerValue": String(nowMs)]
+                ]
+                lReq.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": lFields])
+                _ = await DatabaseHelper.executeSafeRequest(lReq)
+            }
+        }
+    }
+}
 
 // MARK: - SUPPORT VIEW MODEL (ĐỒNG BỘ 1:1 VỚI ADMINSUPPORTVIEWMODEL.KT TRÊN ANDROID)
 @MainActor
@@ -1067,6 +1327,17 @@ public class SupportViewModel: ObservableObject {
                             }
                         }
                     }
+                    var trailPts: [[Double]] = []
+                    if let tpArr = (tFields["trailPoints"] as? [String: Any])?["arrayValue"] as? [String: Any],
+                       let tpVals = tpArr["values"] as? [[String: Any]] {
+                        for v in tpVals {
+                            if let vm = (v["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
+                                let lat = DatabaseHelper.getDouble(vm["lat"] as? [String: Any])
+                                let lng = DatabaseHelper.getDouble(vm["lng"] as? [String: Any])
+                                if lat != 0 && lng != 0 { trailPts.append([lat, lng]) }
+                            }
+                        }
+                    }
                     parsedTracking = TicketTracking(
                         ticketId: DatabaseHelper.getString(tFields["ticketId"] as? [String: Any]),
                         technicianEmail: DatabaseHelper.getString(tFields["technicianEmail"] as? [String: Any]),
@@ -1085,6 +1356,7 @@ public class SupportViewModel: ObservableObject {
                         destAddress: DatabaseHelper.getString(tFields["destAddress"] as? [String: Any]),
                         destName: DatabaseHelper.getString(tFields["destName"] as? [String: Any]),
                         distanceKm: DatabaseHelper.getDouble(tFields["distanceKm"] as? [String: Any]),
+                        initialDistanceKm: DatabaseHelper.getDouble(tFields["initialDistanceKm"] as? [String: Any]),
                         traveledDistanceKm: DatabaseHelper.getDouble(tFields["traveledDistanceKm"] as? [String: Any]),
                         etaMinutes: DatabaseHelper.getInt(tFields["etaMinutes"] as? [String: Any]),
                         status: DatabaseHelper.getString(tFields["status"] as? [String: Any]),
@@ -1095,7 +1367,8 @@ public class SupportViewModel: ObservableObject {
                         cancelledBy: DatabaseHelper.getString(tFields["cancelledBy"] as? [String: Any]),
                         cancelReason: DatabaseHelper.getString(tFields["cancelReason"] as? [String: Any]),
                         cancelledAt: DatabaseHelper.getInt64(tFields["cancelledAt"] as? [String: Any]),
-                        routeCoordinates: routeCoords
+                        routeCoordinates: routeCoords,
+                        trailPoints: trailPts
                     )
                 }
 
@@ -1143,6 +1416,18 @@ public class SupportViewModel: ObservableObject {
                                 }
                             }
 
+                            var cTrailPts: [[Double]] = []
+                            if let tpArr = (vFields["trailPoints"] as? [String: Any])?["arrayValue"] as? [String: Any],
+                               let tpVals = tpArr["values"] as? [[String: Any]] {
+                                for rv in tpVals {
+                                    if let rm = (rv["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
+                                        let lat = DatabaseHelper.getDouble(rm["lat"] as? [String: Any])
+                                        let lng = DatabaseHelper.getDouble(rm["lng"] as? [String: Any])
+                                        if lat != 0 && lng != 0 { cTrailPts.append([lat, lng]) }
+                                    }
+                                }
+                            }
+
                             parsedCollabs[k] = TicketTracking(
                                 ticketId: DatabaseHelper.getString(vFields["ticketId"] as? [String: Any]),
                                 technicianEmail: DatabaseHelper.getString(vFields["technicianEmail"] as? [String: Any]),
@@ -1161,6 +1446,7 @@ public class SupportViewModel: ObservableObject {
                                 destAddress: DatabaseHelper.getString(vFields["destAddress"] as? [String: Any]),
                                 destName: DatabaseHelper.getString(vFields["destName"] as? [String: Any]),
                                 distanceKm: DatabaseHelper.getDouble(vFields["distanceKm"] as? [String: Any]),
+                                initialDistanceKm: DatabaseHelper.getDouble(vFields["initialDistanceKm"] as? [String: Any]),
                                 traveledDistanceKm: DatabaseHelper.getDouble(vFields["traveledDistanceKm"] as? [String: Any]),
                                 etaMinutes: DatabaseHelper.getInt(vFields["etaMinutes"] as? [String: Any]),
                                 status: DatabaseHelper.getString(vFields["status"] as? [String: Any]),
@@ -1171,7 +1457,8 @@ public class SupportViewModel: ObservableObject {
                                 cancelledBy: DatabaseHelper.getString(vFields["cancelledBy"] as? [String: Any]),
                                 cancelReason: DatabaseHelper.getString(vFields["cancelReason"] as? [String: Any]),
                                 cancelledAt: DatabaseHelper.getInt64(vFields["cancelledAt"] as? [String: Any]),
-                                routeCoordinates: cRouteCoords
+                                routeCoordinates: cRouteCoords,
+                                trailPoints: cTrailPts
                             )
                         }
                     }
@@ -3037,7 +3324,13 @@ public class SupportViewModel: ObservableObject {
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
             let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
 
-            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).destName&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var lockedInitKm = distanceKm
+            if lockedInitKm <= 0 && startLat != 0 && startLng != 0 && destLat != 0 && destLng != 0 {
+                let dMeters = CLLocation(latitude: startLat, longitude: startLng).distance(from: CLLocation(latitude: destLat, longitude: destLng))
+                lockedInitKm = Double(round(((dMeters / 1000.0) * 1.25) * 10.0) / 10.0)
+            }
+
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).destName&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).initialDistanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=\(fieldPrefix).trailPoints&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
             if !isCoTech {
                 mask += "&updateMask.fieldPaths=handlingMethod"
             }
@@ -3058,8 +3351,10 @@ public class SupportViewModel: ObservableObject {
                 "destAddress": ["stringValue": destAddress],
                 "destName": ["stringValue": destAddress],
                 "distanceKm": ["doubleValue": distanceKm],
+                "initialDistanceKm": ["doubleValue": lockedInitKm],
                 "etaMinutes": ["integerValue": String(etaMinutes)],
-                "lastUpdatedAt": ["integerValue": String(now)]
+                "lastUpdatedAt": ["integerValue": String(now)],
+                "trailPoints": ["arrayValue": ["values": (startLat != 0 && startLng != 0) ? [["mapValue": ["fields": ["lat": ["doubleValue": startLat], "lng": ["doubleValue": startLng]]]]] : []]]
             ]
 
             let validRoute = routeCoordinates.filter { $0.count >= 2 }
@@ -3101,6 +3396,22 @@ public class SupportViewModel: ObservableObject {
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
             _ = await DatabaseHelper.executeSafeRequest(request)
             await self.pushTechnicianLiveLocation(lat: startLat, lng: startLng, timestamp: now)
+
+            // Khởi chạy Singleton Background GPS Tracking để đo Km & ghi vết liên tục ngay cả khi KTV đóng bản đồ / khóa máy
+            IosTripTrackingManager.shared.start(
+                companyId: self.companyId,
+                idToken: self.idToken,
+                userEmail: self.user.email,
+                userName: self.user.fullName,
+                userPhone: self.user.phone,
+                ticketId: ticketId,
+                startLat: startLat,
+                startLng: startLng,
+                destLat: destLat,
+                destLng: destLng,
+                initialDistanceKm: lockedInitKm,
+                isCoTech: isCoTech
+            )
 
             sendMessage(ticketId: ticketId, text: msg)
             self.fetchTickets()
@@ -3209,11 +3520,16 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func markArrived(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        let finalTraveledKm = IosTripTrackingManager.shared.isActive(for: ticketId) ? IosTripTrackingManager.shared.currentTraveledKm : 0.0
+        let finalTrail = IosTripTrackingManager.shared.isActive(for: ticketId) ? IosTripTrackingManager.shared.trailPoints : []
+        IosTripTrackingManager.shared.stop()
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
             let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
-            let mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).isArrivedVerified&updateMask.fieldPaths=\(fieldPrefix).arrivedAt&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).isArrivedVerified&updateMask.fieldPaths=\(fieldPrefix).arrivedAt&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            if finalTraveledKm > 0 { mask += "&updateMask.fieldPaths=\(fieldPrefix).traveledDistanceKm" }
+            if !finalTrail.isEmpty { mask += "&updateMask.fieldPaths=\(fieldPrefix).trailPoints" }
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else { completion?(false); return }
 
@@ -3224,12 +3540,22 @@ public class SupportViewModel: ObservableObject {
 
             let title = isSpecialist ? (isCoTech ? "Chuyên viên phối hợp" : "Chuyên viên") : (isCoTech ? "KTV phối hợp" : "KTV")
             let msg = "✅ \(title) \(user.fullName) đã đến điểm hỗ trợ an toàn"
-            let trackingFields: [String: Any] = [
+            var trackingFields: [String: Any] = [
                 "status": ["stringValue": "ARRIVED"],
                 "isArrivedVerified": ["booleanValue": true],
                 "arrivedAt": ["integerValue": String(now)],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
+            if finalTraveledKm > 0 {
+                trackingFields["traveledDistanceKm"] = ["doubleValue": finalTraveledKm]
+            }
+            if !finalTrail.isEmpty {
+                let arr: [[String: Any]] = finalTrail.compactMap { pt in
+                    guard pt.count >= 2 else { return nil }
+                    return ["mapValue": ["fields": ["lat": ["doubleValue": pt[0]], "lng": ["doubleValue": pt[1]]]]]
+                }
+                trackingFields["trailPoints"] = ["arrayValue": ["values": arr]]
+            }
             var f: [String: Any] = [
                 "lastMessage": ["stringValue": msg],
                 "lastMessageAt": ["integerValue": String(now)]
@@ -3252,6 +3578,7 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func switchToRemote(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
@@ -3299,6 +3626,7 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func cancelTrip(ticketId: String, reason: String = "HelpDesk hủy chuyến", completion: ((Bool) -> Void)? = nil) {
+        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let mask = "updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=tracking.cancelReason&updateMask.fieldPaths=tracking.cancelledAt&updateMask.fieldPaths=tracking.lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
