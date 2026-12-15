@@ -148,7 +148,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
                         }
                     }
                 }
-            } else if stepMeters > maxReasonableMeters {
+            } else if stepMeters > maxReasonableMeters || impliedSpeedKmh > 120.0 {
                 if let pJump = pendingJumpLocation {
                     if pJump.distance(from: loc) <= 250.0 {
                         prevLocation = loc
@@ -1636,6 +1636,20 @@ public class SupportViewModel: ObservableObject {
                 VoiceNotificationHelper.shared.processTicketUpdates(tickets: self.rawTickets, currentUser: self.user)
                 VoiceNotificationHelper.shared.syncAdminConfig(companyId: self.companyId, idToken: self.idToken)
 
+                // Tự động dừng chạy ngầm GPS trên iOS nếu ticket đang đi bị hủy/đóng/hoàn thành/chuyển từ xa/chuyển KTV
+                if let activeId = IosTripTrackingManager.shared.activeTicketId,
+                   let tkNow = self.rawTickets.first(where: { $0.id == activeId }) {
+                    let stUp = tkNow.status.uppercased()
+                    let methodUp = tkNow.handlingMethod.uppercased()
+                    let sanitizedKey = self.user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+                    let isCo = tkNow.coTechnicians.contains { $0.email.lowercased() == self.user.email.lowercased() }
+                    let trSt = (isCo ? (tkNow.collaboratorTrackings[sanitizedKey]?.status ?? "IDLE") : (tkNow.tracking?.status ?? "IDLE")).uppercased()
+                    let isAssignedAway = !isCo && !tkNow.assignedToEmail.isEmpty && tkNow.assignedToEmail.lowercased() != self.user.email.lowercased()
+                    if ["CLOSED", "RESOLVED", "CANCELLED"].contains(stUp) || (!isCo && methodUp == "REMOTE") || isAssignedAway || ["IDLE", "ARRIVED", "COMPLETED"].contains(trSt) || trSt.contains("CANCEL") {
+                        IosTripTrackingManager.shared.stop()
+                    }
+                }
+
                 let autoRateCandidates = self.scopedTickets.filter { $0.isAutoRateEligible }
                 if !autoRateCandidates.isEmpty {
                     self.checkAndApplyAutoRatings(candidates: autoRateCandidates)
@@ -2321,6 +2335,7 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - KTV BÁO CÁO HOÀN THÀNH XỬ LÝ (markTicketResolved)
     public func markTicketResolved(ticketId: String, note: String, completion: ((Bool) -> Void)? = nil) {
+        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?updateMask.fieldPaths=status&updateMask.fieldPaths=resolvedAt&updateMask.fieldPaths=resolvedBy&updateMask.fieldPaths=resolvedByName&updateMask.fieldPaths=resolutionNote"
@@ -2361,6 +2376,7 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - ĐÓNG TICKET
     public func closeTicket(ticketId: String, note: String = "", rating: Int? = nil, feedback: String = "", completion: ((Bool) -> Void)? = nil) {
+        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             var mask = "updateMask.fieldPaths=status&updateMask.fieldPaths=closedAt&updateMask.fieldPaths=closedByEmail&updateMask.fieldPaths=closedByName"
@@ -3329,8 +3345,9 @@ public class SupportViewModel: ObservableObject {
                 let dMeters = CLLocation(latitude: startLat, longitude: startLng).distance(from: CLLocation(latitude: destLat, longitude: destLng))
                 lockedInitKm = Double(round(((dMeters / 1000.0) * 1.25) * 10.0) / 10.0)
             }
+            let effectiveDistKm = distanceKm > 0 ? distanceKm : lockedInitKm
 
-            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).destName&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).initialDistanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=\(fieldPrefix).trailPoints&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).ticketId&updateMask.fieldPaths=\(fieldPrefix).technicianEmail&updateMask.fieldPaths=\(fieldPrefix).technicianName&updateMask.fieldPaths=\(fieldPrefix).technicianPhone&updateMask.fieldPaths=\(fieldPrefix).currentLat&updateMask.fieldPaths=\(fieldPrefix).currentLng&updateMask.fieldPaths=\(fieldPrefix).startLat&updateMask.fieldPaths=\(fieldPrefix).startLng&updateMask.fieldPaths=\(fieldPrefix).startAddress&updateMask.fieldPaths=\(fieldPrefix).destLat&updateMask.fieldPaths=\(fieldPrefix).destLng&updateMask.fieldPaths=\(fieldPrefix).destAddress&updateMask.fieldPaths=\(fieldPrefix).destName&updateMask.fieldPaths=\(fieldPrefix).distanceKm&updateMask.fieldPaths=\(fieldPrefix).initialDistanceKm&updateMask.fieldPaths=\(fieldPrefix).traveledDistanceKm&updateMask.fieldPaths=\(fieldPrefix).etaMinutes&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=\(fieldPrefix).trailPoints&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
             if !isCoTech {
                 mask += "&updateMask.fieldPaths=handlingMethod"
             }
@@ -3350,8 +3367,9 @@ public class SupportViewModel: ObservableObject {
                 "destLng": ["doubleValue": destLng],
                 "destAddress": ["stringValue": destAddress],
                 "destName": ["stringValue": destAddress],
-                "distanceKm": ["doubleValue": distanceKm],
+                "distanceKm": ["doubleValue": effectiveDistKm],
                 "initialDistanceKm": ["doubleValue": lockedInitKm],
+                "traveledDistanceKm": ["doubleValue": 0.0],
                 "etaMinutes": ["integerValue": String(etaMinutes)],
                 "lastUpdatedAt": ["integerValue": String(now)],
                 "trailPoints": ["arrayValue": ["values": (startLat != 0 && startLng != 0) ? [["mapValue": ["fields": ["lat": ["doubleValue": startLat], "lng": ["doubleValue": startLng]]]]] : []]]
@@ -3520,9 +3538,10 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func markArrived(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
-        let finalTraveledKm = IosTripTrackingManager.shared.isActive(for: ticketId) ? IosTripTrackingManager.shared.currentTraveledKm : 0.0
-        let finalTrail = IosTripTrackingManager.shared.isActive(for: ticketId) ? IosTripTrackingManager.shared.trailPoints : []
-        IosTripTrackingManager.shared.stop()
+        let wasActive = IosTripTrackingManager.shared.isActive(for: ticketId)
+        let finalTraveledKm = wasActive ? IosTripTrackingManager.shared.currentTraveledKm : 0.0
+        let finalTrail = wasActive ? IosTripTrackingManager.shared.trailPoints : []
+        if wasActive { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
@@ -3578,12 +3597,17 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func switchToRemote(ticketId: String, isSpecialist: Bool = false, isCoTech: Bool = false, completion: ((Bool) -> Void)? = nil) {
-        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
+        let wasActive = IosTripTrackingManager.shared.isActive(for: ticketId)
+        let finalTraveledKm = wasActive ? IosTripTrackingManager.shared.currentTraveledKm : 0.0
+        let finalTrail = wasActive ? IosTripTrackingManager.shared.trailPoints : []
+        if wasActive { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let sanitizedKey = user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
             let fieldPrefix = isCoTech ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
-            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).cancelledAt&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            if finalTraveledKm > 0 { mask += "&updateMask.fieldPaths=\(fieldPrefix).traveledDistanceKm" }
+            if !finalTrail.isEmpty { mask += "&updateMask.fieldPaths=\(fieldPrefix).trailPoints" }
             if !isCoTech {
                 mask += "&updateMask.fieldPaths=handlingMethod"
             }
@@ -3599,10 +3623,19 @@ public class SupportViewModel: ObservableObject {
             let msg = isCoTech
                 ? "💻 [Phối hợp] \(title) \(user.fullName) đã dừng di chuyển và hỗ trợ từ xa."
                 : "💻 [Tiếp nhận ca] \(title) \(user.fullName) đã chọn phương án: XỬ LÝ TỪ XA."
-            let trackingFields: [String: Any] = [
+            var trackingFields: [String: Any] = [
                 "status": ["stringValue": "CANCELLED"],
+                "cancelledAt": ["integerValue": String(now)],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
+            if finalTraveledKm > 0 { trackingFields["traveledDistanceKm"] = ["doubleValue": finalTraveledKm] }
+            if !finalTrail.isEmpty {
+                let arr: [[String: Any]] = finalTrail.compactMap { pt in
+                    guard pt.count >= 2 else { return nil }
+                    return ["mapValue": ["fields": ["lat": ["doubleValue": pt[0]], "lng": ["doubleValue": pt[1]]]]]
+                }
+                trackingFields["trailPoints"] = ["arrayValue": ["values": arr]]
+            }
             var f: [String: Any] = [
                 "lastMessage": ["stringValue": msg],
                 "lastMessageAt": ["integerValue": String(now)]
@@ -3626,10 +3659,15 @@ public class SupportViewModel: ObservableObject {
     }
 
     public func cancelTrip(ticketId: String, reason: String = "HelpDesk hủy chuyến", completion: ((Bool) -> Void)? = nil) {
-        if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
+        let wasActive = IosTripTrackingManager.shared.isActive(for: ticketId)
+        let finalTraveledKm = wasActive ? IosTripTrackingManager.shared.currentTraveledKm : 0.0
+        let finalTrail = wasActive ? IosTripTrackingManager.shared.trailPoints : []
+        if wasActive { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let mask = "updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=tracking.cancelReason&updateMask.fieldPaths=tracking.cancelledAt&updateMask.fieldPaths=tracking.lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            var mask = "updateMask.fieldPaths=tracking.status&updateMask.fieldPaths=tracking.cancelReason&updateMask.fieldPaths=tracking.cancelledAt&updateMask.fieldPaths=tracking.lastUpdatedAt&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt"
+            if finalTraveledKm > 0 { mask += "&updateMask.fieldPaths=tracking.traveledDistanceKm" }
+            if !finalTrail.isEmpty { mask += "&updateMask.fieldPaths=tracking.trailPoints" }
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
             guard let url = URL(string: urlStr) else { completion?(false); return }
 
@@ -3639,12 +3677,20 @@ public class SupportViewModel: ObservableObject {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
             let msg = "🛑 Chuyến đi đã bị hủy: \(reason)"
-            let trackingFields: [String: Any] = [
+            var trackingFields: [String: Any] = [
                 "status": ["stringValue": "CANCELLED"],
                 "cancelReason": ["stringValue": reason],
                 "cancelledAt": ["integerValue": String(now)],
                 "lastUpdatedAt": ["integerValue": String(now)]
             ]
+            if finalTraveledKm > 0 { trackingFields["traveledDistanceKm"] = ["doubleValue": finalTraveledKm] }
+            if !finalTrail.isEmpty {
+                let arr: [[String: Any]] = finalTrail.compactMap { pt in
+                    guard pt.count >= 2 else { return nil }
+                    return ["mapValue": ["fields": ["lat": ["doubleValue": pt[0]], "lng": ["doubleValue": pt[1]]]]]
+                }
+                trackingFields["trailPoints"] = ["arrayValue": ["values": arr]]
+            }
             let f: [String: Any] = [
                 "tracking": ["mapValue": ["fields": trackingFields]],
                 "lastMessage": ["stringValue": msg],

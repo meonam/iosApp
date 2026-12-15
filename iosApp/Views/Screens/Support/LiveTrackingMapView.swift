@@ -482,7 +482,7 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
                 } else {
                     renderer.strokeColor = UIColor(red: 14/255, green: 165/255, blue: 233/255, alpha: 0.9)
                     renderer.lineWidth = 4.5
-                    if !parent.trailPoints.isEmpty {
+                    if parent.trailPoints.count >= 2 {
                         renderer.lineDashPattern = [8, 6]
                     }
                 }
@@ -752,7 +752,7 @@ public struct LiveTrackingMapView: View {
                     isEnRoute: isEnRoute,
                     isGpsLost: tracking.isGpsLost,
                     roadCoordinates: roadCoordinates,
-                    trailPoints: IosTripTrackingManager.shared.isActive(for: currentTicket.id) && IosTripTrackingManager.shared.trailPoints.count > tracking.trailPoints.count
+                    trailPoints: (!isCoTechUser && IosTripTrackingManager.shared.isActive(for: currentTicket.id) && IosTripTrackingManager.shared.trailPoints.count > tracking.trailPoints.count)
                         ? IosTripTrackingManager.shared.trailPoints
                         : tracking.trailPoints,
                     collaboratorTrackings: currentTicket.collaboratorTrackings,
@@ -1419,7 +1419,7 @@ public struct LiveTrackingMapView: View {
 
                 // Nút Xử lý từ xa
                 Button(action: {
-                    viewModel.switchToRemote(ticketId: currentTicket.id, isSpecialist: isSpecialist) { _ in
+                    viewModel.switchToRemote(ticketId: currentTicket.id, isSpecialist: isSpecialist, isCoTech: isCoTechUser) { _ in
                         onDismiss()
                     }
                 }) {

@@ -1,6 +1,7 @@
 import Foundation
 
-public struct CoopmartStore: Hashable, Codable {
+public struct CoopmartStore: Identifiable, Hashable {
+    public var id: String { name }
     public let name: String
     public let address: String
     public let phone: String
@@ -46,10 +47,10 @@ public enum CoopmartDirectory {
         ),
         CoopmartStore(
             name: "IT TẬP TRUNG (PHÒNG CNTT & CĐS)",
-            address: "199-205 Nguyễn Thái Học, Phường Cầu Ông Lãnh, Quận 1, Thành phố Hồ Chí Minh",
+            address: "Tòa nhà Saigon Co.op, 131 Điện Biên Phủ, Phường Gia Định, Thành phố Hồ Chí Minh",
             phone: "(028) 38.360.143",
-            lat: 10.764412,
-            lng: 106.693425,
+            lat: 10.7969,
+            lng: 106.7031,
             keyTokens: ["IT TẬP TRUNG", "IT TAP TRUNG", "ITTT", "PCNTT", "PHÒNG CNTT", "PHONG CNTT", "CNTT", "DEPT_IT", "CÔNG NGHỆ"]
         ),
         CoopmartStore(
@@ -221,14 +222,6 @@ public enum CoopmartDirectory {
             keyTokens: ["ĐỖ VĂN DẬY"]
         ),
         CoopmartStore(
-            name: "CO.OPMART QUANG TRUNG (FOODCOSA)",
-            address: "340A Quang Trung, Phường Thông Tây Hội, Thành phố Hồ Chí Minh",
-            phone: "(028) 39.966.477",
-            lat: 10.8349689,
-            lng: 106.6620909,
-            keyTokens: ["QUANG TRUNG (FOODCOSA)", "QT"]
-        ),
-        CoopmartStore(
             name: "CO.OPMART HIỆP THÀNH",
             address: "276 Nguyễn Ảnh Thủ, Phường Tân Thới Hiệp, Thành phố Hồ Chí Minh",
             phone: "(028) 37.172.262",
@@ -250,7 +243,7 @@ public enum CoopmartDirectory {
             phone: "(028) 39.572.844",
             lat: 10.7598125,
             lng: 106.6614522,
-            keyTokens: ["LÝ THƯỜNG KIỆT", "LY THUONG KIET", "LTK", "505"]
+            keyTokens: ["LÝ THƯỜNG KIỆT", "LY THUONG KIET", "LTK"]
         ),
         CoopmartStore(
             name: "CO.OPMART NGUYỄN ẢNH THỦ",
@@ -346,7 +339,7 @@ public enum CoopmartDirectory {
             phone: "(0274) 3.818.655",
             lat: 10.9645131,
             lng: 106.6675335,
-            keyTokens: ["BÌNH DƯƠNG", "BINH DUONG", "516"]
+            keyTokens: ["BÌNH DƯƠNG", "BINH DUONG", "BÌNH DƯƠNG 1", "BINH DUONG 1"]
         ),
         CoopmartStore(
             name: "CO.OPMART BÌNH DƯƠNG 2",
@@ -402,7 +395,7 @@ public enum CoopmartDirectory {
             phone: "(0252) 3.561.666",
             lat: 10.6708678,
             lng: 107.7601711,
-            keyTokens: ["LAGI"]
+            keyTokens: ["LAGI", "LA GI", "CO.OPMART LA GI"]
         ),
         CoopmartStore(
             name: "CO.OPMART PHAN RÍ CỬA",
@@ -546,7 +539,7 @@ public enum CoopmartDirectory {
             phone: "(0272) 3.526.878",
             lat: 10.534873,
             lng: 106.4112182,
-            keyTokens: ["LONG AN"]
+            keyTokens: ["LONG AN", "TÂN AN", "TAN AN", "CO.OPMART TÂN AN"]
         ),
         CoopmartStore(
             name: "CO.OPMART MỸ THO",
@@ -642,7 +635,7 @@ public enum CoopmartDirectory {
             phone: "(0292) 3.763.585",
             lat: 10.0342006,
             lng: 105.7860641,
-            keyTokens: ["CẦN THƠ", "CAN THO", "NINH KIỀU", "113"]
+            keyTokens: ["CẦN THƠ", "CAN THO", "NINH KIỀU"]
         ),
         CoopmartStore(
             name: "CO.OPMART CHÂU ĐỐC",
@@ -682,7 +675,7 @@ public enum CoopmartDirectory {
             phone: "(0293) 3.962.900",
             lat: 9.8125404,
             lng: 105.8209536,
-            keyTokens: ["NGÃ BẢY HẬU GIANG"]
+            keyTokens: ["NGÃ BẢY HẬU GIANG", "NGÃ 7 HẬU GIANG", "NGA 7 HAU GIANG"]
         ),
         CoopmartStore(
             name: "CO.OPMART RẠCH GIÁ",
@@ -699,14 +692,6 @@ public enum CoopmartDirectory {
             lat: 9.6127742,
             lng: 105.969505,
             keyTokens: ["SÓC TRĂNG"]
-        ),
-        CoopmartStore(
-            name: "CO.OPMART  TÂN CHÂU (AG)",
-            address: "Khóm Long Thạnh D, Phường Tân Châu, Tỉnh An Giang",
-            phone: "(0296) 3.596.400",
-            lat: 10.7948934,
-            lng: 105.2415432,
-            keyTokens: ["TÂN CHÂU (AG)"]
         ),
         CoopmartStore(
             name: "CO.OPMART THỐT NỐT",
@@ -730,7 +715,7 @@ public enum CoopmartDirectory {
             phone: "(0256) 3.635.677",
             lat: 13.8901428,
             lng: 109.1154889,
-            keyTokens: ["AN NHƠN"]
+            keyTokens: ["AN NHƠN", "AN NHƠN - QUY NHƠN", "AN NHON QUY NHON"]
         ),
         CoopmartStore(
             name: "CO.OPMART CAM RANH",
@@ -754,7 +739,7 @@ public enum CoopmartDirectory {
             phone: "(0255) 3.888.675",
             lat: 14.819187,
             lng: 108.9529647,
-            keyTokens: ["ĐỨC PHỔ"]
+            keyTokens: ["ĐỨC PHỔ", "ĐỨC PHỔ - QUẢNG NGÃI", "DUC PHO QUANG NGAI"]
         ),
         CoopmartStore(
             name: "CO.OPMART HUẾ",
@@ -858,7 +843,7 @@ public enum CoopmartDirectory {
             phone: "(0262) 3.957.988",
             lat: 12.6921624,
             lng: 108.0620401,
-            keyTokens: ["BUÔN MÊ THUỘT"]
+            keyTokens: ["BUÔN MÊ THUỘT", "BUÔN MA THUỘT", "BUON MA THUOT"]
         ),
         CoopmartStore(
             name: "CO.OPMART CHƯ SÊ",
@@ -906,7 +891,7 @@ public enum CoopmartDirectory {
             phone: "0911 893 729",
             lat: 20.878114,
             lng: 106.7176327,
-            keyTokens: ["PRO VŨ YÊN"]
+            keyTokens: ["PRO VŨ YÊN", "CO.OPMART VŨ YÊN", "VŨ YÊN", "VU YEN"]
         ),
         CoopmartStore(
             name: "CO.OP BẮC GIANG",
@@ -914,7 +899,7 @@ public enum CoopmartDirectory {
             phone: "(0204) 3.549.999",
             lat: 21.277137,
             lng: 106.195281,
-            keyTokens: ["CO.OP BẮC GIANG"]
+            keyTokens: ["CO.OP BẮC GIANG", "CO.OPMART BẮC GIANG", "BẮC GIANG"]
         ),
         CoopmartStore(
             name: "CO.OP HÀ ĐÔNG",
@@ -922,7 +907,7 @@ public enum CoopmartDirectory {
             phone: "(024) 3.201.2830",
             lat: 20.9606462,
             lng: 105.8005846,
-            keyTokens: ["CO.OP HÀ ĐÔNG"]
+            keyTokens: ["CO.OP HÀ ĐÔNG", "HÀ ĐÔNG (QMART)", "HA DONG QMART", "CO.OPMART HÀ ĐÔNG"]
         ),
         CoopmartStore(
             name: "CO.OPMART THỐNG NHẤT",
@@ -930,7 +915,7 @@ public enum CoopmartDirectory {
             phone: "091 108 65 29",
             lat: 10.8930369,
             lng: 106.7935501,
-            keyTokens: ["THỐNG NHẤT", "THONG NHAT", "BCONS", "BCONS CITY", "578"]
+            keyTokens: ["THỐNG NHẤT", "THONG NHAT", "BCONS", "BCONS CITY"]
         ),
         CoopmartStore(
             name: "CO.OP HÀ NỘI",
@@ -938,7 +923,7 @@ public enum CoopmartDirectory {
             phone: "(024) 6.285.3939",
             lat: 20.9827185,
             lng: 105.7904626,
-            keyTokens: ["CO.OP HÀ NỘI"]
+            keyTokens: ["CO.OP HÀ NỘI", "CO.OPMART HÀ NỘI", "HA NOI"]
         ),
         CoopmartStore(
             name: "CO.OPMART HÀ TĨNH",
@@ -962,7 +947,7 @@ public enum CoopmartDirectory {
             phone: "(024) 3.202.2130",
             lat: 20.9729158,
             lng: 105.8200527,
-            keyTokens: ["SCA GOLDENSILK"]
+            keyTokens: ["SCA GOLDENSILK", "SCA GOLDEN SILK", "GOLDEN SILK", "GOLDENSILK"]
         ),
         CoopmartStore(
             name: "CO.OPMART SCA GOLDSILK",
@@ -1106,7 +1091,7 @@ public enum CoopmartDirectory {
             phone: "(028) 37.269.444",
             lat: 10.832729,
             lng: 106.71552,
-            keyTokens: ["BÌNH TRIỆU", "BINH TRIEU", "186"]
+            keyTokens: ["BÌNH TRIỆU", "BINH TRIEU"]
         ),
         CoopmartStore(
             name: "CO.OPMART FOODCOSA",
@@ -1114,7 +1099,7 @@ public enum CoopmartDirectory {
             phone: "(028) 39.210.888",
             lat: 10.834817,
             lng: 106.66401,
-            keyTokens: ["FOODCOSA", "QUANG TRUNG", "196"]
+            keyTokens: ["FOODCOSA", "CO.OPMART QUANG TRUNG"]
         ),
         CoopmartStore(
             name: "CO.OPMART ĐỒNG VĂN CỐNG",
@@ -1122,7 +1107,7 @@ public enum CoopmartDirectory {
             phone: "(028) 37.425.111",
             lat: 10.7741114,
             lng: 106.7624071,
-            keyTokens: ["ĐỒNG VĂN CỐNG", "DONG VAN CONG", "THE CBD", "524"]
+            keyTokens: ["ĐỒNG VĂN CỐNG", "DONG VAN CONG", "THE CBD"]
         ),
         CoopmartStore(
             name: "CO.OPMART TÔ KÝ",
@@ -1130,7 +1115,7 @@ public enum CoopmartDirectory {
             phone: "(028) 37.186.111",
             lat: 10.8596271,
             lng: 106.6172012,
-            keyTokens: ["TÔ KÝ", "TO KY", "556"]
+            keyTokens: ["TÔ KÝ", "TO KY"]
         ),
         CoopmartStore(
             name: "CO.OPMART NAM ĐỊNH",
@@ -1138,7 +1123,7 @@ public enum CoopmartDirectory {
             phone: "(0228) 3.848.888",
             lat: 20.432212,
             lng: 106.1553429,
-            keyTokens: ["NAM ĐỊNH", "NAM DINH", "525"]
+            keyTokens: ["NAM ĐỊNH", "NAM DINH"]
         ),
         CoopmartStore(
             name: "CO.OPMART TÂN CHÂU - AN GIANG",
@@ -1146,7 +1131,7 @@ public enum CoopmartDirectory {
             phone: "(0296) 3.532.999",
             lat: 10.8004747,
             lng: 105.2401498,
-            keyTokens: ["TÂN CHÂU AN GIANG", "TAN CHAU AN GIANG", "TÂN CHÂU - AN GIANG", "535"]
+            keyTokens: ["TÂN CHÂU AN GIANG", "TAN CHAU AN GIANG", "TÂN CHÂU - AN GIANG"]
         ),
         CoopmartStore(
             name: "CO.OPMART THOẠI SƠN",
@@ -1154,7 +1139,7 @@ public enum CoopmartDirectory {
             phone: "(0296) 3.879.888",
             lat: 10.2731536,
             lng: 105.2738532,
-            keyTokens: ["THOẠI SƠN", "THOAI SON", "NÚI SẬP", "562"]
+            keyTokens: ["THOẠI SƠN", "THOAI SON", "NÚI SẬP"]
         ),
         CoopmartStore(
             name: "CO.OPMART PRO 230 NGUYỄN TRÃI",
@@ -1170,7 +1155,7 @@ public enum CoopmartDirectory {
             phone: "(028) 38.118.888",
             lat: 10.798048,
             lng: 106.659398,
-            keyTokens: ["SCA HOÀNG VĂN THỤ", "HOÀNG VĂN THỤ", "549"]
+            keyTokens: ["SCA HOÀNG VĂN THỤ", "HOÀNG VĂN THỤ"]
         ),
         CoopmartStore(
             name: "CO.OPMART SCA ÂU CƠ",
@@ -1178,7 +1163,7 @@ public enum CoopmartDirectory {
             phone: "(028) 38.496.888",
             lat: 10.793544,
             lng: 106.639269,
-            keyTokens: ["SCA ÂU CƠ", "ÂU CƠ", "AU CO", "559"]
+            keyTokens: ["SCA ÂU CƠ", "ÂU CƠ", "AU CO"]
         ),
         CoopmartStore(
             name: "CO.OPMART SCA PHẠM VĂN CHIÊU",
@@ -1186,7 +1171,7 @@ public enum CoopmartDirectory {
             phone: "(028) 39.876.888",
             lat: 10.8511314,
             lng: 106.6534393,
-            keyTokens: ["SCA PHẠM VĂN CHIÊU", "PHẠM VĂN CHIÊU", "560"]
+            keyTokens: ["SCA PHẠM VĂN CHIÊU", "PHẠM VĂN CHIÊU"]
         ),
         CoopmartStore(
             name: "CO.OPMART SCA TÂY NINH",
@@ -1194,7 +1179,7 @@ public enum CoopmartDirectory {
             phone: "(0276) 3.818.888",
             lat: 11.3162949,
             lng: 106.0980777,
-            keyTokens: ["SCA TÂY NINH", "SCA TAY NINH", "557"]
+            keyTokens: ["SCA TÂY NINH", "SCA TAY NINH"]
         ),
         CoopmartStore(
             name: "CO.OPXTRA PHẠM VĂN ĐỒNG",
@@ -1202,7 +1187,7 @@ public enum CoopmartDirectory {
             phone: "(028) 7108 0888",
             lat: 10.827732,
             lng: 106.721415,
-            keyTokens: ["CO.OPXTRA PHẠM VĂN ĐỒNG", "COOPXTRA PHAM VAN DONG", "XTRA PHẠM VĂN ĐỒNG", "306"]
+            keyTokens: ["CO.OPXTRA PHẠM VĂN ĐỒNG", "COOPXTRA PHAM VAN DONG", "XTRA PHẠM VĂN ĐỒNG"]
         ),
         CoopmartStore(
             name: "CO.OPXTRA CRESCENT MALL",
@@ -1210,7 +1195,7 @@ public enum CoopmartDirectory {
             phone: "(028) 54.133.333",
             lat: 10.7289952,
             lng: 106.7189174,
-            keyTokens: ["CO.OPXTRA CRESCENT MALL", "CRESCENT MALL", "548"]
+            keyTokens: ["CO.OPXTRA CRESCENT MALL", "CRESCENT MALL"]
         ),
         CoopmartStore(
             name: "CO.OPXTRA LONG BÌNH",
@@ -1226,7 +1211,7 @@ public enum CoopmartDirectory {
             phone: "(028) 54.122.888",
             lat: 10.728191,
             lng: 106.71182,
-            keyTokens: ["FINELIFE URBAN HILL", "URBAN HILL", "399"]
+            keyTokens: ["FINELIFE URBAN HILL", "URBAN HILL"]
         ),
         CoopmartStore(
             name: "FINELIFE HÀ ĐÔ",
@@ -1234,7 +1219,7 @@ public enum CoopmartDirectory {
             phone: "(028) 38.688.888",
             lat: 10.7760032,
             lng: 106.6788468,
-            keyTokens: ["FINELIFE HÀ ĐÔ", "FINELIFE HA DO", "HÀ ĐÔ CENTROSA", "4201"]
+            keyTokens: ["FINELIFE HÀ ĐÔ", "FINELIFE HA DO", "HÀ ĐÔ CENTROSA"]
         ),
         CoopmartStore(
             name: "FINELIFE RIVIERA POINT",
@@ -1242,7 +1227,7 @@ public enum CoopmartDirectory {
             phone: "0911 001 950",
             lat: 10.732498,
             lng: 106.72881,
-            keyTokens: ["FINELIFE RIVIERA", "FINELIFE RIVERA", "RIVIERA POINT", "4202"]
+            keyTokens: ["FINELIFE RIVIERA", "FINELIFE RIVERA", "RIVIERA POINT"]
         ),
         CoopmartStore(
             name: "FINELIFE SAIGON MIA",
@@ -1250,7 +1235,7 @@ public enum CoopmartDirectory {
             phone: "(028) 54.318.888",
             lat: 10.7321652,
             lng: 106.6891499,
-            keyTokens: ["FINELIFE MIA", "FINELIFE SAIGON MIA", "SAIGON MIA", "4203"]
+            keyTokens: ["FINELIFE MIA", "FINELIFE SAIGON MIA", "SAIGON MIA"]
         ),
         CoopmartStore(
             name: "TRUNG TÂM PHÂN PHỐI BẮC NINH",
@@ -1332,11 +1317,12 @@ public enum CoopmartDirectory {
         let stopWords = [
             "sieu thi coopmart", "sieu thi co opmart", "sieu thi coop", "sieu thi co op",
             "tttm sense city", "trung tam thuong mai sense city", "tttm sense",
-            "coopxtra", "co opxtra", "co.opxtra", "xtra",
+            "coopxtra", "co op xtra", "co opxtra", "xtra",
             "sense city", "sensecity", "sense market", "sensemarket",
             "finelife", "fine life",
-            "coop food", "co.op food", "coopfood",
-            "coop smile", "co.op smile", "coopsmile",
+            "coop food", "co op food", "coopfood",
+            "coop smile", "co op smile", "coopsmile",
+            "co opmart pro", "coopmart pro", "coopmartpro",
             "co opmart", "coopmart", "co op", "coop", "sieu thi", "chi nhanh", "st", "cn", "tttm"
         ]
         for w in stopWords {
@@ -1349,7 +1335,7 @@ public enum CoopmartDirectory {
         let norm = normalize(name)
         if norm.contains("sense city") || norm.contains("sense") {
             return "SENSE_CITY"
-        } else if norm.contains("coopxtra") || norm.contains("co opxtra") || norm.contains("xtra") {
+        } else if norm.contains("coopxtra") || norm.contains("co opxtra") || norm.contains("co op xtra") || norm.contains("xtra") {
             return "XTRA"
         } else if norm.contains("finelife") || norm.contains("fine life") {
             return "FINELIFE"
@@ -1369,6 +1355,7 @@ public enum CoopmartDirectory {
 
         var cleaned = unitName.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned = cleaned.replacingOccurrences(of: "^\\s*\\[?[0-9]+\\]?\\s*[-_:–.]\\s*", with: "", options: .regularExpression)
+        cleaned = cleaned.replacingOccurrences(of: "(?i)^\\s*CTY\\s*[-_:–.]\\s*", with: "", options: .regularExpression)
         cleaned = cleaned.replacingOccurrences(of: "^\\s*\\[[^\\]]+\\]\\s*", with: "", options: .regularExpression)
         cleaned = cleaned.replacingOccurrences(of: "(?i)^(don vi|chi nhanh|st|kho|van phong)\\s*:\\s*", with: "", options: .regularExpression)
         cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1377,30 +1364,23 @@ public enum CoopmartDirectory {
         let coreInput = extractCoreKeyword(normInput)
         if coreInput.isEmpty && normInput.isEmpty { return nil }
 
-        let officePrefixes = ["phong ", "ban ", "khoi ", "to ", "van phong ", "trung tam dieu hanh"]
         let hasStoreKeyword = normInput.contains("coop") || normInput.contains("co op") ||
                               normInput.contains("sieu thi") || normInput.contains("sense") ||
                               normInput.contains("xtra") || normInput.contains("mart") ||
                               normInput.contains("finelife") || normInput.contains("fine life") ||
-                              normInput.contains("st ") || normInput.contains("cn ") ||
                               normInput.contains("kho") || normInput.contains("tru so") ||
-                              normInput.contains("lien hiep") || normInput.contains("vplh") ||
-                              normInput.contains("it") || normInput.contains("cntt")
-        if !hasStoreKeyword && officePrefixes.contains(where: { normInput.hasPrefix($0) || normInput.contains(" \($0)") }) {
-            return nil
-        }
+                              normInput.contains("trung tam phan phoi") || normInput.contains("lien hiep") ||
+                              normInput.contains("vplh") || normInput.contains("cntt")
 
         var desiredBrand: String? = nil
         if normInput.contains("sense city") || normInput.contains("sensecity") || normInput.contains("sense") {
             desiredBrand = "SENSE_CITY"
-        } else if normInput.contains("coopxtra") || normInput.contains("co opxtra") || normInput.contains("xtra") {
+        } else if normInput.contains("coopxtra") || normInput.contains("co opxtra") || normInput.contains("co op xtra") || normInput.contains("xtra") {
             desiredBrand = "XTRA"
         } else if normInput.contains("finelife") || normInput.contains("fine life") {
             desiredBrand = "FINELIFE"
         } else if normInput.contains("coop food") || normInput.contains("co op food") || normInput.contains("coopfood") {
             desiredBrand = "COOPFOOD"
-        } else if hasStoreKeyword {
-            desiredBrand = "COOPMART"
         }
 
         let targetPool = desiredBrand != nil ? stores.filter { getStoreBrand($0.name) == desiredBrand } : stores
@@ -1408,19 +1388,34 @@ public enum CoopmartDirectory {
         for store in targetPool {
             let storeNorm = normalize(store.name)
             let storeCore = extractCoreKeyword(storeNorm)
-            if storeNorm == normInput || (!storeCore.isEmpty && storeCore == coreInput) {
+            if storeNorm == normInput || (!storeCore.isEmpty && storeCore == coreInput && desiredBrand != nil) {
                 return store
             }
         }
 
+        var bestTokStore: CoopmartStore? = nil
+        var bestTokScore = -1
         for store in targetPool {
             for tok in store.keyTokens {
-                let normTok = normalize(tok)
-                if !normTok.isEmpty && (normTok == coreInput || normTok == normInput) {
-                    return store
+                let nTok = normalize(tok)
+                if nTok.isEmpty { continue }
+                let score: Int
+                if nTok == normInput {
+                    score = 1000 + nTok.count
+                } else if nTok == coreInput {
+                    score = 500 + nTok.count
+                } else if nTok.count >= 3 && normInput.contains(nTok) {
+                    score = nTok.count
+                } else {
+                    score = -1
+                }
+                if score > bestTokScore {
+                    bestTokScore = score
+                    bestTokStore = store
                 }
             }
         }
+        if let found = bestTokStore { return found }
 
         if coreInput.count >= 3 {
             let candidates = targetPool.filter { store in
@@ -1442,11 +1437,7 @@ public enum CoopmartDirectory {
             let matchAddr = targetPool.first { store in
                 let addrNorm = normalize(store.address)
                 return (coreInput.count >= 5 && addrNorm.contains(coreInput)) ||
-                       (normInput.contains(addrNorm) || addrNorm.contains(normInput)) ||
-                       (store.keyTokens.contains(where: { tok in
-                           let nTok = normalize(tok)
-                           return nTok.count >= 4 && normInput.contains(nTok)
-                       }))
+                       (normInput.contains(addrNorm) || addrNorm.contains(normInput))
             }
             if let matchAddr = matchAddr { return matchAddr }
         }
