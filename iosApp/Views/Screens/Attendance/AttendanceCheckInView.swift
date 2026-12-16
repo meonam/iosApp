@@ -170,27 +170,29 @@ public struct AttendanceCheckInView: View {
     private func topBarView(safeAreaTop: CGFloat) -> some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: safeAreaTop)
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Button(action: onBack) {
                     Image(systemName: "arrow.left")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                 }
+                .frame(width: 32, height: 32)
 
-                Text("Điểm Danh Chấm Công")
+                Text("Điểm danh")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 // Nút Hướng dẫn
                 Button(action: { showGuideDialog = true }) {
                     Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 17))
+                        .font(.system(size: 16))
                         .foregroundColor(Color(hex: "#FBBF24"))
                 }
-                .frame(width: 36, height: 36)
+                .frame(width: 34, height: 34)
 
                 // Nút Xin đổi thiết bị chấm công
                 Button(action: {
@@ -198,33 +200,33 @@ public struct AttendanceCheckInView: View {
                     showDeviceChangeSheet = true
                 }) {
                     Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                        .font(.system(size: 16))
+                        .font(.system(size: 15))
                         .foregroundColor(Color(hex: "#BAE6FD"))
                 }
-                .frame(width: 36, height: 36)
+                .frame(width: 34, height: 34)
 
                 // Nút Lịch sử
                 if let navHistory = onNavigateToHistory {
                     Button(action: navHistory) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 18))
+                            .font(.system(size: 17))
                             .foregroundColor(.white)
                     }
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
                 }
 
                 // Nút Báo cáo
                 if canAccessReport, let navReport = onNavigateToReport {
                     Button(action: navReport) {
                         Image(systemName: "chart.bar.doc.horizontal.fill")
-                            .font(.system(size: 18))
+                            .font(.system(size: 17))
                             .foregroundColor(Color(hex: "#FDE68A"))
                     }
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
                 }
             }
-            .padding(.horizontal, 16)
-            .frame(height: 56)
+            .padding(.horizontal, 12)
+            .frame(height: 54)
         }
         .background(Color(hex: "#002A8F"))
     }
@@ -411,63 +413,93 @@ public struct AttendanceCheckInView: View {
         )
     }
 
+    private var formattedRoleLabel: String {
+        let r = viewModel.userRole.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if r == "ADMIN" || r == "SUPERADMIN" || r == "SUPER_ADMIN" { return "Quản trị viên" }
+        if r == "ADMIN_OPS" { return "Quản trị vận hành" }
+        if r.contains("HELPDESK") || r == "HD" { return "Điều phối HelpDesk" }
+        if r.contains("CHUYENVIEN") || r.contains("SPECIALIST") { return "Chuyên viên" }
+        if r.contains("KYTHUAT") || r == "KTV" || r.contains("TECH") {
+            return viewModel.user.isClusterLeader ? "Trưởng cụm" : "Kỹ thuật viên"
+        }
+        if r.contains("QUANLY") || r.contains("MANAGER") || r.contains("PHONGBAN") || r.contains("LEADER") {
+            return "Quản lý phòng ban"
+        }
+        return "Nhân viên"
+    }
+
     private var compactHeaderCard: some View {
         let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
         let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
         let isOnDutyNow = isCheckedIn && !isCheckedOut
         let displayName = viewModel.userName.isEmpty ? viewModel.user.email : viewModel.userName
-        let initials = displayName.components(separatedBy: " ").compactMap { $0.first }.suffix(2).map { String($0) }.joined()
-        let subParts: [String] = [
-            viewModel.userMnv.isEmpty ? nil : "MNV: \(viewModel.userMnv)",
-            !viewModel.userDonVi.isEmpty ? viewModel.userDonVi : (!viewModel.userDeptName.isEmpty ? viewModel.userDeptName : nil)
-        ].compactMap { $0 }
+        let mnvRoleLine: String = {
+            let mnvPart = viewModel.userMnv.isEmpty ? nil : "MNV: \(viewModel.userMnv)"
+            return [mnvPart, formattedRoleLabel].compactMap { $0 }.joined(separator: " - ")
+        }()
+        let unitLine = !viewModel.userDonVi.isEmpty ? viewModel.userDonVi : viewModel.userDeptName
 
-        return VStack(spacing: 8) {
-            HStack(spacing: 8) {
+        return VStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
                 UserAvatarView(
                     avatarUrl: viewModel.user.avatarUrl,
-                    size: 30,
+                    size: 36,
                     borderColor: Color.white.opacity(0.75),
                     borderWidth: 1.2
                 )
+                .padding(.top, 2)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(displayName)
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    if !subParts.isEmpty {
-                        Text(subParts.joined(separator: " • "))
-                            .font(.system(size: 10.5))
-                            .foregroundColor(Color.white.opacity(0.72))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(displayName)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.70)
+                            .layoutPriority(1)
+
+                        Spacer(minLength: 2)
+
+                        Text(isCheckedOut ? "✅ Đã tan ca" : (isOnDutyNow ? "🟢 Đang trực" : "⚪ Chưa vào ca"))
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                isCheckedOut ? Color(hex: "#2563EB").opacity(0.38) :
+                                (isOnDutyNow ? Color(hex: "#16A34A").opacity(0.38) : Color.white.opacity(0.14))
+                            )
+                            .overlay(
+                                Capsule().stroke(
+                                    isCheckedOut ? Color(hex: "#93C5FD") :
+                                    (isOnDutyNow ? Color(hex: "#4ADE80") : Color.white.opacity(0.25)),
+                                    lineWidth: 1
+                                )
+                            )
+                            .clipShape(Capsule())
+                    }
+
+                    Text(mnvRoleLine)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.white.opacity(0.88))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+
+                    if !unitLine.isEmpty {
+                        Text(unitLine)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color.white.opacity(0.74))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
                     }
                 }
-
-                Spacer(minLength: 4)
-
-                Text(isCheckedOut ? "✅ Đã tan ca" : (isOnDutyNow ? "🟢 Đang trực" : "⚪ Chưa vào ca"))
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        isCheckedOut ? Color(hex: "#2563EB").opacity(0.38) :
-                        (isOnDutyNow ? Color(hex: "#16A34A").opacity(0.38) : Color.white.opacity(0.14))
-                    )
-                    .overlay(
-                        Capsule().stroke(
-                            isCheckedOut ? Color(hex: "#93C5FD") :
-                            (isOnDutyNow ? Color(hex: "#4ADE80") : Color.white.opacity(0.25)),
-                            lineWidth: 1
-                        )
-                    )
-                    .clipShape(Capsule())
             }
 
             VStack(spacing: 2) {
                 Text(viewModel.currentTimeString.isEmpty ? "08:00:00" : viewModel.currentTimeString)
-                    .font(.system(size: 34, weight: .black, design: .monospaced))
+                    .font(.system(size: 31, weight: .black, design: .monospaced))
                     .foregroundColor(.white)
                     .tracking(2)
 
