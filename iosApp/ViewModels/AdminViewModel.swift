@@ -697,6 +697,15 @@ public class AdminViewModel: ObservableObject {
         isLoading = true
         let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let dupEmailUser = self.users.first(where: {
+            $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail
+        }) {
+            let existName = dupEmailUser.fullName.isEmpty ? dupEmailUser.email : dupEmailUser.fullName
+            let existUnit = dupEmailUser.donVi.isEmpty ? "" : " • \(dupEmailUser.donVi)"
+            self.errorMessage = "⚠️ Email \"\(cleanEmail)\" đã tồn tại trong danh sách nhân sự (\(existName) — \(dupEmailUser.role)\(existUnit)). Vui lòng mở tài khoản có sẵn để chỉnh sửa thay vì tạo mới!"
+            self.isLoading = false
+            return false
+        }
         let cleanRole = role.uppercased()
         let cleanPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanMnv = mnv.trimmingCharacters(in: .whitespacesAndNewlines)
