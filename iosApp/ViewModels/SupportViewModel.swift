@@ -184,7 +184,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             let dMeters = loc.distance(from: CLLocation(latitude: destLat, longitude: destLng))
             remDistKm = Double(round((dMeters / 1000.0) * 10.0) / 10.0)
             etaMin = max(1, Int((remDistKm / 25.0) * 60.0))
-            // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (kể cả đang mở Google Maps)
+            // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (kể cả đang mở Google Maps + giọng BTV VTV 2 lần)
             if !proximity80Alerted && dMeters <= 80.0 {
                 proximity80Alerted = true
                 let content = UNMutableNotificationContent()
@@ -193,6 +193,10 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
                 content.sound = .default
                 let req = UNNotificationRequest(identifier: "prox80_\(activeTicketId)", content: content, trigger: nil)
                 UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+                VoiceNotificationHelper.shared.playProximityVoice(
+                    notifId: "prox80_\(activeTicketId)",
+                    speechText: "Bạn đã đến gần hiện trường, vui lòng bấm xác nhận đã đến hiện trường."
+                )
             }
         }
         let traveledSnap = currentTraveledKm

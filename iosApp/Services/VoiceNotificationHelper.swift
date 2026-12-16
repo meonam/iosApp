@@ -338,6 +338,12 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         EdgeTtsClient.shared.speak(text: cleanText, fallbackBundledName: fallbackBundledName, voice: "vi-VN-HoaiMyNeural")
     }
 
+    public func playProximityVoice(notifId: String, speechText: String) {
+        let clean = speechText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        enqueueNotification(ticketId: notifId, speechText: clean, fallbackBundledName: nil, type: "PROXIMITY")
+    }
+
     // MARK: - HÀNG ĐỢI THÔNG BÁO GIỌNG NÓI TUẦN TỰ (ĐỒNG BỘ 1:1 VỚI ANDROID)
     private func enqueueNotification(ticketId: String, speechText: String, fallbackBundledName: String?, type: String) {
         queueLock.lock()
@@ -418,6 +424,11 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                             await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: item.fallbackBundledName)
                         }
                     }
+                } else if item.type == "PROXIMITY" {
+                    // Cảnh báo tiệm cận 300m / 80m: luôn đọc 2 lần tuần tự qua hàng đợi (không chồng tiếng)
+                    await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: nil)
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: nil)
                 } else if item.type == "TICKET_RATED" {
                     // Đánh giá: Đọc câu chi tiết trọn vẹn "Đơn vị ... vừa đánh giá X sao", đồng bộ 1:1 Android & Web
                     await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: item.fallbackBundledName)
