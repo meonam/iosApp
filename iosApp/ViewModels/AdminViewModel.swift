@@ -697,7 +697,7 @@ public class AdminViewModel: ObservableObject {
         isLoading = true
         let comp = self.companyId.isEmpty ? "SGCOOP" : self.companyId
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let dupEmailUser = self.users.first(where: {
+        if let dupEmailUser = self.allUsers.first(where: {
             $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail
         }) {
             let existName = dupEmailUser.fullName.isEmpty ? dupEmailUser.email : dupEmailUser.fullName
