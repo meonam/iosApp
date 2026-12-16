@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CoreLocation
+import UserNotifications
 
 // MARK: - BACKGROUND TRIP TRACKING SINGLETON (CHẠY NGẦM LIÊN TỤC KỂ CẢ KHI ĐÓNG BẢN ĐỒ / KHÓA MÀN HÌNH)
 public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
@@ -23,6 +24,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
     private var prevLocationTime: Date = .distantPast
     private var pendingJumpLocation: CLLocation? = nil
     private var totalTraveledMeters: Double = 0.0
+    private var proximity80Alerted: Bool = false
     private var lastTrailLocation: CLLocation? = nil
     public private(set) var trailPoints: [[Double]] = []
     private var lastPushTime: Date = .distantPast
@@ -96,6 +98,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             self.lastTrailLocation = nil
             self.prevLocationTime = Date()
             self.trailPoints = []
+            self.proximity80Alerted = false
         }
 
         self.isRunning = true
@@ -181,6 +184,16 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             let dMeters = loc.distance(from: CLLocation(latitude: destLat, longitude: destLng))
             remDistKm = Double(round((dMeters / 1000.0) * 10.0) / 10.0)
             etaMin = max(1, Int((remDistKm / 25.0) * 60.0))
+            // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (kể cả đang mở Google Maps)
+            if !proximity80Alerted && dMeters <= 80.0 {
+                proximity80Alerted = true
+                let content = UNMutableNotificationContent()
+                content.title = "📍 Đã đến gần hiện trường"
+                content.body = "Bạn chỉ còn cách điểm hỗ trợ ~\(max(5, Int(dMeters)))m — hãy bấm \"Đã đến hiện trường\"."
+                content.sound = .default
+                let req = UNNotificationRequest(identifier: "prox80_\(activeTicketId)", content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+            }
         }
         let traveledSnap = currentTraveledKm
         let trailSnap = trailPoints
