@@ -190,7 +190,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
                 let content = UNMutableNotificationContent()
                 content.title = "📍 Đã đến gần hiện trường"
                 content.body = "Bạn chỉ còn cách điểm hỗ trợ ~\(max(5, Int(dMeters)))m — hãy bấm \"Đã đến hiện trường\"."
-                content.sound = .default
+                content.sound = nil // Tắt tiếng ting local để không đè tiếng FCM Push & giọng BTV VTV
                 let req = UNNotificationRequest(identifier: "prox80_\(activeTicketId)", content: content, trigger: nil)
                 UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
                 VoiceNotificationHelper.shared.playProximityVoice(

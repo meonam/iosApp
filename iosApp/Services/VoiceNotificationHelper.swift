@@ -425,7 +425,8 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                         }
                     }
                 } else if item.type == "PROXIMITY" {
-                    // Cảnh báo tiệm cận 300m / 80m: luôn đọc 2 lần tuần tự qua hàng đợi (không chồng tiếng)
+                    // Cảnh báo tiệm cận 300m / 80m: nhường 1.2s cho tiếng Push rồi đọc 2 lần tuần tự qua hàng đợi (không chồng tiếng)
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
                     await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: nil)
                     try? await Task.sleep(nanoseconds: 900_000_000)
                     await EdgeTtsClient.shared.speakSuspend(text: cleanSpeech, fallbackBundledName: nil)
