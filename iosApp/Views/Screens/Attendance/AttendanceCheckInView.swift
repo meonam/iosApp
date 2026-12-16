@@ -18,6 +18,10 @@ public struct AttendanceCheckInView: View {
     @State private var earlyCheckoutMinutes = 0
     @State private var earlyCheckoutReason = ""
     @State private var showExtraDutyConfirmAlert = false
+    @State private var showDeviceChangeSheet = false
+    @State private var deviceChangeReason = ""
+    @State private var isSubmittingDeviceChange = false
+    @State private var deviceChangeFeedback: String? = nil
 
     public init(
         user: User,
@@ -142,6 +146,9 @@ public struct AttendanceCheckInView: View {
         .sheet(isPresented: $showEarlyCheckoutSheet) {
             earlyCheckoutWarningSheetView
         }
+        .sheet(isPresented: $showDeviceChangeSheet) {
+            deviceChangeRequestSheetView
+        }
         .alert("⚡ Xác nhận Trực tăng cường", isPresented: $showExtraDutyConfirmAlert) {
             Button("Không", role: .cancel) { }
             Button("Đồng ý (Check-in)") {
@@ -182,6 +189,17 @@ public struct AttendanceCheckInView: View {
                     Image(systemName: "lightbulb.fill")
                         .font(.system(size: 17))
                         .foregroundColor(Color(hex: "#FBBF24"))
+                }
+                .frame(width: 36, height: 36)
+
+                // Nút Xin đổi thiết bị chấm công
+                Button(action: {
+                    deviceChangeFeedback = nil
+                    showDeviceChangeSheet = true
+                }) {
+                    Image(systemName: "iphone.gen3.radiowaves.left.and.right")
+                        .font(.system(size: 16))
+                        .foregroundColor(Color(hex: "#BAE6FD"))
                 }
                 .frame(width: 36, height: 36)
 
@@ -2073,6 +2091,20 @@ public struct AttendanceCheckInView: View {
 
                 Button(action: {
                     viewModel.deviceMismatchError = nil
+                    deviceChangeFeedback = nil
+                    showDeviceChangeSheet = true
+                }) {
+                    Text("📱 Gửi yêu cầu đổi máy cho Admin")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "#0284C7"))
+                        .cornerRadius(10)
+                }
+
+                Button(action: {
+                    viewModel.deviceMismatchError = nil
                 }) {
                     Text("ĐÃ HIỂU VÀ ĐÓNG")
                         .font(.system(size: 14, weight: .bold))
@@ -2088,6 +2120,77 @@ public struct AttendanceCheckInView: View {
             .cornerRadius(16)
             .shadow(color: .black.opacity(0.2), radius: 16, x: 0, y: 8)
             .padding(.horizontal, 28)
+        }
+    }
+
+    private var deviceChangeRequestSheetView: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Thiết bị hiện tại: \(viewModel.currentDeviceName)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Color(hex: "#0369A1"))
+
+                Text("Khống chế chống gửi lặp: tối đa 2 lần/30 ngày, cách nhau ≥ 7 ngày, khóa chờ 24h nếu bị từ chối và khóa nguội 24h trên máy cũ.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: "#64748B"))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Lý do đổi thiết bị (tối thiểu 10 ký tự) *")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Color(hex: "#334155"))
+                    TextEditor(text: $deviceChangeReason)
+                        .frame(minHeight: 90, maxHeight: 140)
+                        .padding(8)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color(hex: "#CBD5E1"), lineWidth: 1)
+                        )
+                }
+
+                if let msg = deviceChangeFeedback, !msg.isEmpty {
+                    Text(msg)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(msg.hasPrefix("✅") ? Color(hex: "#15803D") : Color(hex: "#DC2626"))
+                }
+
+                Button(action: {
+                    guard !isSubmittingDeviceChange else { return }
+                    isSubmittingDeviceChange = true
+                    deviceChangeFeedback = nil
+                    Task {
+                        let (ok, msg) = await viewModel.submitDeviceChangeRequest(reason: deviceChangeReason)
+                        await MainActor.run {
+                            isSubmittingDeviceChange = false
+                            deviceChangeFeedback = msg
+                            if ok {
+                                deviceChangeReason = ""
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                    showDeviceChangeSheet = false
+                                }
+                            }
+                        }
+                    }
+                }) {
+                    Text(isSubmittingDeviceChange ? "Đang gửi..." : "Gửi Admin phê duyệt")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(deviceChangeReason.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 && !isSubmittingDeviceChange ? Color(hex: "#0284C7") : Color(hex: "#94A3B8"))
+                        .cornerRadius(10)
+                }
+                .disabled(deviceChangeReason.trimmingCharacters(in: .whitespacesAndNewlines).count < 10 || isSubmittingDeviceChange)
+
+                Spacer()
+            }
+            .padding(18)
+            .navigationTitle("Xin đổi máy chấm công")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Đóng") { showDeviceChangeSheet = false }
+                }
+            }
         }
     }
 }

@@ -1684,6 +1684,41 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return false
     }
 
+    public func submitDeviceChangeRequest(reason: String) async -> (Bool, String) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let comp = cleanComp.isEmpty ? "SGCOOP" : cleanComp
+        let trimmedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedReason.count >= 10 else {
+            return (false, "Vui lòng nhập lý do đổi thiết bị tối thiểu 10 ký tự.")
+        }
+        let urlStr = "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/attendance/device-change-requests"
+        guard let url = URL(string: urlStr) else {
+            return (false, "URL máy chủ không hợp lệ.")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !idToken.isEmpty {
+            req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        }
+        let payload: [String: Any] = [
+            "newDeviceId": currentDeviceId,
+            "newDeviceName": currentDeviceName,
+            "newDevicePlatform": "IOS",
+            "reason": trimmedReason
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        guard let (data, http) = await DatabaseHelper.executeSafeRequest(req) else {
+            return (false, "Không thể kết nối máy chủ. Vui lòng thử lại.")
+        }
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if (200...299).contains(http.statusCode), (json?["success"] as? Bool) == true {
+            return (true, "✅ Đã gửi yêu cầu đổi thiết bị chấm công cho Admin phê duyệt!")
+        }
+        let err = (json?["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (false, (err?.isEmpty == false ? err! : "Không thể gửi yêu cầu (HTTP \(http.statusCode))."))
+    }
+
     // MARK: - CHECK-IN (ĐỒNG BỘ ANDROID lines 1393-1467 & 217-253)
     public func performCheckIn() {
         if isSubmitting { return }
