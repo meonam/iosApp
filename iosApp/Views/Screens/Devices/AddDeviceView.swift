@@ -753,16 +753,18 @@ public struct AddDeviceView: View {
                     .foregroundColor(Color.appTextPrimary)
             }
 
-            HStack {
-                Image(systemName: "building.2.crop.circle.fill")
-                    .foregroundColor(Color.appPrimaryPink)
-                    .font(.system(size: 16))
-                Text("Phòng quản lý: ")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Color.appTextSecondary)
-                Text(userPhongBan)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(Color.appTextPrimary)
+            if selectedNguonGoc != DeviceOriginConstants.originDept && !userPhongBan.isEmpty {
+                HStack {
+                    Image(systemName: "building.2.crop.circle.fill")
+                        .foregroundColor(Color.appPrimaryPink)
+                        .font(.system(size: 16))
+                    Text("Phòng quản lý: ")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Color.appTextSecondary)
+                    Text(userPhongBan)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.appTextPrimary)
+                }
             }
 
             // 7. SAVE BUTTON
@@ -842,8 +844,8 @@ public struct AddDeviceView: View {
 
         let cleanSerial = serialNumber.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let finalOrigin = isUnitStaffMode ? DeviceOriginConstants.originUnit : selectedNguonGoc
-        let finalPhongBan = isUnitStaffMode ? userPhongBan : ((finalOrigin == DeviceOriginConstants.originDept && !selectedIssuingDept.isEmpty) ? selectedIssuingDept : userPhongBan)
+        let finalOrigin = selectedNguonGoc
+        let finalPhongBan = (finalOrigin == DeviceOriginConstants.originDept && !selectedIssuingDept.isEmpty) ? selectedIssuingDept : userPhongBan
 
         viewModel.addDevice(
             id: cleanId,
