@@ -11,7 +11,6 @@ public struct InfoView: View {
     @State private var showShareSheet = false
     @State private var showLicenseSheet = false
     @State private var logShareItems: [Any] = []
-    @State private var companyLicense = LicenseInfo(tier: .ENTERPRISE, companyName: "Saigon Co.op", activationCode: "ITSA-ENT-F8CF2F", expiresAt: 0, maxDevices: 999999, maxAssets: 999999)
 
     private var appVersion: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.7"
@@ -101,9 +100,6 @@ public struct InfoView: View {
         }
         .sheet(isPresented: $showShareSheet) {
             ActivityViewController(activityItems: logShareItems)
-        }
-        .onAppear {
-            loadCompanyLicense()
         }
     }
 
@@ -511,39 +507,6 @@ public struct InfoView: View {
             .background(Color.appBackground)
             .navigationTitle("Bản quyền ứng dụng")
             .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private func loadCompanyLicense() {
-        let compId = authViewModel.currentCompanyId.isEmpty ? "SGCOOP" : authViewModel.currentCompanyId
-        Task {
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(compId)"
-            guard let url = URL(string: urlStr) else { return }
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            if !authViewModel.currentIdToken.isEmpty {
-                request.addValue("Bearer \(authViewModel.currentIdToken)", forHTTPHeaderField: "Authorization")
-            }
-            if let (data, response) = try? await URLSession.shared.data(for: request),
-               let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let fields = json["fields"] as? [String: Any] {
-
-                let compName = DatabaseHelper.getString(fields["companyName"] as? [String: Any])
-
-                // Bản Enterprise Standalone (Saigon Co.op): luôn duy trì Enterprise Vĩnh viễn
-                await MainActor.run {
-                    self.companyLicense = LicenseInfo(
-                        tier: .ENTERPRISE,
-                        companyName: compName.isEmpty ? compId.uppercased() : compName,
-                        activationCode: "SGCOOP-ENTERPRISE-PERPETUAL",
-                        activatedAt: 0,
-                        expiresAt: 0,
-                        maxDevices: 999999,
-                        maxAssets: 999999
-                    )
-                }
-            }
         }
     }
 }

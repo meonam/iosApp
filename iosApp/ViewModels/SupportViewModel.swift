@@ -2538,33 +2538,6 @@ public class SupportViewModel: ObservableObject {
         return
     }
 
-    public func fetchCompanyEmailConfig() async -> CompanyEmailConfig? {
-        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !cleanComp.isEmpty else { return nil }
-
-        // 1. Tìm cấu hình riêng của công ty: companies/{compId}/system_config/email_integration
-        let compDocUrl = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/email_integration"
-        if let u = URL(string: compDocUrl), let (data, resp) = await DatabaseHelper.safeGet(url: u, idToken: idToken), resp == 200 {
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let fields = json["fields"] as? [String: Any] {
-                let cfg = CompanyEmailConfig.fromFirestore(fields)
-                if cfg.isConfigured { return cfg }
-            }
-        }
-
-        // 2. Fallback: Cấu hình dùng chung toàn hệ thống /system_config/email_integration
-        let globalDocUrl = "\(ServerConfig.documentsBaseUrl)/system_config/email_integration"
-        if let u = URL(string: globalDocUrl), let (data, resp) = await DatabaseHelper.safeGet(url: u, idToken: idToken), resp == 200 {
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let fields = json["fields"] as? [String: Any] {
-                let cfg = CompanyEmailConfig.fromFirestore(fields)
-                if cfg.isConfigured { return cfg }
-            }
-        }
-
-        return nil
-    }
-
     // MARK: - TỪ CHỐI TICKET (ĐỒNG BỘ 1:1 VỚI rejectTicket TRÊN ANDROID)
     public func rejectTicket(ticketId: String, reason: String, completion: ((Bool) -> Void)? = nil) {
         Task {
