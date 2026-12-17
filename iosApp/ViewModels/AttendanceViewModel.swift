@@ -1267,6 +1267,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let cleanMnv = self.userMnv.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
                 var foundCode = ""
+                var bestPriority = Int.max
+                var bestDayFields: [String: Any]? = nil
 
                 for val in values {
                     guard let itemFields = (val["mapValue"] as? [String: Any])?["fields"] as? [String: Any] else { continue }
@@ -1279,37 +1281,43 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     let cleanEmpName = self.stripAccents(empName)
                     let cleanEmpId = empId.uppercased()
 
-                    let matchEmail = !cleanEmpEmail.isEmpty && cleanEmpEmail == cleanEmail
-                    let matchId = !cleanMnv.isEmpty && (
-                        cleanEmpId == cleanMnv ||
-                        empId.uppercased() == cleanMnv ||
-                        cleanEmpId.hasSuffix(cleanMnv) ||
-                        cleanMnv.hasSuffix(cleanEmpId)
-                    )
-                    let matchName = !empName.isEmpty && (
+                    let emailConflict = !cleanEmail.isEmpty && !cleanEmpEmail.isEmpty && cleanEmpEmail != cleanEmail
+                    let idConflict = !cleanMnv.isEmpty && !cleanEmpId.isEmpty && cleanEmpId != cleanMnv
+
+                    let matchEmail = !cleanEmail.isEmpty && !cleanEmpEmail.isEmpty && cleanEmpEmail == cleanEmail
+                    let matchId = !emailConflict && !cleanMnv.isEmpty && cleanEmpId == cleanMnv
+                    let matchName = !emailConflict && !idConflict && !empName.isEmpty && (
                         empName.caseInsensitiveCompare(self.userName) == .orderedSame ||
                         cleanEmpName == cleanUserName
                     )
-                    let matchPrefix = !emailPrefix.isEmpty && (
+                    let matchPrefix = !emailConflict && !idConflict && !emailPrefix.isEmpty && (
                         cleanEmpName == emailPrefix ||
                         empId.lowercased() == emailPrefix
                     )
-                    let matchPartial = cleanUserName.count >= 3 && cleanEmpName.count >= 3 && (
-                        cleanEmpName.contains(cleanUserName) || cleanUserName.contains(cleanEmpName)
-                    )
 
-                    if matchEmail || matchId || matchName || matchPrefix || matchPartial {
-                        if let daysMap = (itemFields["days"] as? [String: Any])?["mapValue"] as? [String: Any],
-                           let dayFields = daysMap["fields"] as? [String: Any] {
-                            let rawCode = DatabaseHelper.getString(dayFields[todayDateKey] as? [String: Any])
-                                .isEmpty ? DatabaseHelper.getString(dayFields[todayKey] as? [String: Any])
-                                : DatabaseHelper.getString(dayFields[todayDateKey] as? [String: Any])
-                            let fallbackCode = rawCode.isEmpty ? DatabaseHelper.getString(dayFields[todayDdMmYyyy] as? [String: Any]) : rawCode
-                            let finalCode = fallbackCode.isEmpty ? DatabaseHelper.getString(dayFields[todayKeyVi] as? [String: Any]) : fallbackCode
-                            foundCode = finalCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                            break
-                        }
+                    let priority: Int
+                    if matchEmail { priority = 1 }
+                    else if matchId { priority = 2 }
+                    else if matchName { priority = 3 }
+                    else if matchPrefix { priority = 4 }
+                    else { priority = Int.max }
+
+                    if priority < bestPriority,
+                       let daysMap = (itemFields["days"] as? [String: Any])?["mapValue"] as? [String: Any],
+                       let dayFields = daysMap["fields"] as? [String: Any] {
+                        bestPriority = priority
+                        bestDayFields = dayFields
+                        if priority == 1 { break }
                     }
+                }
+
+                if let dayFields = bestDayFields {
+                    let rawCode = DatabaseHelper.getString(dayFields[todayDateKey] as? [String: Any])
+                        .isEmpty ? DatabaseHelper.getString(dayFields[todayKey] as? [String: Any])
+                        : DatabaseHelper.getString(dayFields[todayDateKey] as? [String: Any])
+                    let fallbackCode = rawCode.isEmpty ? DatabaseHelper.getString(dayFields[todayDdMmYyyy] as? [String: Any]) : rawCode
+                    let finalCode = fallbackCode.isEmpty ? DatabaseHelper.getString(dayFields[todayKeyVi] as? [String: Any]) : fallbackCode
+                    foundCode = finalCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 }
 
                 await MainActor.run {

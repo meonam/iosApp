@@ -4410,6 +4410,9 @@ public class SupportViewModel: ObservableObject {
                    let valList = rawEntries["values"] as? [[String: Any]] {
                     for v in valList {
                         guard let mapFields = (v["mapValue"] as? [String: Any])?["fields"] as? [String: Any] else { continue }
+                        let empEmailRaw = DatabaseHelper.getString(mapFields["employeeEmail"] as? [String: Any])
+                        let empEmail = (empEmailRaw.isEmpty ? DatabaseHelper.getString(mapFields["email"] as? [String: Any]) : empEmailRaw)
+                            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let empId = DatabaseHelper.getString(mapFields["employeeId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let empName = DatabaseHelper.getString(mapFields["employeeName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         if let daysMap = (mapFields["days"] as? [String: Any])?["mapValue"] as? [String: Any],
@@ -4420,8 +4423,9 @@ public class SupportViewModel: ObservableObject {
                                     : DatabaseHelper.getString(dayFields[todayKeyShort] as? [String: Any]))
                                 : DatabaseHelper.getString(dayFields[todayKeyDate] as? [String: Any])
                             if !code.isEmpty {
-                                if !empId.isEmpty { shiftCodeMap[empId] = code }
-                                if !empName.isEmpty { shiftCodeMap[empName] = code }
+                                if !empEmail.isEmpty { shiftCodeMap["email:\(empEmail)"] = code }
+                                if !empId.isEmpty { shiftCodeMap["id:\(empId)"] = code }
+                                if empEmail.isEmpty && empId.isEmpty && !empName.isEmpty { shiftCodeMap["name:\(empName)"] = code }
                             }
                         }
                     }
@@ -4498,7 +4502,10 @@ public class SupportViewModel: ObservableObject {
                 let violCount = Int(DatabaseHelper.getInt64(fields["offlineViolationsCount"] as? [String: Any]))
                 let isBlacklisted = (fields["isBlacklisted"] as? [String: Any])?["booleanValue"] as? Bool ?? (violCount >= 5)
 
-                let shiftCode = shiftCodeMap[maNhanVien.lowercased()] ?? shiftCodeMap[name.lowercased()] ?? ""
+                let shiftCode = shiftCodeMap["email:\(email)"]
+                    ?? (!maNhanVien.isEmpty ? shiftCodeMap["id:\(maNhanVien.lowercased())"] : nil)
+                    ?? shiftCodeMap["name:\(name.lowercased())"]
+                    ?? ""
                 let offCodes = Set(["OFF", "NC", "P", "NM", "NL"])
                 let isScheduledOff = offCodes.contains(shiftCode.uppercased())
 
@@ -4651,16 +4658,28 @@ public class SupportViewModel: ObservableObject {
         let targetEmail = tech.email.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
 
         var foundIndex = -1
+        var bestPriority = Int.max
         for (i, entryFields) in currentEntries.enumerated() {
             let eId = DatabaseHelper.getString(entryFields["employeeId"] as? [String: Any]).lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             let eName = DatabaseHelper.getString(entryFields["employeeName"] as? [String: Any]).lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            let eEmail = DatabaseHelper.getString(entryFields["employeeEmail"] as? [String: Any]).lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            let eEmailRaw = DatabaseHelper.getString(entryFields["employeeEmail"] as? [String: Any])
+            let eEmail = (eEmailRaw.isEmpty ? DatabaseHelper.getString(entryFields["email"] as? [String: Any]) : eEmailRaw)
+                .lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
 
-            if (!targetId.isEmpty && eId == targetId) ||
-               (!targetName.isEmpty && eName == targetName) ||
-               (!targetEmail.isEmpty && (eEmail == targetEmail || eId == targetEmail)) {
+            let emailConflict = !targetEmail.isEmpty && !eEmail.isEmpty && eEmail != targetEmail
+            let idConflict = !targetId.isEmpty && !eId.isEmpty && eId != targetId
+
+            let prio: Int
+            if !targetEmail.isEmpty && !eEmail.isEmpty && eEmail == targetEmail { prio = 1 }
+            else if !emailConflict && !targetId.isEmpty && !eId.isEmpty && eId == targetId { prio = 2 }
+            else if !emailConflict && !targetEmail.isEmpty && eId == targetEmail { prio = 2 }
+            else if !emailConflict && !idConflict && !targetName.isEmpty && eName == targetName { prio = 3 }
+            else { prio = Int.max }
+
+            if prio < bestPriority {
+                bestPriority = prio
                 foundIndex = i
-                break
+                if prio == 1 { break }
             }
         }
 
