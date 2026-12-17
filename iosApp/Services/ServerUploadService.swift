@@ -1,8 +1,8 @@
 import Foundation
 import UIKit
 
-// MARK: - CLOUDINARY SERVICE (ĐÃ CHUYỂN HƯỚNG 100% SANG Ổ CỨNG MÁY CHỦ NỘI BỘ QLTB SERVER)
-public enum CloudinaryService {
+// MARK: - SERVER UPLOAD SERVICE (LƯU TRỮ 100% TRÊN Ổ CỨNG MÁY CHỦ NỘI BỘ QLTB SERVER)
+public enum ServerUploadService {
     public static var uploadUrl: String { "\(ServerConfig.serverBaseUrl)/api/storage/upload" }
     public static var fallbackUploadUrl: String { "\(ServerConfig.serverBaseUrl)/api/storage/upload" }
 

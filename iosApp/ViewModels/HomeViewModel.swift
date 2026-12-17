@@ -936,12 +936,12 @@ public class HomeViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 9. TẢI LÊN ẢNH ĐẠI DIỆN (AVATAR) LÊN CLOUDINARY & CẬP NHẬT FIRESTORE
+    // MARK: - 9. TẢI LÊN ẢNH ĐẠI DIỆN (AVATAR) LÊN MÁY CHỦ NỘI BỘ & CẬP NHẬT HỒ SƠ
     public func uploadAvatarImage(_ image: UIImage) async throws {
         isUploadingAvatar = true
         defer { isUploadingAvatar = false }
 
-        guard let uploadedUrl = await CloudinaryService.uploadImage(image, folder: "profile_images") else {
+        guard let uploadedUrl = await ServerUploadService.uploadImage(image, folder: "profile_images") else {
             throw NSError(domain: "HomeViewModel", code: 500, userInfo: [NSLocalizedDescriptionKey: "Tải ảnh lên máy chủ thất bại! Vui lòng thử lại."])
         }
 

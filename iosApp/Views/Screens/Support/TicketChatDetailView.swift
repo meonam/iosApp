@@ -130,7 +130,7 @@ public struct TicketChatDetailView: View {
             }
             let trimmed = msg.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let isImg = (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")) &&
-                (trimmed.contains("res.cloudinary.com") || trimmed.contains("firebasestorage") ||
+                (trimmed.contains("/uploads/") || trimmed.contains("firebasestorage") ||
                  trimmed.hasSuffix(".jpg") || trimmed.hasSuffix(".jpeg") || trimmed.hasSuffix(".png") || trimmed.hasSuffix(".webp"))
             if isImg && seenUrls.insert(trimmed).inserted {
                 list.append(AttachmentItem(id: trimmed, name: "Ảnh từ tin nhắn", url: trimmed, type: "image", uploadedAt: msg.timestamp))
@@ -2494,7 +2494,7 @@ public struct TicketChatDetailView: View {
         isUploadingAttachments = !pendingAttachments.isEmpty
         var uploadedUrls: [String] = []
 
-        // Upload từng attachment lên Firebase Storage (với fallback tự động sang Cloudinary giống Android FirebaseStorageHelper.kt)
+        // Upload từng attachment lên máy chủ nội bộ QLTB Server
         let compId = ticket.companyId.isEmpty ? viewModel.companyId : ticket.companyId
         for att in pendingAttachments {
             let mime = FirebaseStorageService.resolveMimeType(fileName: att.fileName, customMime: att.type)

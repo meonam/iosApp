@@ -462,7 +462,7 @@ public struct HomeScreenView: View {
     // MARK: - 1. THẺ HỒ SƠ NGƯỜI DÙNG (PROFILE CARD)
     private var userProfileCard: some View {
         HStack(alignment: .top, spacing: 14) {
-            // Avatar tròn 64dp với viền hồng, camera badge và hiển thị ảnh Cloudinary
+            // Avatar tròn 64dp với viền hồng, camera badge và hiển thị ảnh đại diện
             Button(action: { activeSheet = .imagePicker }) {
                 ZStack(alignment: .bottomTrailing) {
                     ZStack {

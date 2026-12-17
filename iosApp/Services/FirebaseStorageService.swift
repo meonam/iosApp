@@ -1,7 +1,7 @@
 import Foundation
 
 // MARK: - FIREBASE STORAGE SERVICE (ĐỒNG BỘ 1:1 THEO FIREBASESTORAGEHELPER.KT TRÊN ANDROID)
-/// Dịch vụ quản lý tải tệp đính kèm tài liệu, hình ảnh lên Firebase Storage với cơ chế tự động Fallback sang Cloudinary
+/// Dịch vụ quản lý tải tệp đính kèm tài liệu, hình ảnh lên máy chủ nội bộ QLTB Server
 public enum FirebaseStorageService {
     private static let tag = "FirebaseStorageService"
 
@@ -26,9 +26,9 @@ public enum FirebaseStorageService {
         // Chuyển hướng lưu trữ 100% sang ổ cứng máy chủ nội bộ QLTB Server (supportcenter-dev.saigonco-op.vn)
         let isImage = ["jpg", "jpeg", "png", "webp", "gif", "bmp"].contains((fileName as NSString).pathExtension.lowercased())
         if isImage {
-            return await CloudinaryService.uploadImageData(data, folder: "ticket_attachments")
+            return await ServerUploadService.uploadImageData(data, folder: "ticket_attachments")
         } else {
-            return await CloudinaryService.uploadRawData(data, folder: "ticket_attachments", fileName: fileName)
+            return await ServerUploadService.uploadRawData(data, folder: "ticket_attachments", fileName: fileName)
         }
     }
 
