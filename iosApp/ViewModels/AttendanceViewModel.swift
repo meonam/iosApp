@@ -53,6 +53,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var distanceToWorkMeters: Double? = nil
     @Published public var isWithinGeofence: Bool = true
     @Published public var isGeofenceExempt: Bool = false
+    @Published public var tempDeploymentBanner: String = ""
     @Published public var nearestCheckInTargetName: String = ""
     @Published public var effectiveGeofenceRadius: Double = 250.0
     @Published public var isLoadingConfig: Bool = false
@@ -1036,6 +1037,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     .ifEmpty(DatabaseHelper.getString(fields["assignedCluster"] as? [String: Any]))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .uppercased()
+                let tmpCluster = DatabaseHelper.getString(fields["tempCluster"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let tmpFrom = DatabaseHelper.getString(fields["tempClusterFrom"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let tmpTo = DatabaseHelper.getString(fields["tempClusterTo"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let vnFmt = DateFormatter()
+                vnFmt.dateFormat = "yyyy-MM-dd"
+                vnFmt.timeZone = TimeZone(secondsFromGMT: 7 * 3600)
+                let todayVnIso = vnFmt.string(from: Date())
+                let isTmpActive = !tmpCluster.isEmpty && tmpFrom.count == 10 && tmpTo.count == 10 &&
+                    todayVnIso >= tmpFrom && todayVnIso <= tmpTo
+                let effectiveCluster = isTmpActive ? tmpCluster : parsedCluster
+                let deployBanner = isTmpActive ? "📋 Lệnh điều động tăng cường: Cụm \(tmpCluster) (\(tmpFrom) → \(tmpTo))" : ""
 
                 await MainActor.run {
                     if !name.isEmpty { self.userName = name }
@@ -1045,7 +1057,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     if !role.isEmpty { self.userRole = role }
                     if !avatar.isEmpty { self.profileImageUrl = avatar }
                     if !phone.isEmpty { self.user.phone = phone }
-                    self.user.maKhuVuc = parsedCluster
+                    self.user.maKhuVuc = effectiveCluster
+                    self.tempDeploymentBanner = deployBanner
                     self.isOnDuty = onDuty
                     self.onDutyShift = onDutyShift
                     self.onDutySource = parsedOnDutySource

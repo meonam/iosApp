@@ -523,6 +523,12 @@ public struct AttendanceCheckInView: View {
                             .foregroundColor(viewModel.isGeofenceExempt ? Color(hex: "#38BDF8") : ((viewModel.distanceToWorkMeters != nil && !viewModel.isWithinGeofence) ? Color(hex: "#F87171") : Color(hex: "#4ADE80")))
 
                         VStack(alignment: .leading, spacing: 1) {
+                            if !viewModel.tempDeploymentBanner.isEmpty {
+                                Text(viewModel.tempDeploymentBanner)
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#FDE047"))
+                                    .lineLimit(1)
+                            }
                             if viewModel.isGeofenceExempt {
                                 Text("🚗 Lưu động • Miễn khóa vùng GPS")
                                     .font(.system(size: 11.5, weight: .bold))
