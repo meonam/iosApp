@@ -220,7 +220,7 @@ public struct InfoView: View {
             }
 
             VStack(spacing: 8) {
-                infoRow(title: "Dòng thiết bị", value: UIDevice.current.model)
+                infoRow(title: "Dòng thiết bị", value: AttendanceViewModel.exactAppleDeviceModelName())
                 Divider().background(Color.appCardBorder)
                 infoRow(title: "Hệ điều hành", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
                 Divider().background(Color.appCardBorder)
@@ -439,7 +439,7 @@ public struct InfoView: View {
         [IT Service & Assets iOS System Diagnostic Log]
         Time: \(now)
         App Version: \(appVersion)
-        Device Model: \(UIDevice.current.model)
+        Device Model: \(AttendanceViewModel.exactAppleDeviceModelName())
         OS Version: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)
         Device ID: \(deviceId)
         User: \(authViewModel.currentUser?.fullName ?? "N/A") (\(authViewModel.currentUser?.email ?? "N/A"))

@@ -88,10 +88,59 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         return generated
     }
     
+    /// Tra cứu đúng đời máy iPhone/iPad từ mã phần cứng utsname (tránh iOS 16+ chỉ trả về "iPhone - iPhone")
+    public static func exactAppleDeviceModelName() -> String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let machine = withUnsafePointer(to: &systemInfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(validatingUTF8: $0) ?? "" }
+        }
+        let map: [String: String] = [
+            // iPhone 8 / X / XR / XS
+            "iPhone10,1": "iPhone 8", "iPhone10,4": "iPhone 8",
+            "iPhone10,2": "iPhone 8 Plus", "iPhone10,5": "iPhone 8 Plus",
+            "iPhone10,3": "iPhone X", "iPhone10,6": "iPhone X",
+            "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max", "iPhone11,6": "iPhone XS Max",
+            "iPhone11,8": "iPhone XR",
+            // iPhone 11 / SE2
+            "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max",
+            "iPhone12,8": "iPhone SE (2nd gen)",
+            // iPhone 12
+            "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
+            "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+            // iPhone 13 / SE3
+            "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
+            "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+            "iPhone14,6": "iPhone SE (3rd gen)",
+            // iPhone 14
+            "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+            "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+            // iPhone 15
+            "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+            "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+            // iPhone 16 / 16e
+            "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
+            "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+            "iPhone17,5": "iPhone 16e",
+            // iPhone 17 / Air
+            "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
+            "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
+            // Simulator
+            "arm64": "iOS Simulator", "x86_64": "iOS Simulator"
+        ]
+        if let friendly = map[machine] { return friendly }
+        if !machine.isEmpty { return machine }
+        return UIDevice.current.model
+    }
+
     public var currentDeviceName: String {
-        let name = UIDevice.current.name
-        let model = UIDevice.current.model
-        return "\(model) - \(name)"
+        let exactModel = Self.exactAppleDeviceModelName()
+        let osVer = UIDevice.current.systemVersion
+        let rawId = currentDeviceId.replacingOccurrences(of: "-", with: "")
+        let shortTag = rawId.count >= 4 ? String(rawId.suffix(4)).uppercased() : ""
+        let verPart = osVer.isEmpty ? "" : " (iOS \(osVer))"
+        let tagPart = shortTag.isEmpty ? "" : " • #\(shortTag)"
+        return "\(exactModel)\(verPart)\(tagPart)"
     }
 
     // History (Đồng bộ AttendanceHistoryScreen.kt)
