@@ -782,9 +782,6 @@ public struct MainContainerView: View {
                 onLogout: { authViewModel.logout() }
             )
 
-        case .paywallLicense:
-            PaywallLicenseView(companyId: compId, token: token, onBack: { currentDestination = .home })
-
         case .help:
             HelpView(authViewModel: authViewModel, onBack: { currentDestination = .home })
 

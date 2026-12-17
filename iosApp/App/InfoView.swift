@@ -102,9 +102,6 @@ public struct InfoView: View {
         .sheet(isPresented: $showShareSheet) {
             ActivityViewController(activityItems: logShareItems)
         }
-        .sheet(isPresented: $showLicenseSheet, onDismiss: { loadCompanyLicense() }) {
-            PaywallLicenseView(companyId: authViewModel.currentCompanyId, token: authViewModel.currentIdToken)
-        }
         .onAppear {
             loadCompanyLicense()
         }

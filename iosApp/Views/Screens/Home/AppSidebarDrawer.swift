@@ -18,7 +18,6 @@ public enum DrawerDestination: Identifiable {
     case attendanceHistory
     case shiftSchedule
     case systemSettings
-    case paywallLicense
     case appInfo
     case peripherals
     case staffSupport
@@ -44,7 +43,6 @@ public enum DrawerDestination: Identifiable {
         case .attendanceHistory: return "attendanceHistory"
         case .shiftSchedule: return "shiftSchedule"
         case .systemSettings: return "systemSettings"
-        case .paywallLicense: return "paywallLicense"
         case .appInfo: return "appInfo"
         case .peripherals: return "peripherals"
         case .staffSupport: return "staffSupport"

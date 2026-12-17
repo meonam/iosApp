@@ -47,7 +47,6 @@
 		220010312C12345600000001 /* SystemSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000312C12345600000001 /* SystemSettingsView.swift */; };
 		220010322C12345600000001 /* CompanyBannerTickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000322C12345600000001 /* CompanyBannerTickerView.swift */; };
 		220010332C12345600000001 /* AdminViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000332C12345600000001 /* AdminViewModel.swift */; };
-		220010382C12345600000001 /* PaywallLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000382C12345600000001 /* PaywallLicenseView.swift */; };
 		220010392C12345600000001 /* DeviceTypeManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000392C12345600000001 /* DeviceTypeManagerView.swift */; };
 		220010412C12345600000001 /* SupportRatingReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000412C12345600000001 /* SupportRatingReportView.swift */; };
 		220010422C12345600000001 /* OnlineKtvMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000422C12345600000001 /* OnlineKtvMonitorView.swift */; };
@@ -123,7 +122,6 @@
 		220000312C12345600000001 /* SystemSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSettingsView.swift; sourceTree = "<group>"; };
 		220000322C12345600000001 /* CompanyBannerTickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyBannerTickerView.swift; sourceTree = "<group>"; };
 		220000332C12345600000001 /* AdminViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminViewModel.swift; sourceTree = "<group>"; };
-		220000382C12345600000001 /* PaywallLicenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallLicenseView.swift; sourceTree = "<group>"; };
 		220000392C12345600000001 /* DeviceTypeManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTypeManagerView.swift; sourceTree = "<group>"; };
 		220000412C12345600000001 /* SupportRatingReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportRatingReportView.swift; sourceTree = "<group>"; };
 		220000422C12345600000001 /* OnlineKtvMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineKtvMonitorView.swift; sourceTree = "<group>"; };
@@ -417,7 +415,6 @@
 		220001182C12345600000001 /* Admin */ = {
 			isa = PBXGroup;
 			children = (
-				220000382C12345600000001 /* PaywallLicenseView.swift */,
 				2200004B2C12345600000001 /* SuperAdminPortalView.swift */,
 			);
 			path = Admin;
@@ -545,7 +542,6 @@
 				220010312C12345600000001 /* SystemSettingsView.swift in Sources */,
 				220010322C12345600000001 /* CompanyBannerTickerView.swift in Sources */,
 				220010332C12345600000001 /* AdminViewModel.swift in Sources */,
-				220010382C12345600000001 /* PaywallLicenseView.swift in Sources */,
 				220010392C12345600000001 /* DeviceTypeManagerView.swift in Sources */,
 				220010412C12345600000001 /* SupportRatingReportView.swift in Sources */,
 				220010422C12345600000001 /* OnlineKtvMonitorView.swift in Sources */,

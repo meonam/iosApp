@@ -74,7 +74,7 @@
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>Ứng dụng cần quyền kết nối Bluetooth với máy in di động.</string>
 
-    <!-- CHO PHÉP KẾT NỐI TỚI EDGE TTS SERVER VÀ MÁY ẢO GOOGLE BACKEND (136.80.195.63) -->
+    <!-- CHO PHÉP KẾT NỐI TỚI EDGE TTS SERVER VÀ BACKEND ENTERPRISE NỘI BỘ -->
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>
