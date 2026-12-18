@@ -969,10 +969,10 @@ public struct SupportMessage: Identifiable, Codable, Hashable {
 // MARK: - SLA CONFIG (CẤU HÌNH MA TRẬN SLA & THEO DÕI CHẤT LƯỢNG)
 public struct SlaConfig: Codable, Hashable {
     public var responseMinutesDefault: Int = 30         // Thời gian phản hồi mặc định (phút)
-    public var resolveMinutesUrgent: Int = 60           // Xử lý mức KHẨN CẤP / URGENT (phút)
-    public var resolveMinutesHigh: Int = 240            // Xử lý mức CAO / HIGH (phút)
-    public var resolveMinutesNormal: Int = 1440         // Xử lý mức BÌNH THƯỜNG / NORMAL (phút)
-    public var resolveMinutesLow: Int = 2880            // Xử lý mức THẤP / LOW (phút)
+    public var resolveMinutesUrgent: Int = 120          // Xử lý mức KHẨN CẤP / URGENT (phút = 2h)
+    public var resolveMinutesHigh: Int = 240            // Xử lý mức CAO / HIGH (phút = 4h)
+    public var resolveMinutesNormal: Int = 480          // Xử lý mức BÌNH THƯỜNG / NORMAL (phút = 8h)
+    public var resolveMinutesLow: Int = 1440            // Xử lý mức THẤP / LOW (phút = 24h)
     public var qualityTrackingHoursUrgent: Int = 120    // Theo dõi chất lượng Khẩn cấp (giờ)
     public var qualityTrackingHoursHigh: Int = 72       // Theo dõi chất lượng Cao (giờ)
     public var qualityTrackingHoursNormal: Int = 48     // Theo dõi chất lượng Bình thường (giờ)
@@ -998,10 +998,10 @@ public struct SlaConfig: Codable, Hashable {
 
     public init(
         responseMinutesDefault: Int = 30,
-        resolveMinutesUrgent: Int = 60,
+        resolveMinutesUrgent: Int = 120,
         resolveMinutesHigh: Int = 240,
-        resolveMinutesNormal: Int = 1440,
-        resolveMinutesLow: Int = 2880,
+        resolveMinutesNormal: Int = 480,
+        resolveMinutesLow: Int = 1440,
         qualityTrackingHoursUrgent: Int = 120,
         qualityTrackingHoursHigh: Int = 72,
         qualityTrackingHoursNormal: Int = 48,
