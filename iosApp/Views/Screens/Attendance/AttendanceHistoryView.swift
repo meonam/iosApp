@@ -322,15 +322,18 @@ public struct AttendanceHistoryView: View {
 
                 Spacer()
 
-                let onTime = record.checkInStatus == "ON_TIME"
-                Text(onTime ? "✅ Đúng giờ" : "⚠️ Đi muộn")
+                let isLate = record.checkInStatus.uppercased() == "LATE"
+                let isEarly = record.checkOutStatus.uppercased() == "EARLY"
+                let badgeLabel = isLate && isEarly ? "⚠️ Muộn & Về sớm" : (isLate ? "⚠️ Đi muộn" : (isEarly ? "⚠️ Về sớm" : "✅ Đúng giờ"))
+                let badgeGood = !isLate && !isEarly
+                Text(badgeLabel)
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(onTime ? Color(hex: "#15803D") : Color(hex: "#B45309"))
+                    .foregroundColor(badgeGood ? Color(hex: "#15803D") : Color(hex: "#B45309"))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(onTime ? Color.dynamic(light: "#DCFCE7", dark: "#064E3B").opacity(0.4) : Color.dynamic(light: "#FEF3C7", dark: "#78350F").opacity(0.4))
+                    .background(badgeGood ? Color.dynamic(light: "#DCFCE7", dark: "#064E3B").opacity(0.4) : Color.dynamic(light: "#FEF3C7", dark: "#78350F").opacity(0.4))
                     .cornerRadius(6)
             }
 
