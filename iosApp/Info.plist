@@ -39,6 +39,8 @@
     <array>
         <string>UIInterfaceOrientationPortrait</string>
     </array>
+    <key>UIRequiresFullScreen</key>
+    <true/>
 
     <!-- CHẾ ĐỘ NỀN CHO ÂM THANH, GPS LỘ TRÌNH KTV & CẢNH BÁO ĐIỀU PHỐI (BACKGROUND MODES) -->
     <key>UIBackgroundModes</key>
