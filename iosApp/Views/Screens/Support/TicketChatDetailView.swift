@@ -1934,11 +1934,15 @@ public struct TicketChatDetailView: View {
                 return nil
             }()
 
+            let isExactPrimaryAssignee = !senderEmailLow.isEmpty && (
+                (!currentTicket.assignedToEmail.isEmpty && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ||
+                (!currentTicket.assignedTo.isEmpty && senderEmailLow == currentTicket.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            )
             let displayName: String = resolvedBaseName
                 ?? (isMsgAdmin ? "Admin"
                     : isMsgHelpDesk ? "HelpDesk"
-                    : isMsgSpecialist ? (!isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Chuyên viên")
-                    : isMsgTech ? (!isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Kỹ thuật viên")
+                    : isMsgSpecialist ? (isExactPrimaryAssignee && !isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Chuyên viên")
+                    : isMsgTech ? (isExactPrimaryAssignee && !isGenericName(currentTicket.assignedToName) ? currentTicket.assignedToName : "Kỹ thuật viên")
                     : (senderEmailLow.components(separatedBy: "@").first?.capitalized ?? "Người dùng"))
 
             let resolvedAvatarStr = !msg.avatarUrl.isEmpty ? msg.avatarUrl : (senderUser?.avatarUrl ?? "")
