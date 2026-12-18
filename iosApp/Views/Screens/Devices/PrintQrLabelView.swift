@@ -1338,12 +1338,20 @@ public struct PrintQrLabelView: View {
         .padding(.top, 4)
     }
 
+    private static func formatReportDateTime(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+        f.dateFormat = "dd/MM/yyyy hh:mm a"
+        return f.string(from: date)
+    }
+
     // MARK: - HTML BUILDER CHUẨN BIỂU MẪU VIỆT NAM (BIÊN BẢN & BÁO CÁO)
     private func buildReportHtml() -> String {
         let titleToUse = customReportTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? selectedReportTitle
             : customReportTitle
-        let dateStr = DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short)
+        let dateStr = Self.formatReportDateTime()
         let targetDevs = selectedDevices.isEmpty ? filteredExportDevices : baseDevices.filter { selectedDevices.contains($0.id) }
         let effectiveUnit = selectedExportDonVi == "Tất cả đơn vị" ? displayCompanyName : selectedExportDonVi
 
@@ -1596,7 +1604,7 @@ public struct PrintQrLabelView: View {
         }
 
         var shareText = "📋 DANH SÁCH THIẾT BỊ (\(displayCompanyName))\n"
-        shareText += "Thời gian: \(DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short))\n"
+        shareText += "Thời gian: \(Self.formatReportDateTime())\n"
         shareText += "Số lượng: \(targetDevs.count) thiết bị\n"
         shareText += "-------------------------------\n"
         for (i, dev) in targetDevs.prefix(30).enumerated() {
