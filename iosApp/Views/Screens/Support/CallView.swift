@@ -1,4 +1,39 @@
 import SwiftUI
+import WebRTC
+
+private struct RtcVideoView: UIViewRepresentable {
+    let track: RTCVideoTrack?
+    var mirror: Bool = false
+    var contentMode: UIView.ContentMode = .scaleAspectFit
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> RTCMTLVideoView {
+        let view = RTCMTLVideoView(frame: .zero)
+        view.videoContentMode = contentMode
+        view.clipsToBounds = true
+        return view
+    }
+
+    func updateUIView(_ uiView: RTCMTLVideoView, context: Context) {
+        uiView.videoContentMode = contentMode
+        uiView.transform = mirror ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+        if context.coordinator.attachedTrack !== track {
+            context.coordinator.attachedTrack?.remove(uiView)
+            track?.add(uiView)
+            context.coordinator.attachedTrack = track
+        }
+    }
+
+    static func dismantleUIView(_ uiView: RTCMTLVideoView, coordinator: Coordinator) {
+        coordinator.attachedTrack?.remove(uiView)
+        coordinator.attachedTrack = nil
+    }
+
+    final class Coordinator {
+        var attachedTrack: RTCVideoTrack?
+    }
+}
 
 public struct CallView: View {
     @ObservedObject var callManager = WebRtcCallManager.shared
@@ -19,6 +54,30 @@ public struct CallView: View {
                 endPoint: .bottom
             )
             .ignoresSafeArea()
+            
+            // Nền video toàn màn hình từ đối phương
+            if callManager.isRemoteVideoOn, let rTrack = callManager.remoteVideoTrack {
+                RtcVideoView(track: rTrack, mirror: false, contentMode: .scaleAspectFit)
+                    .background(Color.black)
+                    .ignoresSafeArea()
+            }
+            
+            // Khung PiP camera của bản thân ở góc trên phải
+            if callManager.isVideoEnabled, let lTrack = callManager.localVideoTrack {
+                VStack {
+                    HStack {
+                        Spacer()
+                        RtcVideoView(track: lTrack, mirror: callManager.isFrontCamera, contentMode: .scaleAspectFill)
+                            .frame(width: 108, height: 152)
+                            .background(Color.black)
+                            .cornerRadius(16)
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(hex: "#34D399"), lineWidth: 2))
+                            .padding(.top, 56)
+                            .padding(.trailing, 16)
+                    }
+                    Spacer()
+                }
+            }
             
             VStack(spacing: 36) {
                 Spacer()
@@ -51,7 +110,8 @@ public struct CallView: View {
                 
                 Spacer()
                 
-                // Avatar đàm thoại với vòng sóng âm
+                // Avatar đàm thoại với vòng sóng âm (ẩn khi đang xem video từ đối phương)
+                if !callManager.isRemoteVideoOn {
                 ZStack {
                     if callManager.callState != .connected {
                         Circle()
@@ -74,11 +134,12 @@ public struct CallView: View {
                         isPulsing = true
                     }
                 }
+                }
                 
                 Spacer()
                 
-                // Bảng nút điều khiển: Mute, Cúp máy, Speaker
-                HStack(spacing: 36) {
+                // Bảng nút điều khiển: Mute, Camera, Cúp máy, Lật cam, Speaker
+                HStack(spacing: 18) {
                     // Nút Mute Micro
                     VStack(spacing: 8) {
                         Button(action: {
@@ -98,6 +159,27 @@ public struct CallView: View {
                             .foregroundColor(.white.opacity(0.8))
                     }
                     
+                    // Nút Bật / Tắt Camera
+                    if callManager.callState == .connected {
+                        VStack(spacing: 8) {
+                            Button(action: {
+                                callManager.toggleVideo()
+                            }) {
+                                Circle()
+                                    .fill(callManager.isVideoEnabled ? Color(hex: "#10B981") : Color.white.opacity(0.2))
+                                    .frame(width: 60, height: 60)
+                                    .overlay(
+                                        Image(systemName: callManager.isVideoEnabled ? "video.fill" : "video.slash.fill")
+                                            .font(.title3)
+                                            .foregroundColor(.white)
+                                    )
+                            }
+                            Text(callManager.isVideoEnabled ? "Tắt cam" : "Camera")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                    }
+
                     // Nút Kết thúc cuộc gọi (Đỏ)
                     VStack(spacing: 8) {
                         Button(action: {
@@ -121,6 +203,27 @@ public struct CallView: View {
                             .foregroundColor(.white)
                     }
                     
+                    // Nút Lật Camera (khi đang bật cam)
+                    if callManager.isVideoEnabled {
+                        VStack(spacing: 8) {
+                            Button(action: {
+                                callManager.switchCamera()
+                            }) {
+                                Circle()
+                                    .fill(Color.white.opacity(0.2))
+                                    .frame(width: 60, height: 60)
+                                    .overlay(
+                                        Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                            .font(.title3)
+                                            .foregroundColor(.white)
+                                    )
+                            }
+                            Text("Lật cam")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                    }
+
                     // Nút Bật / Tắt Loa ngoài
                     VStack(spacing: 8) {
                         Button(action: {

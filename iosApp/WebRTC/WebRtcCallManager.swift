@@ -18,6 +18,11 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     @Published public var callState: CallState = .idle
     @Published public var isMuted: Bool = false
     @Published public var isSpeakerOn: Bool = true
+    @Published public var isVideoEnabled: Bool = false
+    @Published public var isRemoteVideoOn: Bool = false
+    @Published public var isFrontCamera: Bool = true
+    @Published public var localVideoTrack: RTCVideoTrack? = nil
+    @Published public var remoteVideoTrack: RTCVideoTrack? = nil
     @Published public var remoteUserName: String = ""
     @Published public var remoteUserEmail: String = ""
     @Published public var currentCallId: String? = nil
@@ -27,6 +32,9 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     private var peerConnection: RTCPeerConnection?
     private var localAudioTrack: RTCAudioTrack?
     private var remoteAudioTrack: RTCAudioTrack?
+    private var videoTransceiver: RTCRtpTransceiver?
+    private var videoCapturer: RTCCameraVideoCapturer?
+    private var localVideoSource: RTCVideoSource?
     
     // Mặc định nạp sẵn STUN/TURN nội bộ Saigon Co.op (và tự đồng bộ từ /api/webrtc/config)
     private var iceServers: [RTCIceServer] = [
@@ -220,11 +228,19 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         IncomingCallManager.shared.isCallPresented = true
         
         self.peerConnection = createPeerConnection()
+        self.isVideoEnabled = false
+        self.isRemoteVideoOn = false
+        
+        // Pre-allocate video transceiver (track = nil => camera OFF, 0 bytes until toggled)
+        let vInit = RTCRtpTransceiverInit()
+        vInit.direction = .sendRecv
+        vInit.streamIds = ["ARDAMS"]
+        self.videoTransceiver = self.peerConnection?.addTransceiver(of: .video, init: vInit)
         
         let constraints = RTCMediaConstraints(
             mandatoryConstraints: [
                 "OfferToReceiveAudio": kRTCMediaConstraintsValueTrue,
-                "OfferToReceiveVideo": kRTCMediaConstraintsValueFalse
+                "OfferToReceiveVideo": kRTCMediaConstraintsValueTrue
             ],
             optionalConstraints: nil
         )
@@ -383,6 +399,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         self.remoteUserName = callerName
         self.remoteUserEmail = callerEmail
         self.isCaller = false
+        self.isVideoEnabled = false
+        self.isRemoteVideoOn = false
         self.callState = .connected
         self.processedCandidateIds.removeAll()
         self.isCallPresented = true
@@ -426,10 +444,15 @@ public class WebRtcCallManager: NSObject, ObservableObject {
             }
             self.drainPendingIceCandidates()
             
+            if let vTrans = self.peerConnection?.transceivers.first(where: { $0.mediaType == .video }) {
+                vTrans.setDirection(.sendRecv, error: nil)
+                self.videoTransceiver = vTrans
+            }
+            
             let constraints = RTCMediaConstraints(
                 mandatoryConstraints: [
                     "OfferToReceiveAudio": kRTCMediaConstraintsValueTrue,
-                    "OfferToReceiveVideo": kRTCMediaConstraintsValueFalse
+                    "OfferToReceiveVideo": kRTCMediaConstraintsValueTrue
                 ],
                 optionalConstraints: nil
             )
@@ -459,6 +482,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     // MARK: - END CALL
     public func endCall() {
         IncomingCallManager.shared.stopRinging()
+        self.stopLocalVideoCapture()
+        self.videoTransceiver = nil
         self.peerConnection?.close()
         self.peerConnection = nil
         self.localAudioTrack = nil
@@ -479,6 +504,10 @@ public class WebRtcCallManager: NSObject, ObservableObject {
             self.currentCallId = nil
             self.isMuted = false
             self.isSpeakerOn = true
+            self.isVideoEnabled = false
+            self.isRemoteVideoOn = false
+            self.localVideoTrack = nil
+            self.remoteVideoTrack = nil
             self.isCallPresented = false
             IncomingCallManager.shared.isCallPresented = false
         }
@@ -503,6 +532,111 @@ public class WebRtcCallManager: NSObject, ObservableObject {
             print("[WebRtcCallManager] Toggle speaker error: \(error)")
         }
         rtcAudioSession.unlockForConfiguration()
+    }
+
+    // MARK: - VIDEO CALL (480p @ 24fps, max 750 kbps, default OFF)
+    public func toggleVideo() {
+        if isVideoEnabled {
+            videoTransceiver?.sender.track = nil
+            stopLocalVideoCapture()
+            DispatchQueue.main.async { self.isVideoEnabled = false }
+            updateCallVideoState(enabled: false)
+            return
+        }
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        if status == .authorized {
+            startLocalVideoCapture()
+        } else if status == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    if granted { self?.startLocalVideoCapture() }
+                }
+            }
+        }
+    }
+
+    public func switchCamera() {
+        isFrontCamera.toggle()
+        guard isVideoEnabled, let capturer = videoCapturer else { return }
+        startCaptureWithDevice(capturer: capturer, position: isFrontCamera ? .front : .back)
+    }
+
+    private func startLocalVideoCapture() {
+        guard let pc = peerConnection else { return }
+        let vTrans = videoTransceiver ?? pc.transceivers.first(where: { $0.mediaType == .video })
+        guard let transceiver = vTrans else { return }
+        self.videoTransceiver = transceiver
+
+        let source = peerConnectionFactory.videoSource()
+        let capturer = RTCCameraVideoCapturer(delegate: source)
+        let track = peerConnectionFactory.videoTrack(with: source, trackId: "video0")
+        track.isEnabled = true
+
+        self.localVideoSource = source
+        self.videoCapturer = capturer
+
+        startCaptureWithDevice(capturer: capturer, position: isFrontCamera ? .front : .back)
+        transceiver.setDirection(.sendRecv, error: nil)
+        transceiver.sender.track = track
+        applyVideoBitrateCap(sender: transceiver.sender, maxBps: 750_000)
+
+        DispatchQueue.main.async {
+            self.localVideoTrack = track
+            self.isVideoEnabled = true
+        }
+        updateCallVideoState(enabled: true)
+    }
+
+    private func startCaptureWithDevice(capturer: RTCCameraVideoCapturer, position: AVCaptureDevice.Position) {
+        let devices = RTCCameraVideoCapturer.captureDevices()
+        guard let device = devices.first(where: { $0.position == position }) ?? devices.first else { return }
+        let formats = RTCCameraVideoCapturer.supportedFormats(for: device)
+        let targetWidth: Int32 = 640
+        let targetHeight: Int32 = 480
+        var selectedFormat: AVCaptureDevice.Format? = formats.first
+        var bestDiff = Int.max
+        for fmt in formats {
+            let dim = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+            let diff = abs(Int(dim.width) - Int(targetWidth)) + abs(Int(dim.height) - Int(targetHeight))
+            if diff < bestDiff {
+                bestDiff = diff
+                selectedFormat = fmt
+            }
+        }
+        guard let format = selectedFormat else { return }
+        let maxFps = format.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 24.0
+        let fps = Int(min(24.0, maxFps))
+        capturer.startCapture(with: device, format: format, fps: max(15, fps))
+    }
+
+    private func applyVideoBitrateCap(sender: RTCRtpSender, maxBps: Int) {
+        let params = sender.parameters
+        for enc in params.encodings {
+            enc.maxBitrateBps = NSNumber(value: maxBps)
+            enc.maxFramerate = NSNumber(value: 24)
+        }
+        sender.parameters = params
+    }
+
+    private func stopLocalVideoCapture() {
+        videoCapturer?.stopCapture()
+        videoCapturer = nil
+        localVideoSource = nil
+        DispatchQueue.main.async { self.localVideoTrack = nil }
+    }
+
+    private func updateCallVideoState(enabled: Bool) {
+        guard let callId = currentCallId else { return }
+        let fieldName = isCaller ? "callerVideoOn" : "calleeVideoOn"
+        let urlStr = "\(documentsBaseUrl)/companies/\(companyId)/calls/\(callId)?updateMask.fieldPaths=\(fieldName)"
+        guard let url = URL(string: urlStr) else { return }
+        let body: [String: Any] = ["fields": [fieldName: ["booleanValue": enabled]]]
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !idToken.isEmpty { request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: request).resume()
     }
     
     // MARK: - FIRESTORE REST API OPERATIONS
@@ -732,6 +866,12 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                         }
                     }
                     
+                    let remoteVidKey = self.isCaller ? "calleeVideoOn" : "callerVideoOn"
+                    let remoteVidOn = (fields[remoteVidKey] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                    if remoteVidOn != self.isRemoteVideoOn {
+                        DispatchQueue.main.async { self.isRemoteVideoOn = remoteVidOn }
+                    }
+                    
                     // Người gọi (Caller) nhận Answer SDP
                     if self.isCaller, self.peerConnection?.remoteDescription == nil,
                        let answer = fields["answer"] as? [String: Any],
@@ -818,6 +958,11 @@ extension WebRtcCallManager: RTCPeerConnectionDelegate {
                 let rtcAudioSession = RTCAudioSession.sharedInstance()
                 rtcAudioSession.isAudioEnabled = true
                 print("[WebRtcCallManager] Unified Plan remoteAudioTrack attached and enabled!")
+            }
+        } else if let videoTrack = rtpReceiver.track as? RTCVideoTrack {
+            DispatchQueue.main.async {
+                self.remoteVideoTrack = videoTrack
+                videoTrack.isEnabled = true
             }
         }
     }
