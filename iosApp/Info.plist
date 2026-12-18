@@ -20,6 +20,8 @@
     <string>1.5.97</string>
     <key>CFBundleVersion</key>
     <string>247</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>UIApplicationSceneManifest</key>

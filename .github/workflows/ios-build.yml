@@ -1,4 +1,4 @@
-name: Build iOS App (.IPA) via GitHub Actions
+name: Build & Deploy iOS App (.IPA -> TestFlight)
 
 on:
   push:
@@ -11,49 +11,78 @@ permissions:
 
 jobs:
   build-ios:
-    name: Build iOS Application (.ipa)
-    runs-on: macos-15-intel # Dùng pool macOS 15 Intel để tránh nghẽn hàng chờ arm64 của GitHub
+    name: Build, Sign & Upload iOS (.ipa -> TestFlight)
+    runs-on: macos-15-intel
 
     steps:
       - name: 1. Tải mã nguồn dự án (Checkout Code)
         uses: actions/checkout@v4
 
-      - name: 2. Thiết lập môi trường Java JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: 3. Kiểm tra thông tin Xcode trên macOS Runner
+      - name: 2. Kiểm tra thông tin Xcode trên macOS Runner
         run: |
           xcodebuild -version
           echo "macOS Runner Architecture: $(uname -m)"
 
-      - name: 4. Biên dịch Dự án iOS (xcodebuild Archive)
+      - name: 3. Cài đặt Chứng chỉ Apple Distribution (.p12) & Provisioning Profile
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          KEYCHAIN_PASSWORD="qltb_ci_keychain_pass"
+
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
+          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          PROFILE_UUID=$(security cms -D -i "$PP_PATH" | plutil -extract UUID raw -)
+          PROFILE_NAME=$(security cms -D -i "$PP_PATH" | plutil -extract Name raw -)
+          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$PROFILE_UUID.mobileprovision"
+
+          echo "PROFILE_UUID=$PROFILE_UUID" >> $GITHUB_ENV
+          echo "PROFILE_NAME=$PROFILE_NAME" >> $GITHUB_ENV
+          echo "Installed Profile: $PROFILE_NAME ($PROFILE_UUID)"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: 4. Biên dịch & Ký số Dự án iOS (xcodebuild Archive)
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           mkdir -p build
           PROJ="iosApp.xcodeproj"
           if [ -d "iosApp/iosApp.xcodeproj" ]; then
             PROJ="iosApp/iosApp.xcodeproj"
           fi
-          echo "Building project: $PROJ"
+          echo "Building signed project: $PROJ (Team: $APPLE_TEAM_ID, Profile: $PROFILE_NAME)"
           xcodebuild clean archive \
             -project "$PROJ" \
             -scheme iosApp \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/QLTB.xcarchive \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY=""
+            PRODUCT_BUNDLE_IDENTIFIER="com.saigoncoop.qltb" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
 
-      - name: 5. Đóng gói ứng dụng thành tệp .IPA (Payload Packaging)
+      - name: 5. Nhúng âm thanh APNs (.caf) & Xuất tệp .IPA ký số chuẩn Apple
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          mkdir -p build/Payload
-          cp -r build/QLTB.xcarchive/Products/Applications/*.app build/Payload/
-          # Chuyển đổi sẵn các file giọng đọc cảnh báo tiếng Việt sang .caf (chuẩn Apple APNs) và đặt tại gốc bundle .app
-          # để iPhone vẫn phát giọng nói cảnh báo ngay cả khi người dùng vuốt đóng ứng dụng (force-quit)
-          APP_BUNDLE=$(find build/Payload -maxdepth 1 -name "*.app" | head -n 1)
+          # Nhúng file âm thanh cảnh báo (.caf / .wav) vào .app TRƯỚC khi exportArchive ký lại toàn bộ gói
+          APP_BUNDLE=$(find build/QLTB.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
           AUDIO_DIR="iosApp/Audio"
           [ -d "iosApp/iosApp/Audio" ] && AUDIO_DIR="iosApp/iosApp/Audio"
           if [ -n "$APP_BUNDLE" ] && [ -d "$AUDIO_DIR" ]; then
@@ -65,33 +94,79 @@ jobs:
             if [ -f "$AUDIO_DIR/phone_ring.wav" ]; then
               cp "$AUDIO_DIR/phone_ring.wav" "$APP_BUNDLE/phone_ring.wav"
             fi
-            echo "=== Bundled APNs Alert Sounds ==="
-            ls -lh "$APP_BUNDLE"/*.caf "$APP_BUNDLE"/*.wav 2>/dev/null || true
           fi
+
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>app-store-connect</string>
+              <key>teamID</key>
+              <string>${APPLE_TEAM_ID}</string>
+              <key>signingStyle</key>
+              <string>manual</string>
+              <key>signingCertificate</key>
+              <string>Apple Distribution</string>
+              <key>provisioningProfiles</key>
+              <dict>
+                  <key>com.saigoncoop.qltb</key>
+                  <string>${PROFILE_NAME}</string>
+              </dict>
+              <key>uploadSymbols</key>
+              <true/>
+              <key>stripSwiftSymbols</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath build/QLTB.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export
+
           PROJ="iosApp.xcodeproj"
           if [ -d "iosApp/iosApp.xcodeproj" ]; then
             PROJ="iosApp/iosApp.xcodeproj"
           fi
           VERSION=$(sed -n '/MARKETING_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
           BUILD_NUM=$(sed -n '/CURRENT_PROJECT_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
-          [ -z "$VERSION" ] && VERSION="1.5.9"
-          [ -z "$BUILD_NUM" ] && BUILD_NUM="159"
+          [ -z "$VERSION" ] && VERSION="1.5.97"
+          [ -z "$BUILD_NUM" ] && BUILD_NUM="247"
           echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "APP_BUILD=$BUILD_NUM" >> $GITHUB_ENV
           IPA_NAME="IT-Service-and-Assets_iOS_v${VERSION}-${BUILD_NUM}.ipa"
           echo "IPA_NAME=$IPA_NAME" >> $GITHUB_ENV
-          cd build
-          zip -r "$IPA_NAME" Payload
-          ls -lh *.ipa
 
-      - name: 6. Xuất bản tệp cài đặt IPA lên GitHub Artifacts
+          EXPORTED_IPA=$(find build/export -maxdepth 1 -name "*.ipa" | head -n 1)
+          cp "$EXPORTED_IPA" "build/$IPA_NAME"
+          ls -lh "build/$IPA_NAME"
+
+      - name: 6. Tự động đẩy bản build lên App Store Connect / TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo -n "$ASC_PRIVATE_KEY_BASE64" | base64 --decode -o ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          xcrun altool --upload-app \
+            --type ios \
+            --file "build/${IPA_NAME}" \
+            --apiKey "${ASC_KEY_ID}" \
+            --apiIssuer "${ASC_ISSUER_ID}"
+          echo "UPLOAD_TO_TESTFLIGHT_OK"
+
+      - name: 7. Xuất bản tệp cài đặt IPA lên GitHub Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: IT-Service-and-Assets-iOS-IPA
           path: build/*.ipa
           retention-days: 30
 
-      - name: 7. Tạo GitHub Release đính kèm tệp IPA
+      - name: 8. Tạo GitHub Release đính kèm tệp IPA
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
@@ -101,3 +176,9 @@ jobs:
           tag_name: v${{ env.APP_VERSION }}
           draft: false
           prerelease: false
+
+      - name: 9. Dọn dẹp Keychain & khóa tạm
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
+          rm -rf ~/.appstoreconnect/private_keys ~/Library/MobileDevice/Provisioning\ Profiles
