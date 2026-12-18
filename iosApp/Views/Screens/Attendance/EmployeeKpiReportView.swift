@@ -17,6 +17,13 @@ public struct EmployeeKpiRow: Identifiable {
     public var p1OnTimeRate: Double = 100.0
     public var p2OnTimeCount: Int = 0
     public var p2OnTimeRate: Double = 100.0
+    public var p3Rate: Double = 100.0
+    public var p4Rate: Double = 100.0
+    public var p3FaultCount: Int = 0
+    public var p4FaultCount: Int = 0
+    public var teamP3FaultCount: Int = 0
+    public var teamP4FaultCount: Int = 0
+    public var isTeamLeader: Bool = false
     public var completedTickets: Int = 0
     public var csatRatedCount: Int = 0
     public var csatRatedRate: Double = 0.0
@@ -528,22 +535,26 @@ public struct EmployeeKpiReportView: View {
                     detailRow("Email / SĐT", row.phone.isEmpty ? row.email : "\(row.email) • \(row.phone)")
                     detailRow("Đơn vị / Khu vực", "\(row.donVi) • \(row.maKhuVuc)")
 
-                    detailTitle("2. Ticket & SLA (P1 15% + P2 35%)")
+                    detailTitle("2. Ticket & SLA (P1 20% + P2 theo bậc 40%)")
                     detailRow("Tổng phiếu / Hoàn thành", "\(row.totalTickets) phiếu (Hoàn thành: \(row.completedTickets))")
                     detailRow("Phân loại sự cố", "P.cứng: \(row.hardwareCount) • P.mềm: \(row.softwareCount) • Mạng: \(row.networkCount) • Khác: \(row.otherCount)")
-                    detailRow("SLA Phản hồi P1 (≤30p)", "\(row.p1OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p1OnTimeRate)))")
-                    detailRow("SLA Xử lý P2", "\(row.p2OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p2OnTimeRate)))")
+                    detailRow("SLA Tiếp nhận P1 (≤30p • 20%)", "\(row.p1OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p1OnTimeRate)))")
+                    detailRow("SLA Xử lý P2 (1/0.5/0.25/0 • 40%)", "\(row.p2OnTimeCount)/\(row.totalTickets) (\(String(format: "%.1f%%", row.p2OnTimeRate)))")
 
-                    detailTitle("3. Chất lượng CSAT (25%)")
+                    detailTitle("3. Chất lượng CSAT (20%)")
                     detailRow("Lượt đánh giá", "\(row.csatRatedCount) phiếu (\(String(format: "%.1f%%", row.csatRatedRate)))")
                     detailRow("Điểm sao TB / Hài lòng", String(format: "%.2f ★ (%.1f%%)", row.csatAvgScore, row.csatSatisfactionRate))
 
-                    detailTitle("4. Chấm công & Kỷ luật (15%)")
-                    detailRow("Ngày công thực tế", "\(row.actualWorkDays) ngày")
-                    detailRow("Đi muộn / Về sớm", "Đi muộn: \(row.lateCount) • Về sớm: \(row.earlyLeaveCount)")
-                    detailRow("Vi phạm giám sát", row.isExempted ? "\(row.offlineViolationsCount) lần (Đã miễn trừ)" : "\(row.effectiveViolationsCount) lần")
+                    detailTitle("4. Quản trị Mạng P3 (10%) & Thiết bị P4 (10%)")
+                    detailRow("P3 Hệ thống Mạng (10%)", String(format: "%.1f%% (Lỗi cá nhân: %d%@)", row.p3Rate, row.p3FaultCount, row.isTeamLeader ? " • Nhóm: \(row.teamP3FaultCount)" : ""))
+                    detailRow("P4 Thiết bị / Vi tính (10%)", String(format: "%.1f%% (Lỗi cá nhân: %d%@)", row.p4Rate, row.p4FaultCount, row.isTeamLeader ? " • Nhóm: \(row.teamP4FaultCount)" : ""))
+                    if row.isTeamLeader {
+                        detailRow("Tỷ trọng Trưởng cụm / Nhóm", "60% cá nhân + 40% cụm/nhóm")
+                    }
 
-                    detailTitle("5. Di chuyển & Công tác phí (10%)")
+                    detailTitle("5. Chấm công & Công tác phí (Tham chiếu)")
+                    detailRow("Ngày công / Đi muộn / Về sớm", "\(row.actualWorkDays) ngày • Muộn: \(row.lateCount) • Sớm: \(row.earlyLeaveCount)")
+                    detailRow("Vi phạm giám sát", row.isExempted ? "\(row.offlineViolationsCount) lần (Đã miễn trừ)" : "\(row.effectiveViolationsCount) lần")
                     detailRow("Chuyến Onsite / Quãng đường", "\(row.onsiteTripsCount) chuyến • \(String(format: "%.1f", row.totalDistanceKm)) km")
                     detailRow("Tổng công tác phí", formatCurrency(row.totalExpenseAmount))
                 }
@@ -684,6 +695,13 @@ public struct EmployeeKpiReportView: View {
                     p1OnTimeRate: (o["p1OnTimeRate"] as? NSNumber)?.doubleValue ?? 100.0,
                     p2OnTimeCount: (o["p2OnTimeCount"] as? NSNumber)?.intValue ?? 0,
                     p2OnTimeRate: (o["p2OnTimeRate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    p3Rate: (o["p3Rate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    p4Rate: (o["p4Rate"] as? NSNumber)?.doubleValue ?? 100.0,
+                    p3FaultCount: (o["p3FaultCount"] as? NSNumber)?.intValue ?? 0,
+                    p4FaultCount: (o["p4FaultCount"] as? NSNumber)?.intValue ?? 0,
+                    teamP3FaultCount: (o["teamP3FaultCount"] as? NSNumber)?.intValue ?? 0,
+                    teamP4FaultCount: (o["teamP4FaultCount"] as? NSNumber)?.intValue ?? 0,
+                    isTeamLeader: (o["isTeamLeader"] as? Bool) ?? false,
                     completedTickets: (o["completedTickets"] as? NSNumber)?.intValue ?? 0,
                     csatRatedCount: (o["csatRatedCount"] as? NSNumber)?.intValue ?? 0,
                     csatRatedRate: (o["csatRatedRate"] as? NSNumber)?.doubleValue ?? 0.0,
@@ -1206,7 +1224,7 @@ public struct EmployeeKpiReportView: View {
     private func exportCsv() {
         guard !visibleItems.isEmpty else { return }
         func esc(_ s: String) -> String { "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-        var csv = "\u{FEFF}STT,Mã NV,Họ và tên,Email,Đơn vị,Khu vực,Phòng ban,Nhóm vai trò,Tổng phiếu,Phần cứng,Phần mềm,Mạng,Khác,Hoàn thành,P1 đúng hạn,Tỷ lệ P1 (%),P2 đúng hạn,Tỷ lệ P2 (%),Phiếu đánh giá,Tỷ lệ đánh giá (%),CSAT TB (sao),Hài lòng (%),Ngày công,Đi muộn,Về sớm,Vi phạm,Số chuyến Onsite,Quãng đường (km),Công tác phí (VNĐ),Điểm KPI (%),Xếp loại\n"
+        var csv = "\u{FEFF}STT,Mã NV,Họ và tên,Email,Đơn vị,Khu vực,Phòng ban,Nhóm vai trò,Tổng phiếu,Phần cứng,Phần mềm,Mạng,Khác,Hoàn thành,P1 đúng hạn,Tỷ lệ P1 (%),P2 đúng hạn,Tỷ lệ P2 (%),P3 Mạng (%),P4 Thiết bị (%),Phiếu đánh giá,Tỷ lệ đánh giá (%),CSAT TB (sao),Hài lòng (%),Ngày công,Đi muộn,Về sớm,Vi phạm,Số chuyến Onsite,Quãng đường (km),Công tác phí (VNĐ),Điểm KPI (%),Xếp loại\n"
         for (idx, it) in visibleItems.enumerated() {
             csv += [
                 "\(idx + 1)",
@@ -1216,7 +1234,7 @@ public struct EmployeeKpiReportView: View {
                 esc(it.donVi),
                 esc(it.maKhuVuc),
                 esc(it.departmentName),
-                esc(it.roleGroup == "SPECIALIST" ? "Chuyên viên" : "KTV"),
+                esc(it.roleGroup == "SPECIALIST" ? "Chuyên viên" : (it.isTeamLeader ? "Trưởng cụm/nhóm" : "KTV")),
                 "\(it.totalTickets)",
                 "\(it.hardwareCount)",
                 "\(it.softwareCount)",
@@ -1227,6 +1245,8 @@ public struct EmployeeKpiReportView: View {
                 String(format: "%.1f", it.p1OnTimeRate),
                 "\(it.p2OnTimeCount)",
                 String(format: "%.1f", it.p2OnTimeRate),
+                String(format: "%.1f", it.p3Rate),
+                String(format: "%.1f", it.p4Rate),
                 "\(it.csatRatedCount)",
                 String(format: "%.1f", it.csatRatedRate),
                 String(format: "%.2f", it.csatAvgScore),
