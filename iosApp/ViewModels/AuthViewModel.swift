@@ -192,9 +192,9 @@ public class AuthViewModel: ObservableObject {
         UserDefaults.standard.set(rememberPassword, forKey: "saved_remember_password")
         UserDefaults.standard.set(currentUser?.email, forKey: "saved_auth_email")
         UserDefaults.standard.set(currentCompanyId, forKey: "saved_auth_company_id")
-        AppDelegate.uploadCachedApnsTokenIfPossible()
         UserDefaults.standard.set(currentIdToken, forKey: "saved_auth_token")
         UserDefaults.standard.set(currentRefreshToken, forKey: "saved_auth_refresh_token")
+        AppDelegate.uploadCachedApnsTokenIfPossible()
         if rememberPassword {
             KeychainHelper.save(key: "saved_auth_password", data: password)
         } else {

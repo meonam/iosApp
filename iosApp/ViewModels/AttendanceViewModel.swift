@@ -291,6 +291,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.fetchTravelExpenseConfig()
                 } else if lower.contains("shift_schedules") {
                     self.fetchWeeklyShiftSchedule()
+                } else if lower.contains("attendance") {
+                    self.fetchTodayAttendance()
+                    self.fetchUserMonthAttendanceCount()
+                } else if lower.contains("overtime_requests") {
+                    self.fetchMyApprovedOtToday()
                 }
             }
         }

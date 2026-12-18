@@ -440,11 +440,16 @@ public class AuthService {
             throw NSError(domain: "AuthService", code: 500, userInfo: [NSLocalizedDescriptionKey: "Dữ liệu phiên không hợp lệ"])
         }
 
+        let canonicalEmail = ((json["email"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let resolvedEmail = canonicalEmail.isEmpty ? cleanEmail : canonicalEmail
+
         return AuthSession(
             idToken: idToken,
             refreshToken: refreshToken,
             localId: localId,
-            email: cleanEmail,
+            email: resolvedEmail,
             user: nil
         )
     }

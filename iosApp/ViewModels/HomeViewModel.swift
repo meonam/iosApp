@@ -101,7 +101,8 @@ public class HomeViewModel: ObservableObject {
                 lower.hasSuffix("/config") ||
                 lower == "config" ||
                 lower == "companies" ||
-                lower.contains("notifications")
+                lower.contains("notifications") ||
+                lower.contains("support_tickets")
             guard isRelevant else { return }
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
@@ -112,6 +113,10 @@ public class HomeViewModel: ObservableObject {
                 let now = Date()
                 if now.timeIntervalSince(self.lastSseRefreshAt) < 0.4 { return }
                 self.lastSseRefreshAt = now
+                if lower.contains("support_tickets") {
+                    await self.fetchOpenTickets()
+                    return
+                }
                 await self.fetchCompanyBanner()
                 await self.fetchGlobalControls()
                 await self.fetchSystemToggleConfig()

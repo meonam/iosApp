@@ -720,13 +720,12 @@ public struct SystemNotificationsView: View {
             let newReadBy = notifications[idx].readBy
             guard !cleanComp.isEmpty else { return }
 
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/notifications/\(id)?updateMask.fieldPaths=readBy&updateMask.fieldPaths=isRead"
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/notifications/\(id)?updateMask.fieldPaths=readBy"
             guard let url = URL(string: urlStr) else { return }
 
             let body: [String: Any] = [
                 "fields": [
-                    "readBy": DatabaseHelper.valueToFirestore(newReadBy),
-                    "isRead": ["booleanValue": true]
+                    "readBy": DatabaseHelper.valueToFirestore(newReadBy)
                 ]
             ]
 
