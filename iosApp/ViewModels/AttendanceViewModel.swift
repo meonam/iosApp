@@ -1230,6 +1230,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 if cfg.nightCheckInTime.isEmpty { cfg.nightCheckInTime = "22:00" }
                 cfg.nightCheckOutTime = DatabaseHelper.getString(fields["nightCheckOutTime"] as? [String: Any])
                 if cfg.nightCheckOutTime.isEmpty { cfg.nightCheckOutTime = "06:00" }
+                cfg.enableNightShiftTab = (fields["enableNightShiftTab"] as? [String: Any])?["booleanValue"] as? Bool ?? false
 
                 let lateM = DatabaseHelper.getInt(fields["maxCheckInLateMinutes"] as? [String: Any])
                 cfg.maxCheckInLateMinutes = fields["maxCheckInLateMinutes"] != nil ? max(0, lateM) : 15
@@ -1272,8 +1273,18 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.cfgDeductHcLunchBreak = cfg.deductHcLunchBreak
                     self.cfgHcLunchStart = cfg.hcLunchStart
                     self.cfgHcLunchEnd = cfg.hcLunchEnd
+                    let activeShiftUpper = (self.todayRecord?.shiftType ?? "").uppercased()
+                    let isActiveNight = self.todayRecord?.isCheckedIn == true &&
+                        self.todayRecord?.isCheckedOut != true &&
+                        (activeShiftUpper == "NIGHT" || activeShiftUpper == "SHIFT_3")
+                    let schedUpper = self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    let isScheduledNight = ["D", "Đ", "NIGHT", "CA3", "SHIFT_3"].contains(schedUpper)
+                    if !cfg.enableNightShiftTab && !isActiveNight && !isScheduledNight &&
+                        (self.selectedShiftType == "NIGHT" || self.selectedShiftType == "SHIFT_3") {
+                        self.selectedShiftType = "SHIFT_2"
+                    }
                     self.isGeofenceExempt = cfg.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) ||
-                        self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
+                        schedUpper == "CT"
                     if let loc = self.currentLocation {
                         self.calculateGeofenceDistance(loc: loc)
                     }
@@ -3417,6 +3428,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if cfg.nightCheckInTime.isEmpty { cfg.nightCheckInTime = "22:00" }
             cfg.nightCheckOutTime = DatabaseHelper.getString(fields["nightCheckOutTime"] as? [String: Any])
             if cfg.nightCheckOutTime.isEmpty { cfg.nightCheckOutTime = "06:00" }
+            cfg.enableNightShiftTab = (fields["enableNightShiftTab"] as? [String: Any])?["booleanValue"] as? Bool ?? false
 
             let lateM = DatabaseHelper.getInt(fields["maxCheckInLateMinutes"] as? [String: Any])
             cfg.maxCheckInLateMinutes = fields["maxCheckInLateMinutes"] != nil ? max(0, lateM) : 15
@@ -3499,6 +3511,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "shift1CheckInTime", "shift1CheckOutTime",
                 "shift2CheckInTime", "shift2CheckOutTime",
                 "nightCheckInTime", "nightCheckOutTime",
+                "enableNightShiftTab",
                 "maxCheckInLateMinutes", "geofenceRadiusMeters",
                 "targetAddress", "checkInLocationsJson",
                 "geofenceExemptClustersJson", "geofenceExemptEmailsJson",
@@ -3540,6 +3553,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 "shift2CheckOutTime": ["stringValue": cfgShift2CheckOut],
                 "nightCheckInTime": ["stringValue": cfgNightCheckIn],
                 "nightCheckOutTime": ["stringValue": cfgNightCheckOut],
+                "enableNightShiftTab": ["booleanValue": self.travelConfig.enableNightShiftTab],
                 "maxCheckInLateMinutes": ["integerValue": String(maxLate)],
                 "geofenceRadiusMeters": ["doubleValue": geofenceR],
                 "targetAddress": ["stringValue": cfgTargetAddress],

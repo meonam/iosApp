@@ -31,6 +31,7 @@ public struct SystemSettingsView: View {
     @State private var shift2CheckOutTime: String = "22:00"
     @State private var nightCheckInTime: String = "22:00"
     @State private var nightCheckOutTime: String = "06:00"
+    @State private var enableNightShiftTab: Bool = false
 
     // Mốc GPS & Trụ sở
     @State private var targetAddress: String = ""
@@ -368,6 +369,12 @@ public struct SystemSettingsView: View {
                         TextField("06:00", text: $nightCheckOutTime).textFieldStyle(RoundedBorderTextFieldStyle()).frame(width: 65)
                         Spacer()
                     }
+                    Toggle(isOn: $enableNightShiftTab) {
+                        Text("Hiện tab Ca 3 trên App chấm công")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(Color.appTextPrimary)
+                    }
+                    .tint(Color(hex: "#7C3AED"))
                 }
                 .padding(10)
                 .background(Color.appSurfaceVariant)
@@ -930,6 +937,7 @@ public struct SystemSettingsView: View {
                     if !nIn.isEmpty { self.nightCheckInTime = nIn }
                     let nOut = DatabaseHelper.getString(fields["nightCheckOutTime"] as? [String: Any])
                     if !nOut.isEmpty { self.nightCheckOutTime = nOut }
+                    self.enableNightShiftTab = (fields["enableNightShiftTab"] as? [String: Any])?["booleanValue"] as? Bool ?? false
 
                     let lateM = DatabaseHelper.getInt(fields["maxCheckInLateMinutes"] as? [String: Any])
                     if lateM > 0 { self.lateThresholdMinutes = lateM }
@@ -1123,6 +1131,7 @@ public struct SystemSettingsView: View {
                     "shift2CheckOutTime": ["stringValue": shift2CheckOutTime],
                     "nightCheckInTime": ["stringValue": nightCheckInTime],
                     "nightCheckOutTime": ["stringValue": nightCheckOutTime],
+                    "enableNightShiftTab": ["booleanValue": enableNightShiftTab],
                     "maxCheckInLateMinutes": ["integerValue": String(lateThresholdMinutes)],
                     "geofenceRadiusMeters": ["doubleValue": Double(gpsRadius)],
                     "arrivalRadiusMeters": ["doubleValue": Double(arrivalRadius)],

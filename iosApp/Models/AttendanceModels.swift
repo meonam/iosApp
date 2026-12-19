@@ -33,6 +33,7 @@ public struct TravelExpenseConfig: Codable {
     public var shift2CheckOutTime: String = "22:00"
     public var nightCheckInTime: String = "22:00"
     public var nightCheckOutTime: String = "06:00"
+    public var enableNightShiftTab: Bool = false
     public var maxCheckInLateMinutes: Int = 15
     public var geofenceRadiusMeters: Double = 250.0
     public var arrivalRadiusMeters: Double = 150.0
@@ -69,6 +70,7 @@ public struct TravelExpenseConfig: Codable {
         shift2CheckOutTime: String = "22:00",
         nightCheckInTime: String = "22:00",
         nightCheckOutTime: String = "06:00",
+        enableNightShiftTab: Bool = false,
         maxCheckInLateMinutes: Int = 15,
         geofenceRadiusMeters: Double = 250.0,
         arrivalRadiusMeters: Double = 150.0,
@@ -104,6 +106,7 @@ public struct TravelExpenseConfig: Codable {
         self.shift2CheckOutTime = shift2CheckOutTime
         self.nightCheckInTime = nightCheckInTime
         self.nightCheckOutTime = nightCheckOutTime
+        self.enableNightShiftTab = enableNightShiftTab
         self.maxCheckInLateMinutes = maxCheckInLateMinutes
         self.geofenceRadiusMeters = geofenceRadiusMeters
         self.arrivalRadiusMeters = arrivalRadiusMeters

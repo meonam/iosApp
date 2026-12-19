@@ -607,8 +607,8 @@ public struct AttendanceCheckInView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
     }
 
-    // Tạm ẩn tab Ca 3 (Ca đêm) vì ban đêm dùng lịch OT; đồng bộ 1 nguồn với AttendanceViewModel.showNightShiftTab
-    private let showNightShiftTab: Bool = AttendanceViewModel.showNightShiftTab
+    // Bật/tắt tab Ca 3 realtime theo cấu hình từ Web Admin (mặc định tắt vì ban đêm dùng lịch OT)
+    private var showNightShiftTab: Bool { viewModel.travelConfig.enableNightShiftTab }
 
     private var compactShiftBar: some View {
         let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
@@ -617,7 +617,13 @@ public struct AttendanceCheckInView: View {
             ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
             ("SHIFT_2", "Ca 2", Color(hex: "#2563EB"))
         ]
-        if showNightShiftTab || viewModel.selectedShiftType == "NIGHT" || viewModel.selectedShiftType == "SHIFT_3" {
+        let activeShiftUpper = (viewModel.todayRecord?.shiftType ?? "").uppercased()
+        let isActiveNight = viewModel.todayRecord?.isCheckedIn == true &&
+            viewModel.todayRecord?.isCheckedOut != true &&
+            (activeShiftUpper == "NIGHT" || activeShiftUpper == "SHIFT_3")
+        let schedUpper = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isScheduledNight = ["D", "Đ", "NIGHT", "CA3", "SHIFT_3"].contains(schedUpper)
+        if showNightShiftTab || isActiveNight || isScheduledNight {
             pills.append(("NIGHT", "Ca 3", Color(hex: "#7C3AED")))
         }
         return HStack(spacing: 6) {
