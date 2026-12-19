@@ -964,7 +964,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             return false
         }
 
-        if travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) {
+        if travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) ||
+           self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT" {
             self.isGeofenceExempt = true
             return true
         }
@@ -1264,7 +1265,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.cfgDeductHcLunchBreak = cfg.deductHcLunchBreak
                     self.cfgHcLunchStart = cfg.hcLunchStart
                     self.cfgHcLunchEnd = cfg.hcLunchEnd
-                    self.isGeofenceExempt = cfg.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc)
+                    self.isGeofenceExempt = cfg.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) ||
+                        self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
                     if let loc = self.currentLocation {
                         self.calculateGeofenceDistance(loc: loc)
                     }
@@ -1457,6 +1459,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         case ShiftCode.HANH_CHANH, ShiftCode.CONG_TAC, ShiftCode.HOP:
                             self.selectedShiftType = "HC"
                             self.isScheduledOffDay = false
+                            if foundCode == ShiftCode.CONG_TAC {
+                                self.isGeofenceExempt = true
+                            }
                         case ShiftCode.SANG_T7:
                             self.selectedShiftType = "T7"
                             self.isScheduledOffDay = false

@@ -28,7 +28,7 @@ public struct ShiftCode {
     public static let NGHI_LE = nghiLe
 
     public static let allCodes: [String] = [
-        sang, chieu, nghiCa, phep, hanhChanh, sangT7, hop, nghiMat, nghiLe
+        sang, chieu, nghiCa, congTac, phep, hanhChanh, sangT7, hop, nghiMat, nghiLe
     ]
 
     public static func label(_ code: String) -> String {
