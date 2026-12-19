@@ -3841,11 +3841,25 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        var cleanHtml = html
+        let sigPatterns = [
+            "<div\\b[^>]*\\bid=[\"']?(?:Signature|ms-outlook-mobile-signature|appendonsend)[\"']?[^>]*>[\\s\\S]*",
+            "<div\\b[^>]*\\bdata-signature-name=[\"'][^\"']*[\"'][^>]*>[\\s\\S]*",
+            "<div\\b[^>]*\\bclass=[\"'][^\"']*(?:gmail_signature|moz-signature|outlook-signature)[^\"']*[\"'][^>]*>[\\s\\S]*",
+            "<table\\b[^>]*\\bclass=[\"'][^\"']*signature[^\"']*[\"'][^>]*>[\\s\\S]*"
+        ]
+        for pat in sigPatterns {
+            if let range = cleanHtml.range(of: pat, options: [.regularExpression, .caseInsensitive]),
+               range.lowerBound > cleanHtml.startIndex {
+                let candidate = String(cleanHtml[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !candidate.isEmpty { cleanHtml = candidate }
+            }
+        }
         let wrapped = """
         <!DOCTYPE html><html><head><meta charset="utf-8"/>
         <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
         <style>body{margin:12px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}table{max-width:100%;border-collapse:collapse;}</style>
-        </head><body>\(html)</body></html>
+        </head><body>\(cleanHtml)</body></html>
         """
         uiView.loadHTMLString(wrapped, baseURL: nil)
     }
