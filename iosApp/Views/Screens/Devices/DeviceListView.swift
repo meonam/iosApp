@@ -14,7 +14,6 @@ public struct DeviceListView: View {
     @State private var selectedDeviceForDetail: String? = nil
     @State private var selectedDeviceForHistory: String? = nil
     @State private var showScanner: Bool = false
-    @State private var showCoachMark: Bool = false
 
     // Edit Dialog State
     @State private var showEditDialog: Bool = false
@@ -148,15 +147,6 @@ public struct DeviceListView: View {
                                         .frame(width: 40, height: 40)
                                         .contentShape(Rectangle())
                                 }
-                            }
-
-                            // Action 4: Hướng dẫn
-                            Button(action: { showCoachMark = true }) {
-                                Image(systemName: "lightbulb.fill")
-                                    .font(.system(size: 17))
-                                    .foregroundColor(Color(hex: "#FBBF24"))
-                                    .frame(width: 40, height: 40)
-                                    .contentShape(Rectangle())
                             }
                         }
                         .padding(.horizontal, 10)

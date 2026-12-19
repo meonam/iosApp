@@ -332,12 +332,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         currentDateString = rawDateStr.prefix(1).capitalized + rawDateStr.dropFirst()
     }
 
+    // Tạm ẩn tab Ca 3 (Ca đêm) vì ban đêm dùng lịch OT; bật lại bằng cách đổi thành true khi cần
+    public static let showNightShiftTab: Bool = false
+
     // MARK: - AUTO DETECT CA (ĐỒNG BỘ ANDROID AttendanceCheckInScreen.kt)
     public static func autoDetectShiftType() -> String {
         let hour = Calendar.current.component(.hour, from: Date())
         if hour >= 6 && hour <= 12 { return "HC" }
         else if hour >= 13 && hour <= 20 { return "SHIFT_2" }
-        else { return "NIGHT" }
+        else { return showNightShiftTab ? "NIGHT" : "SHIFT_2" }
     }
 
     // MARK: - GPS & LOCATION (ĐỒNG BỘ ĐỘ CHÍNH XÁC CAO & REVERSE GEOCODING ĐẦY ĐỦ 1:1 ANDROID)

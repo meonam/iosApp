@@ -8,7 +8,6 @@ public struct AttendanceCheckInView: View {
     public var onNavigateToHistory: (() -> Void)? = nil
     public var onNavigateToReport: (() -> Void)? = nil
 
-    @State private var showGuideDialog = false
     @State private var showGpsDetailSheet = false
     @State private var showNoteSheet = false
     @State private var isPulsing = false
@@ -129,11 +128,6 @@ public struct AttendanceCheckInView: View {
                 if let mismatch = viewModel.deviceMismatchError {
                     deviceMismatchAlertDialog(boundDevice: mismatch.boundDevice, currentDevice: mismatch.currentDevice)
                 }
-
-                // HƯỚNG DẪN DIALOG
-                if showGuideDialog {
-                    guideDialog
-                }
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -185,14 +179,6 @@ public struct AttendanceCheckInView: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                 Spacer(minLength: 4)
-
-                // Nút Hướng dẫn
-                Button(action: { showGuideDialog = true }) {
-                    Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(Color(hex: "#FBBF24"))
-                }
-                .frame(width: 34, height: 34)
 
                 // Nút Xin đổi thiết bị chấm công
                 Button(action: {
@@ -621,8 +607,8 @@ public struct AttendanceCheckInView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
     }
 
-    // Tạm ẩn tab Ca 3 (Ca đêm) vì ban đêm dùng lịch OT; bật lại bằng cách đổi thành true khi cần
-    private let showNightShiftTab: Bool = false
+    // Tạm ẩn tab Ca 3 (Ca đêm) vì ban đêm dùng lịch OT; đồng bộ 1 nguồn với AttendanceViewModel.showNightShiftTab
+    private let showNightShiftTab: Bool = AttendanceViewModel.showNightShiftTab
 
     private var compactShiftBar: some View {
         let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
@@ -815,11 +801,11 @@ public struct AttendanceCheckInView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(viewModel.onsiteReturnedToday ? "✅ Đã xong Onsite • Về Hub" : "📍 Đang Onsite: \(shortOnsite)")
                     .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(viewModel.onsiteReturnedToday ? Color(hex: "#065F46") : Color(hex: "#0F766E"))
+                    .foregroundColor(viewModel.onsiteReturnedToday ? Color(hex: "#10B981") : Color(hex: "#14B8A6"))
                     .lineLimit(1)
                 Text(viewModel.onsiteReturnedToday ? "Đã mở lại điều phối ticket tự động" : "Tạm ngưng nhận ticket tự động • Bấm khi về Hub")
                     .font(.system(size: 9.5))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(Color.appTextSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -838,7 +824,7 @@ public struct AttendanceCheckInView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(viewModel.onsiteReturnedToday ? Color(hex: "#ECFDF5") : Color(hex: "#F0FDFA"))
+        .background((viewModel.onsiteReturnedToday ? Color(hex: "#10B981") : Color(hex: "#14B8A6")).opacity(0.14))
         .cornerRadius(12)
         .overlay(
             RoundedRectangle(cornerRadius: 12)
@@ -2011,61 +1997,6 @@ public struct AttendanceCheckInView: View {
         }
     }
 
-    // MARK: - GUIDE DIALOG
-    private var guideDialog: some View {
-        ZStack {
-            Color.black.opacity(0.5).ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("💡 Hướng Dẫn Điểm Danh Chấm Công")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(Color.appTextPrimary)
-                    Spacer()
-                    Button(action: { showGuideDialog = false }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.gray)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    guideRow(step: "1", title: "Cập nhật tọa độ GPS", desc: "Hệ thống tự động kiểm tra khoảng cách đến nơi làm việc quy định.")
-                    guideRow(step: "2", title: "Kiểm tra ca làm việc", desc: "Ca làm việc được tự động điền theo Lịch Phân Ca tuần hoặc gợi ý theo giờ thực tế.")
-                    guideRow(step: "3", title: "Check-in khi vào ca", desc: "Bấm 'Check-in' để lưu mốc giờ bắt đầu và vị trí.")
-                    guideRow(step: "4", title: "Check-out khi tan ca", desc: "Bấm 'Check-out' để chốt giờ tan ca và tính toán tổng số giờ làm việc thực tế.")
-                }
-
-                Button(action: { showGuideDialog = false }) {
-                    Text("Đã hiểu")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(Color.appPrimary)
-                        .cornerRadius(8)
-                }
-            }
-            .padding(20)
-            .background(Color.appSurface)
-            .cornerRadius(16)
-            .padding(.horizontal, 24)
-        }
-    }
-
-    private func guideRow(step: String, title: String, desc: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            ZStack {
-                Circle().fill(Color.appPrimary).frame(width: 22, height: 22)
-                Text(step).font(.system(size: 11, weight: .bold)).foregroundColor(.white)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .bold)).foregroundColor(Color.appTextPrimary)
-                Text(desc).font(.system(size: 12)).foregroundColor(Color.appTextSecondary)
-            }
-        }
-    }
-
     // MARK: - RESTRICTED ACCESS VIEW
     private var restrictedAccessView: some View {
         VStack(spacing: 16) {
@@ -2235,7 +2166,7 @@ public struct AttendanceCheckInView: View {
                 }
             }
             .padding(20)
-            .background(Color.white)
+            .background(Color.appSurface)
             .cornerRadius(16)
             .shadow(color: .black.opacity(0.2), radius: 16, x: 0, y: 8)
             .padding(.horizontal, 28)
@@ -2247,16 +2178,16 @@ public struct AttendanceCheckInView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Thiết bị hiện tại: \(viewModel.currentDeviceName)")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(Color(hex: "#0369A1"))
+                    .foregroundColor(Color(hex: "#0284C7"))
 
                 Text("Khống chế chống gửi lặp: tối đa 2 lần/30 ngày, cách nhau ≥ 7 ngày, khóa chờ 24h nếu bị từ chối và khóa nguội 24h trên máy cũ.")
                     .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#64748B"))
+                    .foregroundColor(Color.appTextSecondary)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Lý do đổi thiết bị (tối thiểu 10 ký tự) *")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Color(hex: "#334155"))
+                        .foregroundColor(Color.appTextPrimary)
                     TextEditor(text: $deviceChangeReason)
                         .frame(minHeight: 90, maxHeight: 140)
                         .padding(8)

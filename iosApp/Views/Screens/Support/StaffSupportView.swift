@@ -582,7 +582,7 @@ public struct CreateTicketSheetView: View {
             VStack(spacing: 0) {
                 // Segment Step Header
                 HStack(spacing: 8) {
-                    stepHeaderPill(title: "1. Thiết bị & Phân loại", step: 0)
+                    stepHeaderPill(title: "1. Phân loại", step: 0)
                     stepHeaderPill(title: "2. Chi tiết sự cố", step: 1)
                 }
                 .padding(.horizontal, 14)
@@ -945,48 +945,7 @@ public struct CreateTicketSheetView: View {
                 }
                 // Đã tách biệt Hỗ trợ trực tuyến & Quản lý Thiết bị: bỏ mục nhập thiết bị khi gửi yêu cầu hỗ trợ
             }
-
-            Section(header: HStack {
-                Text("Thông tin liên hệ (*)")
-                Spacer()
-                HStack(spacing: 3) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 8))
-                    Text("Cố định tài khoản")
-                        .font(.system(size: 9.5, weight: .semibold))
-                }
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Color(.tertiarySystemFill))
-                .cornerRadius(5)
-            }) {
-                // Đã ẩn mục Đơn vị / Chi nhánh cố định tài khoản để form gọn gàng (tự gắn ngầm donVi + fallback GPS nếu trống)
-
-                // Số điện thoại liên hệ (Cố định tài khoản)
-                HStack(spacing: 8) {
-                    Image(systemName: "phone.fill")
-                        .foregroundColor(Color(hex: "#10B981"))
-                        .font(.system(size: 13))
-                        .frame(width: 20)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Số điện thoại liên hệ")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                        Text(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Chưa có SĐT đăng ký trong hồ sơ" : phone)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .primary)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(hex: "#94A3B8"))
-                }
-                .padding(.vertical, 2)
-            }
+            // Đã ẩn mục "Thông tin liên hệ (*)" trên giao diện tạo phiếu (tự động gắn ngầm phone & donVi từ hồ sơ tài khoản khi gửi)
         }
     }
 

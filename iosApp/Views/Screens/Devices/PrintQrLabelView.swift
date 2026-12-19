@@ -201,7 +201,6 @@ public struct PrintQrLabelView: View {
     @State private var showStatusPicker: Bool = false
     @State private var showPaperSizePicker: Bool = false
     @State private var showReportTitlePicker: Bool = false
-    @State private var showCoachMarks: Bool = false
     @State private var showHtmlPreview: Bool = false
     @State private var inAppPreviewHtml: String = ""
     @State private var inAppPreviewTitle: String = ""
@@ -422,9 +421,6 @@ public struct PrintQrLabelView: View {
                     }
                 )
             }
-            .sheet(isPresented: $showCoachMarks) {
-                CoachMarksGuideSheet()
-            }
             .sheet(isPresented: $showHtmlPreview) {
                 InAppReportPreviewSheet(
                     title: inAppPreviewTitle,
@@ -462,16 +458,7 @@ public struct PrintQrLabelView: View {
 
                 Spacer()
 
-                // Actions 5 icons:
-                // 1. Lightbulb (Hướng dẫn)
-                Button(action: { showCoachMarks = true }) {
-                    Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(Color(hex: "#FBBF24"))
-                        .frame(width: 32, height: 32)
-                }
-
-                // 2. Tab 0: QR Code
+                // Tab 0: QR Code
                 Button(action: { withAnimation { selectedTab = 0 } }) {
                     Image(systemName: "qrcode")
                         .font(.system(size: 16, weight: selectedTab == 0 ? .bold : .regular))
@@ -2141,80 +2128,6 @@ struct ReportTemplatePickerSheet: View {
                 }
             }
             .padding(.vertical, 2)
-        }
-    }
-}
-
-// MARK: - CoachMarksGuideSheet (CẨM NANG HƯỚNG DẪN 5 BƯỚC IN ẤN TƯƠNG ĐỒNG ANDROID)
-struct CoachMarksGuideSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    private let steps: [(String, String, String)] = [
-        ("4 Phân Hệ In & Xuất Báo Cáo 📑", "Chuyển đổi giữa: In tem QR máy in cuộn/A4, In biên bản phiếu thu/xuất, Xuất file Excel/PDF và Chia sẻ tài liệu.", "doc.badge.gearshape.fill"),
-        ("Bộ Lọc Thiết Bị In Tem 🔍", "Lọc nhanh danh sách thiết bị cần in theo Đơn vị, Phòng ban trực thuộc hoặc Trạng thái (Sử dụng, Hỏng, Bảo hành).", "line.3.horizontal.decrease.circle.fill"),
-        ("Chọn Khổ Tem Chuẩn Đa Năng 🏷️", "Hỗ trợ khổ tem cuộn nhiệt (Datamax, Zebra, Xprinter...) và khổ decal giấy tờ A4 Tomy văn phòng phổ biến.", "tag.fill"),
-        ("Xem Trước & Ra Lệnh In 🖨️", "Bấm In tem ngay qua AirPrint / PrintManager hoặc Xem trước hình ảnh tem nhãn trước khi in hàng loạt.", "printer.fill"),
-        ("Xem Lại Hướng Dẫn 💡", "Nhấn biểu tượng bóng đèn trên thanh tiêu đề để mở lại cẩm nang hướng dẫn in ấn bất cứ lúc nào.", "lightbulb.fill")
-    ]
-
-    var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("CẨM NANG HƯỚNG DẪN IN ẤN & XUẤT BÁO CÁO")
-                        .font(.system(size: 14, weight: .black))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
-                        .padding(.bottom, 4)
-
-                    ForEach(0..<steps.count, id: \.self) { i in
-                        let step = steps[i]
-                        HStack(alignment: .top, spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color.appPrimaryPink.opacity(0.12))
-                                    .frame(width: 38, height: 38)
-                                Image(systemName: step.2)
-                                    .font(.system(size: 16))
-                                    .foregroundColor(Color.appPrimaryPink)
-                            }
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("\(i + 1). \(step.0)")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(Color.appTextPrimary)
-                                Text(step.1)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(Color.appTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .padding(10)
-                        .background(Color.appSurface)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
-                    }
-
-                    Button(action: { dismiss() }) {
-                        Text("Đã Hiểu / Đóng Hướng Dẫn")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(Color.appPrimaryPink)
-                            .cornerRadius(10)
-                    }
-                    .padding(.top, 10)
-                }
-                .padding(16)
-            }
-            .navigationTitle("Hướng Dẫn")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Đóng") { dismiss() }
-                        .foregroundColor(Color.appPrimaryPink)
-                }
-            }
         }
     }
 }

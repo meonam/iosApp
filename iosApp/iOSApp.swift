@@ -30,6 +30,12 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             .font: UIFont.boldSystemFont(ofSize: 16)
         ]
         navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        let whiteBtnAppearance = UIBarButtonItemAppearance()
+        whiteBtnAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.white]
+        whiteBtnAppearance.highlighted.titleTextAttributes = [.foregroundColor: UIColor.white.withAlphaComponent(0.75)]
+        navAppearance.buttonAppearance = whiteBtnAppearance
+        navAppearance.doneButtonAppearance = whiteBtnAppearance
+        navAppearance.backButtonAppearance = whiteBtnAppearance
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance

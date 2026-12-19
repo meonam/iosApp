@@ -28,7 +28,6 @@ public struct SupportHubView: View {
 
     // Dialog & Sheet States
     @State private var activeSheet: SupportHubActiveSheet? = nil
-    @State private var showGuideAlert: Bool = false
     @State private var manuallyExpandedGroups: Set<String> = []
     @State private var manuallyCollapsedGroups: Set<String> = []
     @State private var ticketToDelete: SupportTicket? = nil
@@ -48,7 +47,13 @@ public struct SupportHubView: View {
         self.onOpenRatingReport = onOpenRatingReport
     }
 
-    // MARK: - DATE GROUPING HELPER
+    // MARK: - DATE GROUPING HELPER (reuses cached DateFormatter for fast scroll)
+    private static let cachedDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "dd/MM/yyyy"
+        return df
+    }()
+
     private func dateGroupKey(for timestamp: Int64) -> String {
         guard timestamp > 0 else { return "Khác" }
         let date = Date(timeIntervalSince1970: TimeInterval(timestamp) / 1000.0)
@@ -58,38 +63,20 @@ public struct SupportHubView: View {
         } else if calendar.isDateInYesterday(date) {
             return "Hôm qua"
         } else {
-            let df = DateFormatter()
-            df.dateFormat = "dd/MM/yyyy"
-            return df.string(from: date)
+            return Self.cachedDateFormatter.string(from: date)
         }
     }
 
     private var groupedTickets: [(key: String, tickets: [SupportTicket])] {
         let filtered = viewModel.filteredTickets.sorted { $0.createdAt > $1.createdAt }
-        let groups = Dictionary(grouping: filtered) { t in
-            dateGroupKey(for: t.createdAt)
+        var groups: [String: [SupportTicket]] = [:]
+        var keyOrder: [String] = []
+        for t in filtered {
+            let k = dateGroupKey(for: t.createdAt)
+            if groups[k] == nil { keyOrder.append(k) }
+            groups[k, default: []].append(t)
         }
-
-        let df = DateFormatter()
-        df.dateFormat = "dd/MM/yyyy"
-
-        // Sắp xếp nhóm: Hôm nay -> Hôm qua -> dd/MM/yyyy mới nhất hiển thị phía trên
-        let sortedKeys = groups.keys.sorted { k1, k2 in
-            if k1 == "Hôm nay" { return true }
-            if k2 == "Hôm nay" { return false }
-            if k1 == "Hôm qua" { return true }
-            if k2 == "Hôm qua" { return false }
-            if k1 == "Khác" { return false }
-            if k2 == "Khác" { return true }
-            let d1 = df.date(from: k1) ?? Date.distantPast
-            let d2 = df.date(from: k2) ?? Date.distantPast
-            return d1 > d2
-        }
-
-        return sortedKeys.map { key in
-            let sortedTickets = (groups[key] ?? []).sorted { $0.createdAt > $1.createdAt }
-            return (key, sortedTickets)
-        }
+        return keyOrder.map { key in (key, groups[key] ?? []) }
     }
 
     private func isGroupCollapsed(key: String, openCountInGroup: Int) -> Bool {
@@ -133,10 +120,18 @@ public struct SupportHubView: View {
             if let t = authViewModel?.currentIdToken, !t.isEmpty {
                 viewModel.idToken = t
             }
-            viewModel.fetchTickets()
+            if viewModel.tickets.isEmpty {
+                viewModel.fetchTickets()
+            } else {
+                viewModel.fetchTicketsSilently()
+            }
         }
         .refreshable {
-            viewModel.fetchTickets()
+            if viewModel.tickets.isEmpty {
+                viewModel.fetchTickets()
+            } else {
+                viewModel.fetchTicketsSilently()
+            }
         }
         .onReceive(autoRefreshTimer) { _ in
             if scenePhase == .active {
@@ -197,12 +192,6 @@ public struct SupportHubView: View {
             }
         } message: {
             Text("Hành động này sẽ xóa vĩnh viễn yêu cầu '\(ticketToDelete?.subject ?? "")' khỏi hệ thống Database. Bạn có chắc chắn không?")
-        }
-        // Alert hướng dẫn
-        .alert("Hướng dẫn Quản lý Phiếu Hỗ trợ", isPresented: $showGuideAlert) {
-            Button("Đã hiểu", role: .cancel) {}
-        } message: {
-            Text("• Bộ Lọc 3 Tab: Tất cả, Đang mở, Đã đóng.\n• Kênh tiếp nhận: App, Email, Phòng ban.\n• Nhóm theo ngày: Chạm tiêu đề ngày để thu gọn/mở rộng.\n• Chạm vào từng phiếu để mở khung chat 2 chiều, điều phối Kỹ thuật viên và xem hình ảnh đính kèm.")
         }
     }
 
@@ -552,16 +541,7 @@ public struct SupportHubView: View {
                     }
                 }
 
-                // Nút 1: Hướng dẫn 💡
-                Button(action: { showGuideAlert = true }) {
-                    Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(Color(hex: "#FBBF24"))
-                        .frame(width: 38, height: 40)
-                        .contentShape(Rectangle())
-                }
-
-                // Nút 4: Báo cáo SLA / Đánh giá 📊 (Chỉ dành cho Admin, HelpDesk, Quản lý, KTV / Chuyên viên)
+                // Nút Báo cáo SLA / Đánh giá 📊 (Chỉ dành cho Admin, HelpDesk, Quản lý, KTV / Chuyên viên)
                 let canViewRatingReport = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isManager || viewModel.user.isTechnician || viewModel.user.isSpecialist
                 if canViewRatingReport {
                     Button(action: onOpenRatingReport) {

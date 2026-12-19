@@ -584,10 +584,11 @@ public struct LiquidationRequestView: View {
                                     set: { itemNotes[dev.id] = $0 }
                                 ))
                                 .font(.system(size: 11.5))
+                                .foregroundColor(Color.appTextPrimary)
                                 .padding(8)
-                                .background(Color.white)
+                                .background(Color.appSurface)
                                 .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FECDD3")))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
 
                                 HStack(spacing: 6) {
                                     TextField("Xuất xứ (China, VN...)", text: Binding(
@@ -595,37 +596,40 @@ public struct LiquidationRequestView: View {
                                         set: { itemOrigins[dev.id] = $0 }
                                     ))
                                     .font(.system(size: 11))
+                                    .foregroundColor(Color.appTextPrimary)
                                     .padding(7)
-                                    .background(Color.white)
+                                    .background(Color.appSurface)
                                     .cornerRadius(7)
-                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#FDE68A")))
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#F59E0B").opacity(0.6)))
 
                                     TextField("Model / Hãng", text: Binding(
                                         get: { itemModels[dev.id] ?? inferSgcoopOriginAndModel(name: dev.ten, serial: dev.serialNumber ?? "").brand },
                                         set: { itemModels[dev.id] = $0 }
                                     ))
                                     .font(.system(size: 11))
+                                    .foregroundColor(Color.appTextPrimary)
                                     .padding(7)
-                                    .background(Color.white)
+                                    .background(Color.appSurface)
                                     .cornerRadius(7)
-                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#CBD5E1")))
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.appCardBorder))
 
                                     TextField("Năm mua", text: Binding(
                                         get: { itemYears[dev.id] ?? "" },
                                         set: { itemYears[dev.id] = $0 }
                                     ))
                                     .font(.system(size: 11))
+                                    .foregroundColor(Color.appTextPrimary)
                                     .frame(width: 72)
                                     .padding(7)
-                                    .background(Color.white)
+                                    .background(Color.appSurface)
                                     .cornerRadius(7)
-                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#CBD5E1")))
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.appCardBorder))
                                 }
                             }
                             .padding(10)
-                            .background(Color(hex: "#FFF1F2"))
+                            .background(Color(hex: "#F43F5E").opacity(0.10))
                             .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#FECDD3")))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#F43F5E").opacity(0.35)))
                         }
                     }
 
@@ -645,8 +649,9 @@ public struct LiquidationRequestView: View {
                         if showManualPicker {
                             TextField("Tìm mã TB, S/N, tên máy...", text: $pickerSearch)
                                 .font(.system(size: 12.5))
+                                .foregroundColor(Color.appTextPrimary)
                                 .padding(8)
-                                .background(Color.white)
+                                .background(Color.appSurface)
                                 .cornerRadius(8)
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder))
 

@@ -378,11 +378,15 @@ public struct TicketItemView: View {
             )
     }
 
+    private static let hhMmFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     private func formatTime(_ ms: Int64) -> String {
         guard ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
+        return Self.hhMmFormatter.string(from: date)
     }
 }

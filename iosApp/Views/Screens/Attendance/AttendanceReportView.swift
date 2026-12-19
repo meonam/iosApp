@@ -1,93 +1,6 @@
 import SwiftUI
 import Foundation
 
-// MARK: - MATERIAL OUTLINED TEXT FIELD (MATCHING ANDROID OUTLINEDTEXTFIELD)
-struct MaterialOutlinedField: View {
-    var label: String
-    var leadingIconSystem: String? = nil
-    var leadingIconColor: Color = .gray
-    var trailingText: String? = nil
-    var trailingIconSystem: String? = nil
-    var trailingAction: (() -> Void)? = nil
-    var keyboardType: UIKeyboardType = .default
-    @Binding var text: String
-    var placeholder: String = ""
-    var isEnabled: Bool = true
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            // Outlined Border Container
-            HStack(spacing: 8) {
-                if let sys = leadingIconSystem {
-                    Image(systemName: sys)
-                        .font(.system(size: 15))
-                        .foregroundColor(leadingIconColor)
-                        .frame(width: 18)
-                }
-
-                TextField(placeholder, text: $text)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(isEnabled ? Color(hex: "#1E293B") : Color.gray)
-                    .keyboardType(keyboardType)
-                    .disabled(!isEnabled)
-
-                if let trailingIcon = trailingIconSystem, let action = trailingAction {
-                    Button(action: action) {
-                        Image(systemName: trailingIcon)
-                            .font(.system(size: 14))
-                            .foregroundColor(Color(hex: "#64748B"))
-                    }
-                } else if let trText = trailingText {
-                    Text(trText)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(Color.appTextSecondary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 48)
-            .background(Color.appSurface)
-            .cornerRadius(8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.appCardBorder, lineWidth: 1)
-            )
-            .padding(.top, 7)
-
-            // Floating Label
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(Color.appTextSecondary)
-                .padding(.horizontal, 4)
-                .background(Color.appSurface)
-                .padding(.leading, 10)
-        }
-    }
-}
-
-// MARK: - MATERIAL SUGGESTION CHIP (MATCHING ANDROID SUGGESTIONCHIP)
-struct MaterialSuggestionChip: View {
-    var label: String
-    var isSelected: Bool = false
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 10, weight: isSelected ? .bold : .medium))
-                .foregroundColor(isSelected ? Color.appPrimaryPink : Color.appTextSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 5)
-                .background(isSelected ? Color.appPrimaryPink.opacity(0.12) : Color.appSurface)
-                .cornerRadius(8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(isSelected ? Color.appPrimaryPink : Color.appCardBorder, lineWidth: isSelected ? 1.2 : 0.8)
-                )
-        }
-    }
-}
-
 // MARK: - ATTENDANCE & EXPENSE REPORT VIEW (ĐỒNG BỘ 1:1 VỚI ANDROID ATTENDANCEREPORTSCREEN.KT & SCREENSHOTS)
 public struct AttendanceReportView: View {
     @ObservedObject var authViewModel: AuthViewModel
@@ -95,7 +8,6 @@ public struct AttendanceReportView: View {
     var onNavigateToSettings: (() -> Void)? = nil
     @StateObject private var viewModel: AttendanceViewModel
 
-    @State private var showGuideDialog: Bool = false
     @State private var showExportDialog: Bool = false
     @State private var rejectTripTarget: TravelExpenseRecord? = nil
     @State private var rejectReasonInput: String = ""
@@ -298,13 +210,6 @@ public struct AttendanceReportView: View {
                 rejectDialogView(exp: exp)
             }
         }
-        .alert(isPresented: $showGuideDialog) {
-            Alert(
-                title: Text("Hướng Dẫn Báo Cáo Chấm Công 💡"),
-                message: Text("• Tab 🕒 Bảng Chấm Công: Thống kê số ngày công, tỷ lệ đúng giờ và thời gian làm của KTV.\n• Tab 🚗 Quyết Toán Chi Phí: Tổng hợp km di chuyển và phụ cấp theo từng sự cố.\n• Tab ⚙️ Cấu Hình: Thiết lập khung giờ ca và định mức xăng xe / ca hỗ trợ.\n• Chọn Kỳ tháng trên thanh tiêu đề để xem các tháng khác nhau."),
-                dismissButton: .default(Text("Đã hiểu"))
-            )
-        }
     }
 
     // MARK: - REJECT DIALOG VIEW
@@ -425,14 +330,7 @@ public struct AttendanceReportView: View {
 
                 Spacer()
 
-                // Actions: Guide, Print, Refresh
-                Button(action: { showGuideDialog = true }) {
-                    Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 17))
-                        .foregroundColor(Color(hex: "#FBBF24"))
-                }
-                .frame(width: 34, height: 34)
-
+                // Actions: Print, Refresh
                 Button(action: {
                     exportReportCsv()
                 }) {

@@ -29,7 +29,6 @@ public struct HomeScreenView: View {
         case imagePicker
         case editName
         case editPhone
-        case guide
         case notifications
         case changePassword
         case qrScanner
@@ -44,7 +43,6 @@ public struct HomeScreenView: View {
             case .imagePicker: return "imagePicker"
             case .editName: return "editName"
             case .editPhone: return "editPhone"
-            case .guide: return "guide"
             case .notifications: return "notifications"
             case .changePassword: return "changePassword"
             case .qrScanner: return "qrScanner"
@@ -107,16 +105,7 @@ public struct HomeScreenView: View {
 
                             Spacer()
 
-                            // Nút 1: Bóng đèn Hướng dẫn (Màu vàng #FBBF24, 20dp)
-                            Button(action: { activeSheet = .guide }) {
-                                Image(systemName: "lightbulb.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(Color(hex: "#FBBF24"))
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-
-                            // Nút 2: Chuông thông báo (Kèm Badge số lượng màu hồng #F40266)
+                            // Nút Chuông thông báo (Kèm Badge số lượng màu hồng #F40266)
                             Button(action: { activeSheet = .notifications }) {
                                 ZStack(alignment: .topTrailing) {
                                     Image(systemName: "bell.fill")
@@ -317,8 +306,6 @@ public struct HomeScreenView: View {
                 editNameSheetView
             case .editPhone:
                 editPhoneSheetView
-            case .guide:
-                guideModalView
             case .notifications:
                 SystemNotificationsView(
                     companyId: viewModel.companyId,
@@ -1192,69 +1179,6 @@ public struct HomeScreenView: View {
                 }
             }
         }
-    }
-
-    // MARK: - 7. SHEET HƯỚNG DẪN SỬ DỤNG
-    private var guideModalView: some View {
-        NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    guideSection(
-                        icon: "person.crop.circle.badge.checkmark",
-                        title: "1. Hồ Sơ & Đơn Vị Của Bạn 👤",
-                        desc: "Hiển thị thông tin cá nhân, phòng ban, đơn vị trực thuộc và vai trò quyền hạn được cấp. Nhấn vào ảnh để đổi avatar, nhấn bút chì để cập nhật họ tên hoặc số điện thoại."
-                    )
-
-                    guideSection(
-                        icon: "bolt.fill",
-                        title: "2. Trung Tâm Thao Tác Nhanh ⚡",
-                        desc: "Truy cập tức thời vào Quản lý thiết bị, Quét mã QR, Chấm công KTV, Báo cáo in ấn và Hỗ trợ kỹ thuật ngay tại màn hình chính."
-                    )
-
-                    guideSection(
-                        icon: "qrcode.viewfinder",
-                        title: "3. Quét Mã QR & In Tem Tài Sản 📱",
-                        desc: "Sử dụng camera điện thoại hoặc máy quét mã vạch (trong menu Cài đặt máy quét) để tra cứu, cập nhật trạng thái thiết bị và in tem nhãn QR ngay trên ứng dụng di động, Web Portal hoặc Desktop."
-                    )
-
-                    guideSection(
-                        icon: "lightbulb.fill",
-                        title: "4. Xem Lại Hướng Dẫn Bất Cứ Lúc Nào 💡",
-                        desc: "Nhấn vào nút bóng đèn trên thanh tiêu đề để mở lại cẩm nang hướng dẫn trực quan này bất cứ khi nào bạn cần."
-                    )
-                }
-                .padding(20)
-            }
-            .navigationTitle("Hướng dẫn sử dụng")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Đóng") { activeSheet = nil }
-                }
-            }
-        }
-    }
-
-    private func guideSection(icon: String, title: String, desc: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(Color.appPrimaryPink)
-                Text(title)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color.appSecondaryDarkBlue)
-            }
-            Text(desc)
-                .font(.system(size: 13))
-                .foregroundColor(Color.appTextSecondary)
-                .lineSpacing(3)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurface)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
     }
 }
 

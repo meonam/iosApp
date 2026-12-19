@@ -1678,10 +1678,10 @@ public struct TicketChatDetailView: View {
                                 Button(action: { showEmailHtmlSheet = true }) {
                                     Text("📧 Xem Email gốc")
                                         .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(Color(hex: "#0369A1"))
+                                        .foregroundColor(Color(hex: "#0284C7"))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2.5)
-                                        .background(Color(hex: "#E0F2FE"))
+                                        .background(Color(hex: "#0284C7").opacity(0.14))
                                         .cornerRadius(6)
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -1709,6 +1709,7 @@ public struct TicketChatDetailView: View {
                                 .toolbar {
                                     ToolbarItem(placement: .navigationBarTrailing) {
                                         Button("Đóng") { showEmailHtmlSheet = false }
+                                            .foregroundColor(.white)
                                     }
                                 }
                         }
@@ -2163,18 +2164,18 @@ public struct TicketChatDetailView: View {
                     }
                 }
                 .frame(minWidth: 195, maxWidth: 255, alignment: .leading)
-                .background(Color.white)
+                .background(Color.appSurface)
                 .cornerRadius(14)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appCardBorder, lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
 
                 if !timeStr.isEmpty {
                     Text(timeStr)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(Color(hex: "#475569"))
+                        .foregroundColor(Color.appTextSecondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color(hex: "#E2E8F0"))
+                        .background(Color.appSurfaceVariant)
                         .cornerRadius(999)
                 }
             }
@@ -3276,39 +3277,19 @@ public struct TicketChatDetailView: View {
 }
 
 // MARK: - EMAIL QUOTE & SIGNATURE SPLITTER + MESSAGE BUBBLE VIEW
-fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: String) {
-    let nfc = raw.precomposedStringWithCanonicalMapping
-    var text = nfc
-        .replacingOccurrences(of: #"\[cid:[^\]]+\]"#, with: "", options: [.regularExpression, .caseInsensitive])
-        .replacingOccurrences(of: "\r\n", with: "\n")
-        .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
-        .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    if text.isEmpty { return ("", "") }
-
-    let quotePatterns = [
+fileprivate enum EmailSplitterRegexCache {
+    static let cidRegex = try? NSRegularExpression(pattern: #"\[cid:[^\]]+\]"#, options: [.caseInsensitive])
+    static let trailingSpaceRegex = try? NSRegularExpression(pattern: #"[ \t]+\n"#, options: [])
+    static let multiNewlineRegex = try? NSRegularExpression(pattern: #"\n{3,}"#, options: [])
+    static let quoteRegexes: [NSRegularExpression] = [
         #"(?:^|\n)\s*_{5,}"#,
         #"(?:^|\n)\s*-{5,}\s*(?:Original Message|Thư gốc|Forwarded Message)\s*-{5,}"#,
         #"(?:^|\n|\s)(?:From|Từ)\s*:\s*[^\n]{2,140}(?:\n|\s)+(?:Sent|Đã gửi|Ngày gửi|Date)\s*:"#,
         #"(?:^|\n)\s*Vào\s+[^\n]+đã\s+viết\s*:"#,
         #"(?:^|\n)\s*On\s+[^\n]+wrote\s*:"#
-    ]
-    var quoted = ""
-    for pat in quotePatterns {
-        if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
-            let nsString = text as NSString
-            if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
-               firstMatch.range.location > 0 {
-                let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cand.isEmpty {
-                    if quoted.isEmpty { quoted = nsString.substring(from: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines) }
-                    text = cand
-                }
-            }
-        }
-    }
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
-    let sigPatterns = [
+    static let sigRegexes: [NSRegularExpression] = [
         #"\n\s*-{4,}\s*(?:\n|$)"#,
         #"\n\s*--\s*\n"#,
         #"\n\s*LIÊN\s+HIỆP\s+HỢP\s+TÁC\s+XÃ\s+THƯƠNG\s+MẠI\b"#,
@@ -3317,15 +3298,43 @@ fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: Stri
         #"\n\s*(?:The\s+SaigonCo-?op\s+IT\s+Services|Send\s+by\s+Outlook|Sent\s+from\s+(?:my\s+iPhone|my\s+iPad|Outlook|Mail)|Get\s+Outlook\s+for)"#,
         #"\n\s*Website\s*:\s*https?://(?:www\.)?saigonco-?op\.com\.vn"#,
         #"\n\s*CO\.?OP\s*(?:MART|XTRA|FOOD|SMILE)[^\n]*\n\s*(?:Address|Địa\s+chỉ)\s*:"#
-    ]
-    for pat in sigPatterns {
-        if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
-            let nsString = text as NSString
-            if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
-               firstMatch.range.location > 0 {
-                let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cand.isEmpty { text = cand }
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+}
+
+fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: String) {
+    let nfc = raw.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\r\n", with: "\n")
+    var mutable = nfc
+    if let r = EmailSplitterRegexCache.cidRegex {
+        mutable = r.stringByReplacingMatches(in: mutable, range: NSRange(mutable.startIndex..., in: mutable), withTemplate: "")
+    }
+    if let r = EmailSplitterRegexCache.trailingSpaceRegex {
+        mutable = r.stringByReplacingMatches(in: mutable, range: NSRange(mutable.startIndex..., in: mutable), withTemplate: "\n")
+    }
+    if let r = EmailSplitterRegexCache.multiNewlineRegex {
+        mutable = r.stringByReplacingMatches(in: mutable, range: NSRange(mutable.startIndex..., in: mutable), withTemplate: "\n\n")
+    }
+    var text = mutable.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.isEmpty { return ("", "") }
+
+    var quoted = ""
+    for regex in EmailSplitterRegexCache.quoteRegexes {
+        let nsString = text as NSString
+        if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
+           firstMatch.range.location > 0 {
+            let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cand.isEmpty {
+                if quoted.isEmpty { quoted = nsString.substring(from: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines) }
+                text = cand
             }
+        }
+    }
+
+    for regex in EmailSplitterRegexCache.sigRegexes {
+        let nsString = text as NSString
+        if let firstMatch = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: nsString.length)),
+           firstMatch.range.location > 0 {
+            let cand = nsString.substring(to: firstMatch.range.location).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cand.isEmpty { text = cand }
         }
     }
     return (text.trimmingCharacters(in: .whitespacesAndNewlines), quoted)
@@ -3640,6 +3649,7 @@ struct IosDocumentPreviewSheet: View {
                         HStack(spacing: 0) {
                             Text("#")
                                 .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(Color(hex: "#1E293B"))
                                 .frame(width: 36, height: 28)
                                 .background(Color(hex: "#E2E8F0"))
                                 .border(Color(hex: "#CBD5E1"), width: 0.5)
@@ -3647,6 +3657,7 @@ struct IosDocumentPreviewSheet: View {
                                 let w = c < sheet.colWidths.count ? sheet.colWidths[c] : 100
                                 Text(iosColLetter(c))
                                     .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#1E293B"))
                                     .frame(width: w, height: 28)
                                     .background(Color(hex: "#E2E8F0"))
                                     .border(Color(hex: "#CBD5E1"), width: 0.5)
@@ -3830,17 +3841,34 @@ struct IosDocumentPreviewSheet: View {
 
 private struct EmailHtmlSheetWebView: UIViewRepresentable {
     let html: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    final class Coordinator {
+        var lastRenderKey: String = ""
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.isOpaque = false
-        webView.backgroundColor = .systemBackground
+        webView.isOpaque = true
         return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        let isDark = (colorScheme == .dark)
+        let renderKey = "\(isDark ? "D" : "L")|\(html.hashValue)|\(html.count)"
+        if context.coordinator.lastRenderKey == renderKey { return }
+        context.coordinator.lastRenderKey = renderKey
+
+        let bgUiColor = isDark
+            ? UIColor(red: 0x0F / 255.0, green: 0x17 / 255.0, blue: 0x2A / 255.0, alpha: 1.0)
+            : UIColor.white
+        uiView.backgroundColor = bgUiColor
+        uiView.scrollView.backgroundColor = bgUiColor
+
         var cleanHtml = html
         let sigPatterns = [
             "<div\\b[^>]*\\bid=[\"']?(?:Signature|ms-outlook-mobile-signature|appendonsend)[\"']?[^>]*>[\\s\\S]*",
@@ -3855,10 +3883,13 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
                 if !candidate.isEmpty { cleanHtml = candidate }
             }
         }
+        let themeCss = isDark
+            ? "html,body{margin:12px;background:#0f172a !important;color:#f1f5f9 !important;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;word-wrap:break-word;}body *{color:#f1f5f9 !important;background-color:transparent !important;border-color:#334155 !important;}a,a *{color:#60a5fa !important;}blockquote{border-left:3px solid #475569 !important;padding-left:10px;color:#cbd5e1 !important;}img{max-width:100%;height:auto;background:#ffffff;border-radius:6px;}table{max-width:100%;border-collapse:collapse;}"
+            : "html,body{margin:12px;background:#ffffff !important;color:#1e293b !important;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;word-wrap:break-word;}a{color:#2563eb;}img{max-width:100%;height:auto;}table{max-width:100%;border-collapse:collapse;}"
         let wrapped = """
         <!DOCTYPE html><html><head><meta charset="utf-8"/>
         <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-        <style>body{margin:12px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}table{max-width:100%;border-collapse:collapse;}</style>
+        <style>\(themeCss)</style>
         </head><body>\(cleanHtml)</body></html>
         """
         uiView.loadHTMLString(wrapped, baseURL: nil)
