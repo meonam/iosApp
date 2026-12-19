@@ -661,6 +661,9 @@ public class SupportViewModel: ObservableObject {
                 }
                 let maxConc = DatabaseHelper.getInt(fields["autoDispatchMaxConcurrentTickets"] as? [String: Any])
                 if maxConc > 0 { cfg.autoDispatchMaxConcurrentTickets = maxConc }
+                if let autoOnsite = fields["autoDispatchOnsiteKtv"] as? [String: Any], let b = autoOnsite["booleanValue"] as? Bool {
+                    cfg.autoDispatchOnsiteKtv = b
+                }
                 let wdS = DatabaseHelper.getString(fields["helpdeskWeekdayStart"] as? [String: Any])
                 if !wdS.isEmpty { cfg.helpdeskWeekdayStart = wdS }
                 let wdE = DatabaseHelper.getString(fields["helpdeskWeekdayEnd"] as? [String: Any])

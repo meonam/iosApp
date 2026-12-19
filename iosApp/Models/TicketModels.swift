@@ -996,6 +996,7 @@ public struct SlaConfig: Codable, Hashable {
     public var enableAutoDispatchBusinessHours: Bool = false // Tự động điều phối trong giờ hành chính (Group + Ca + GPS + Online)
     public var autoDispatchUseGpsProximity: Bool = true      // Ưu tiên KTV đứng gần đơn vị nhất theo GPS
     public var autoDispatchMaxConcurrentTickets: Int = 3     // Ngưỡng tải tối đa mỗi KTV trong giờ hành chính
+    public var autoDispatchOnsiteKtv: Bool = false           // Điều phối tự động luôn cho KTV đang Onsite (BẬT: ẩn nút Về Hub; TẮT: hiện nút Về Hub)
     public var helpdeskWeekdayStart: String = "08:00"   // Giờ bắt đầu trực T2 - T6
     public var helpdeskWeekdayEnd: String = "17:30"     // Giờ kết thúc trực T2 - T6
     public var helpdeskSaturdayStart: String = "08:00"  // Giờ bắt đầu trực T7
@@ -1025,6 +1026,7 @@ public struct SlaConfig: Codable, Hashable {
         enableAutoDispatchBusinessHours: Bool = false,
         autoDispatchUseGpsProximity: Bool = true,
         autoDispatchMaxConcurrentTickets: Int = 3,
+        autoDispatchOnsiteKtv: Bool = false,
         helpdeskWeekdayStart: String = "08:00",
         helpdeskWeekdayEnd: String = "17:30",
         helpdeskSaturdayStart: String = "08:00",
@@ -1053,6 +1055,7 @@ public struct SlaConfig: Codable, Hashable {
         self.enableAutoDispatchBusinessHours = enableAutoDispatchBusinessHours
         self.autoDispatchUseGpsProximity = autoDispatchUseGpsProximity
         self.autoDispatchMaxConcurrentTickets = autoDispatchMaxConcurrentTickets
+        self.autoDispatchOnsiteKtv = autoDispatchOnsiteKtv
         self.helpdeskWeekdayStart = helpdeskWeekdayStart
         self.helpdeskWeekdayEnd = helpdeskWeekdayEnd
         self.helpdeskSaturdayStart = helpdeskSaturdayStart

@@ -371,7 +371,7 @@ public struct AttendanceCheckInView: View {
             Spacer(minLength: 4)
             heroPunchButtonSection
             Spacer(minLength: 4)
-            if !viewModel.todayOnsiteUnit.isEmpty {
+            if !viewModel.todayOnsiteUnit.isEmpty && !viewModel.autoDispatchOnsiteKtv && !LiveSlaConfigHolder.current.autoDispatchOnsiteKtv {
                 compactOnsiteReturnBar
             }
             compactOnDutyBar

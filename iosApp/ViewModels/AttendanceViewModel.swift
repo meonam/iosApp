@@ -37,6 +37,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var approvedOtUnlockLeadMinutes: Int = 30
     @Published public var todayOnsiteUnit: String = ""
     @Published public var onsiteReturnedToday: Bool = false
+    @Published public var autoDispatchOnsiteKtv: Bool = false
     @Published public var isReturningToHub: Bool = false
     @Published public var selectedShiftType: String = "HC" {
         didSet {
@@ -1040,6 +1041,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 30
                 let onsiteU = (json["todayOnsiteUnit"] as? String) ?? ""
                 let onsiteRet = (json["onsiteReturnedToday"] as? Bool) ?? false
+                let autoOnsite = (json["autoDispatchOnsiteKtv"] as? Bool) ?? false
                 await MainActor.run {
                     self.hasApprovedOtToday = approved
                     self.approvedOtHoursToday = hrs
@@ -1050,6 +1052,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.approvedOtUnlockLeadMinutes = leadMins
                     self.todayOnsiteUnit = onsiteU
                     self.onsiteReturnedToday = onsiteRet
+                    self.autoDispatchOnsiteKtv = autoOnsite
                 }
             } else {
                 await MainActor.run {
@@ -1061,6 +1064,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.approvedOtUnlockTimeToday = ""
                     self.todayOnsiteUnit = ""
                     self.onsiteReturnedToday = false
+                    self.autoDispatchOnsiteKtv = false
                 }
             }
         }
