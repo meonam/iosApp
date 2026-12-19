@@ -68,10 +68,10 @@ public struct ShiftEntry: Identifiable, Codable, Hashable {
         employeeId: String = "",
         employeeName: String = "",
         days: [String: String] = [:],
-        onsiteUnits: [String: String] = [:],
         maKhuVuc: String = "",
         donVi: String = "",
-        employeeEmail: String = ""
+        employeeEmail: String = "",
+        onsiteUnits: [String: String] = [:]
     ) {
         self.employeeId = employeeId
         self.employeeName = employeeName

@@ -390,10 +390,10 @@ public class ShiftViewModel: ObservableObject {
                                 employeeId: empId,
                                 employeeName: empName,
                                 days: daysMap,
-                                onsiteUnits: onsiteMap,
                                 maKhuVuc: maKhuVuc,
                                 donVi: donVi,
-                                employeeEmail: empEmail
+                                employeeEmail: empEmail,
+                                onsiteUnits: onsiteMap
                             ))
                         }
                     }
@@ -660,10 +660,10 @@ public class ShiftViewModel: ObservableObject {
                     employeeId: ktv.employeeId,
                     employeeName: ktv.employeeName,
                     days: existing?.days ?? [:],
-                    onsiteUnits: existing?.onsiteUnits ?? [:],
                     maKhuVuc: ktv.maKhuVuc.isEmpty ? (existing?.maKhuVuc ?? "") : ktv.maKhuVuc,
                     donVi: ktv.donVi.isEmpty ? (existing?.donVi ?? "") : ktv.donVi,
-                    employeeEmail: ktv.employeeEmail.isEmpty ? (existing?.employeeEmail ?? "") : ktv.employeeEmail
+                    employeeEmail: ktv.employeeEmail.isEmpty ? (existing?.employeeEmail ?? "") : ktv.employeeEmail,
+                    onsiteUnits: existing?.onsiteUnits ?? [:]
                 ))
             }
             self.currentWeekSchedule?.entries = merged
