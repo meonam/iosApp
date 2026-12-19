@@ -377,6 +377,9 @@ public struct AttendanceCheckInView: View {
             compactOnDutyBar
             compactFooterRow
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QltbSlaConfigUpdated"))) { _ in
+            viewModel.fetchMyApprovedOtToday()
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: effectiveExtraDutyOn) { newVal in
             if !newVal, viewModel.todayRecord?.isCheckedIn != true, let primary = scheduledPrimaryShift {

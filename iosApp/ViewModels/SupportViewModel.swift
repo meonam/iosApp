@@ -683,6 +683,7 @@ public class SupportViewModel: ObservableObject {
                 await MainActor.run {
                     self.slaConfig = cfg
                     LiveSlaConfigHolder.current = cfg
+                    NotificationCenter.default.post(name: Notification.Name("QltbSlaConfigUpdated"), object: nil)
                 }
             }
         }
