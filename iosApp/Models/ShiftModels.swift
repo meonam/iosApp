@@ -59,6 +59,7 @@ public struct ShiftEntry: Identifiable, Codable, Hashable {
     public var employeeId: String
     public var employeeName: String
     public var days: [String: String] // "mon" -> "S", "tue" -> "C", etc.
+    public var onsiteUnits: [String: String] // "2026-12-19" -> "161 - Co.opmart Xa Lộ Hà Nội"
     public var maKhuVuc: String
     public var donVi: String
     public var employeeEmail: String
@@ -67,6 +68,7 @@ public struct ShiftEntry: Identifiable, Codable, Hashable {
         employeeId: String = "",
         employeeName: String = "",
         days: [String: String] = [:],
+        onsiteUnits: [String: String] = [:],
         maKhuVuc: String = "",
         donVi: String = "",
         employeeEmail: String = ""
@@ -74,6 +76,7 @@ public struct ShiftEntry: Identifiable, Codable, Hashable {
         self.employeeId = employeeId
         self.employeeName = employeeName
         self.days = days
+        self.onsiteUnits = onsiteUnits
         self.maKhuVuc = maKhuVuc
         self.donVi = donVi
         self.employeeEmail = employeeEmail

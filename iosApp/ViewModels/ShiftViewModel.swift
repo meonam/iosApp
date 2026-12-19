@@ -377,11 +377,20 @@ public class ShiftViewModel: ObservableObject {
                             }
                         }
 
+                        var onsiteMap: [String: String] = [:]
+                        if let onsiteFields = ((f["onsiteUnits"] as? [String: Any])?["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
+                            for (k, vAny) in onsiteFields {
+                                let v = DatabaseHelper.getString(vAny as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !v.isEmpty { onsiteMap[k] = v }
+                            }
+                        }
+
                         if !empId.isEmpty || !empName.isEmpty {
                             parsedEntries.append(ShiftEntry(
                                 employeeId: empId,
                                 employeeName: empName,
                                 days: daysMap,
+                                onsiteUnits: onsiteMap,
                                 maKhuVuc: maKhuVuc,
                                 donVi: donVi,
                                 employeeEmail: empEmail
@@ -651,6 +660,7 @@ public class ShiftViewModel: ObservableObject {
                     employeeId: ktv.employeeId,
                     employeeName: ktv.employeeName,
                     days: existing?.days ?? [:],
+                    onsiteUnits: existing?.onsiteUnits ?? [:],
                     maKhuVuc: ktv.maKhuVuc.isEmpty ? (existing?.maKhuVuc ?? "") : ktv.maKhuVuc,
                     donVi: ktv.donVi.isEmpty ? (existing?.donVi ?? "") : ktv.donVi,
                     employeeEmail: ktv.employeeEmail.isEmpty ? (existing?.employeeEmail ?? "") : ktv.employeeEmail
@@ -809,6 +819,11 @@ public class ShiftViewModel: ObservableObject {
                         "days": [
                             "mapValue": [
                                 "fields": dayFields
+                            ]
+                        ],
+                        "onsiteUnits": [
+                            "mapValue": [
+                                "fields": Dictionary(uniqueKeysWithValues: entry.onsiteUnits.filter { !$0.value.isEmpty }.map { ($0.key, ["stringValue": $0.value]) })
                             ]
                         ]
                     ]

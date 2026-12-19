@@ -701,9 +701,16 @@ public struct ShiftScheduleView: View {
                                     }
                                     return 0
                                 }()
+                                let onsiteUnit: String = {
+                                    if !fullKey.isEmpty, let v = entry.onsiteUnits[fullKey], !v.isEmpty { return v }
+                                    if let v = entry.onsiteUnits[shortKey], !v.isEmpty { return v }
+                                    if !labelDate.isEmpty, let v = entry.onsiteUnits[labelDate], !v.isEmpty { return v }
+                                    return ""
+                                }()
                                 shiftCell(
                                     code: code,
                                     otHours: otHours,
+                                    onsiteUnit: onsiteUnit,
                                     width: 68,
                                     height: 46,
                                     isEditable: rowEditable
@@ -754,7 +761,7 @@ public struct ShiftScheduleView: View {
             .border(Color.white.opacity(0.2), width: 0.5)
     }
 
-    private func shiftCell(code: String, otHours: Double = 0, width: CGFloat, height: CGFloat, isEditable: Bool, onClick: @escaping () -> Void) -> some View {
+    private func shiftCell(code: String, otHours: Double = 0, onsiteUnit: String = "", width: CGFloat, height: CGFloat, isEditable: Bool, onClick: @escaping () -> Void) -> some View {
         Button(action: onClick) {
             VStack(spacing: 1) {
                 if code.isEmpty {
@@ -771,6 +778,19 @@ public struct ShiftScheduleView: View {
                         .padding(.vertical, otHours > 0 ? 1.5 : 3)
                         .background(shiftColor(for: code))
                         .cornerRadius(6)
+                }
+                if !onsiteUnit.isEmpty {
+                    let shortOnsite = onsiteUnit
+                        .replacingOccurrences(of: "^\\d+\\s*-\\s*", with: "", options: .regularExpression)
+                        .replacingOccurrences(of: "^Co\\.opmart\\s+", with: "CM ", options: [.regularExpression, .caseInsensitive])
+                    Text("📍\(shortOnsite)")
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 0.5)
+                        .background(Color(hex: "#0F766E"))
+                        .cornerRadius(3)
                 }
                 if otHours > 0 {
                     let hStr = otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(otHours))h" : String(format: "%.1fh", otHours)
