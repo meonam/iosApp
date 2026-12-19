@@ -378,7 +378,7 @@ public class ShiftViewModel: ObservableObject {
                         }
 
                         var onsiteMap: [String: String] = [:]
-                        if let onsiteFields = ((f["onsiteUnits"] as? [String: Any])?["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
+                        if let onsiteFields = ((subFields["onsiteUnits"] as? [String: Any])?["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
                             for (k, vAny) in onsiteFields {
                                 let v = DatabaseHelper.getString(vAny as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !v.isEmpty { onsiteMap[k] = v }
