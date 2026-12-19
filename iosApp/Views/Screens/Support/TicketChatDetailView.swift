@@ -110,7 +110,7 @@ public struct TicketChatDetailView: View {
         var seenUrls = Set<String>()
 
         for att in currentTicket.attachments {
-            if !att.url.isEmpty && seenUrls.insert(att.url).inserted {
+            if !att.url.isEmpty && !currentTicket.isSignatureUrl(att.url, fileName: att.name) && seenUrls.insert(att.url).inserted {
                 list.append(att)
             }
         }
@@ -124,7 +124,7 @@ public struct TicketChatDetailView: View {
         for msg in viewModel.messages {
             if msg.isInternal && !canViewInternalMessages { continue }
             for att in msg.attachments {
-                if !att.url.isEmpty && seenUrls.insert(att.url).inserted {
+                if !att.url.isEmpty && !currentTicket.isSignatureUrl(att.url, fileName: att.name) && seenUrls.insert(att.url).inserted {
                     list.append(att)
                 }
             }
@@ -132,7 +132,7 @@ public struct TicketChatDetailView: View {
             let isImg = (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")) &&
                 (trimmed.contains("/uploads/") || trimmed.contains("firebasestorage") ||
                  trimmed.hasSuffix(".jpg") || trimmed.hasSuffix(".jpeg") || trimmed.hasSuffix(".png") || trimmed.hasSuffix(".webp"))
-            if isImg && seenUrls.insert(trimmed).inserted {
+            if isImg && !currentTicket.isSignatureUrl(trimmed) && seenUrls.insert(trimmed).inserted {
                 list.append(AttachmentItem(id: trimmed, name: "Ảnh từ tin nhắn", url: trimmed, type: "image", uploadedAt: msg.timestamp))
             }
         }

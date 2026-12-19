@@ -642,24 +642,36 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         isSpecialistAssigned ? "Chuyên viên" : "KTV"
     }
 
-    public func getLegitimateImages() -> [String] {
-        if images.isEmpty { return [] }
-        if source.uppercased() != "EMAIL" { return images }
+    public func isSignatureUrl(_ url: String, fileName: String = "") -> Bool {
+        let rawUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rawUrl.isEmpty && rawName.isEmpty { return false }
+        let isEmail = source.uppercased() == "EMAIL" || (!externalSenderId.isEmpty && externalSenderId.contains("@"))
+        let clean = rawUrl.lowercased().components(separatedBy: "/").last?.components(separatedBy: "?").first ?? ""
+        let cleanNoPrefix = clean.replacingOccurrences(of: "^(email|att)_\\d+_\\d+_", with: "", options: .regularExpression)
+        let cleanName = rawName.lowercased()
         let signatureKeywords = [
             "signature", "sign", "sigimg", "mysig", "chuky", "chu_ky", "chu-ky", "chữ ký",
             "logo", "icon", "facebook", "zalo", "linkedin", "twitter", "instagram", "youtube",
             "footer", "banner", "divider", "spacer", "pixel", "avatar", "hotline",
-            "image001", "image002", "image003", "clip_image", "outlook-", "outlookemoji",
+            "image001", "image002", "image003", "image004", "image005", "clip_image", "outlook-", "outlookemoji",
             "saigonco-op", "saigoncoop", "coopmart", "coopfood", "vcard"
         ]
-        return images.filter { url in
-            let clean = url.lowercased().components(separatedBy: "/").last?.components(separatedBy: "?").first ?? ""
-            let cleanNoPrefix = clean.replacingOccurrences(of: "^(email|att)_\\d+_\\d+_", with: "", options: .regularExpression)
-            if cleanNoPrefix == "image.png" || cleanNoPrefix == "image.jpg" || cleanNoPrefix == "image.jpeg" {
-                return false
-            }
-            return !signatureKeywords.contains { cleanNoPrefix.contains($0) }
+        if signatureKeywords.contains(where: { cleanNoPrefix.contains($0) || (!cleanName.isEmpty && cleanName.contains($0)) }) {
+            return true
         }
+        let genericNames: Set<String> = ["image.png", "image.jpg", "image.jpeg", "image.gif", "image.webp"]
+        if isEmail && (genericNames.contains(cleanNoPrefix) || (!cleanName.isEmpty && genericNames.contains(cleanName))) {
+            return true
+        }
+        return false
+    }
+
+    public func getLegitimateImages() -> [String] {
+        if images.isEmpty { return [] }
+        let isEmail = source.uppercased() == "EMAIL" || (!externalSenderId.isEmpty && externalSenderId.contains("@"))
+        if !isEmail { return images }
+        return images.filter { !isSignatureUrl($0) }
     }
 
     public var slaTargetMinutes: Int {
