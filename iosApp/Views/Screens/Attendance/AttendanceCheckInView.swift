@@ -618,14 +618,19 @@ public struct AttendanceCheckInView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
     }
 
+    // Tạm ẩn tab Ca 3 (Ca đêm) vì ban đêm dùng lịch OT; bật lại bằng cách đổi thành true khi cần
+    private let showNightShiftTab: Bool = false
+
     private var compactShiftBar: some View {
         let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
-        let pills: [(code: String, label: String, color: Color)] = [
+        var pills: [(code: String, label: String, color: Color)] = [
             isSatHalfDay ? ("T7", "Sáng T7", Color(hex: "#EC4899")) : ("HC", "Hành chính", Color(hex: "#059669")),
             ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
-            ("SHIFT_2", "Ca 2", Color(hex: "#2563EB")),
-            ("NIGHT", "Ca 3", Color(hex: "#7C3AED"))
+            ("SHIFT_2", "Ca 2", Color(hex: "#2563EB"))
         ]
+        if showNightShiftTab || viewModel.selectedShiftType == "NIGHT" || viewModel.selectedShiftType == "SHIFT_3" {
+            pills.append(("NIGHT", "Ca 3", Color(hex: "#7C3AED")))
+        }
         return HStack(spacing: 6) {
             ForEach(pills, id: \.code) { p in
                 let isSelected = !isOffDayBlocked && (viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY"))

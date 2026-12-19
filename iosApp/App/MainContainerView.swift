@@ -23,6 +23,192 @@ private final class IosNetworkMonitor: ObservableObject {
     }
 }
 
+private struct IosOtaUpdateInfo {
+    let versionName: String
+    let versionCode: Int
+    let releaseNotes: String
+    let downloadUrl: String
+    let forceUpdate: Bool
+}
+
+@MainActor
+private final class IosOtaUpdateManager: ObservableObject {
+    @Published var availableUpdate: IosOtaUpdateInfo? = nil
+    @Published var dismissedVersionCode: Int = 0
+    private var lastCheckedAt: Date = .distantPast
+    private var isChecking: Bool = false
+
+    var currentBuildCode: Int {
+        Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
+    }
+
+    var currentVersionName: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.6.2"
+    }
+
+    func checkForUpdate(companyId: String, idToken: String, forceCheck: Bool = false) {
+        if isChecking { return }
+        if !forceCheck && Date().timeIntervalSince(lastCheckedAt) < 300 { return }
+        isChecking = true
+        lastCheckedAt = Date()
+
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let urls: [String] = [
+            "\(base)/v1/projects/qltb-81f4c/databases/(default)/documents/system_config/ios_version",
+            cleanComp.isEmpty ? "" : "\(base)/v1/projects/qltb-81f4c/databases/(default)/documents/companies/\(cleanComp)/system_config/ios_version"
+        ].filter { !$0.isEmpty }
+
+        Task {
+            defer { Task { @MainActor in self.isChecking = false } }
+            for uStr in urls {
+                guard let url = URL(string: uStr) else { continue }
+                var req = URLRequest(url: url)
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                if !idToken.isEmpty {
+                    req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+                }
+                guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                      (200...299).contains(resp.statusCode),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let fields = json["fields"] as? [String: Any] else { continue }
+
+                let vCode = DatabaseHelper.getInt(fields["versionCode"] as? [String: Any])
+                let vName = DatabaseHelper.getString(fields["versionName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let notes = DatabaseHelper.getString(fields["releaseNotes"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawUrl = DatabaseHelper.getString(fields["downloadUrl"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let forceUp = DatabaseHelper.getBool(fields["forceUpdate"] as? [String: Any])
+
+                let safeUrl: String = {
+                    if rawUrl.contains("testflight.apple.com") || rawUrl.contains("apps.apple.com") {
+                        return rawUrl
+                    }
+                    return "https://testflight.apple.com/join/ddnqG3pW"
+                }()
+
+                if vCode > self.currentBuildCode {
+                    let info = IosOtaUpdateInfo(
+                        versionName: vName.isEmpty ? "Mới" : vName,
+                        versionCode: vCode,
+                        releaseNotes: notes.isEmpty ? "Cải thiện hiệu năng, đồng bộ nghiệp vụ và vá lỗi." : notes,
+                        downloadUrl: safeUrl,
+                        forceUpdate: forceUp
+                    )
+                    await MainActor.run {
+                        if info.forceUpdate || self.dismissedVersionCode != info.versionCode {
+                            self.availableUpdate = info
+                        }
+                    }
+                    return
+                }
+            }
+        }
+    }
+
+    func dismiss() {
+        if let up = availableUpdate, !up.forceUpdate {
+            dismissedVersionCode = up.versionCode
+            availableUpdate = nil
+        }
+    }
+
+    func openUpdateLink() {
+        guard let up = availableUpdate, let url = URL(string: up.downloadUrl) else { return }
+        UIApplication.shared.open(url)
+    }
+}
+
+private struct IosOtaUpdateOverlayView: View {
+    let update: IosOtaUpdateInfo
+    let currentVersion: String
+    let currentBuild: Int
+    let onUpdate: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if !update.forceUpdate { onDismiss() }
+                }
+
+            VStack(spacing: 14) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: "#E11D48").opacity(0.14))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "arrow.down.app.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(Color(hex: "#E11D48"))
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Đã có phiên bản mới!")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(.primary)
+                        Text("v\(update.versionName) (Build \(update.versionCode)) • Hiện tại: v\(currentVersion) (\(currentBuild))")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                }
+
+                ScrollView {
+                    Text(update.releaseNotes)
+                        .font(.system(size: 13))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 150)
+                .padding(10)
+                .background(Color(.secondarySystemBackground))
+                .cornerRadius(10)
+
+                Text(update.downloadUrl.contains("testflight.apple.com")
+                     ? "Mở Apple TestFlight để cài đặt bản cập nhật mới nhất."
+                     : "Mở Apple App Store để cập nhật phiên bản mới nhất.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 10) {
+                    if !update.forceUpdate {
+                        Button(action: onDismiss) {
+                            Text("Để sau")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color(.tertiarySystemFill))
+                                .cornerRadius(10)
+                        }
+                    }
+                    Button(action: onUpdate) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.up.circle.fill")
+                            Text("Cập nhật ngay")
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Color(hex: "#E11D48"))
+                        .cornerRadius(10)
+                    }
+                }
+            }
+            .padding(18)
+            .background(Color(.systemBackground))
+            .cornerRadius(18)
+            .shadow(color: .black.opacity(0.25), radius: 18, x: 0, y: 8)
+            .padding(.horizontal, 24)
+        }
+        .zIndex(90)
+    }
+}
+
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
 public struct MainContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -33,6 +219,7 @@ public struct MainContainerView: View {
     @StateObject private var deviceViewModel = DeviceViewModel(user: User(), companyId: "SGCOOP", idToken: "")
     @StateObject private var shiftViewModel = ShiftViewModel(user: User(), companyId: "SGCOOP", idToken: "")
     @StateObject private var networkMonitor = IosNetworkMonitor()
+    @StateObject private var otaUpdateManager = IosOtaUpdateManager()
     @StateObject private var incomingCallManager = IncomingCallManager.shared
     @State private var currentDestination: DrawerDestination = .home
     @State private var isDrawerOpen: Bool = false
@@ -215,6 +402,17 @@ public struct MainContainerView: View {
                                 }
                             )
                         }
+
+                        // 5. OVERLAY THÔNG BÁO CẬP NHẬT OTA iOS (ĐỌC system_config/ios_version — MỞ TESTFLIGHT / APP STORE)
+                        if let otaUpdate = otaUpdateManager.availableUpdate {
+                            IosOtaUpdateOverlayView(
+                                update: otaUpdate,
+                                currentVersion: otaUpdateManager.currentVersionName,
+                                currentBuild: otaUpdateManager.currentBuildCode,
+                                onUpdate: { otaUpdateManager.openUpdateLink() },
+                                onDismiss: { otaUpdateManager.dismiss() }
+                            )
+                        }
                     }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 15)
@@ -249,6 +447,7 @@ public struct MainContainerView: View {
                     }
                     .onAppear {
                         SseRealtimeClient.shared.start(idToken: token)
+                        otaUpdateManager.checkForUpdate(companyId: compId, idToken: token, forceCheck: true)
                         incomingCallManager.startListening(user: user, companyId: compId, idToken: token)
                         WebRtcCallManager.shared.companyId = compId
                         WebRtcCallManager.shared.idToken = token
@@ -263,6 +462,7 @@ public struct MainContainerView: View {
                         supportViewModel.idToken = token
                         if authViewModel.isAuthenticated {
                             supportViewModel.refreshAllConfigs()
+                            otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling()
                         }
@@ -295,6 +495,7 @@ public struct MainContainerView: View {
                             supportViewModel.companyId = cid
                             supportViewModel.idToken = tok
                             supportViewModel.refreshAllConfigs()
+                            otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling()
 
@@ -367,6 +568,7 @@ public struct MainContainerView: View {
                                 idToken: authViewModel.currentIdToken
                             )
                             supportViewModel.refreshAllConfigs()
+                            otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
                             supportViewModel.fetchTickets()
                             supportViewModel.startAutoPolling(interval: 60.0)
                         case .background:
