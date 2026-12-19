@@ -263,8 +263,33 @@ public struct AttendanceCheckInView: View {
         }
     }
 
+    private var isOtWindowOpenNow: Bool {
+        guard viewModel.hasApprovedOtToday else { return false }
+        let parts = viewModel.approvedOtStartTimeToday.split(separator: ":")
+        if let sh = parts.first.flatMap({ Int($0) }) {
+            let sm = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+            let cal = Calendar.current
+            let nowDate = Date()
+            let nowMin = cal.component(.hour, from: nowDate) * 60 + cal.component(.minute, from: nowDate)
+            let unlockMin = max(0, sh * 60 + sm - max(1, viewModel.approvedOtUnlockLeadMinutes))
+            return nowMin >= unlockMin
+        }
+        return viewModel.isOtCheckInWindowOpen
+    }
+
+    private var otUnlockTimeLabel: String {
+        if !viewModel.approvedOtUnlockTimeToday.isEmpty { return viewModel.approvedOtUnlockTimeToday }
+        let parts = viewModel.approvedOtStartTimeToday.split(separator: ":")
+        if let sh = parts.first.flatMap({ Int($0) }) {
+            let sm = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+            let unlockMin = max(0, sh * 60 + sm - max(1, viewModel.approvedOtUnlockLeadMinutes))
+            return String(format: "%02d:%02d", unlockMin / 60, unlockMin % 60)
+        }
+        return viewModel.approvedOtStartTimeToday
+    }
+
     private var effectiveExtraDutyOn: Bool {
-        viewModel.isOnDuty && viewModel.hasApprovedOtToday
+        viewModel.isOnDuty && viewModel.hasApprovedOtToday && isOtWindowOpenNow
     }
 
     private var isOffDayBlocked: Bool {
@@ -771,8 +796,9 @@ public struct AttendanceCheckInView: View {
     private var compactOnDutyBar: some View {
         let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
         let hasOt = viewModel.hasApprovedOtToday
+        let otUnlocked = isOtWindowOpenNow
         let switchChecked = isOnDutyNow ? true : effectiveExtraDutyOn
-        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting && hasOt
+        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting && hasOt && otUnlocked
 
         let friendlyShift: String = {
             switch viewModel.selectedShiftType {
@@ -786,6 +812,7 @@ public struct AttendanceCheckInView: View {
 
         let titleText: String = {
             if isOnDutyNow { return "Trực ca / Nhận việc 🔒" }
+            if hasOt && !otUnlocked { return "🔒 Lịch OT (+\(viewModel.approvedOtHoursToday)h • từ \(viewModel.approvedOtStartTimeToday))" }
             if hasOt { return "⚡ Trực tăng cường (+\(viewModel.approvedOtHoursToday)h đã duyệt)" }
             return "Trực tăng cường ngoài giờ 🔒"
         }()
@@ -793,6 +820,7 @@ public struct AttendanceCheckInView: View {
         let subtitleText: String = {
             if isOnDutyNow { return "Tự động bật trong ca \(friendlyShift)" }
             if !hasOt { return "Chưa có lịch OT được duyệt hôm nay • Liên hệ Trưởng cụm" }
+            if !otUnlocked { return "Chưa tới giờ OT • Mở khóa Check-in từ \(otUnlockTimeLabel) (trước \(viewModel.approvedOtUnlockLeadMinutes)p)" }
             let loc = viewModel.approvedOtLocationToday.isEmpty ? "theo lịch duyệt" : viewModel.approvedOtLocationToday
             if effectiveExtraDutyOn { return "⚡ Đã bật • Bấm TĂNG CƯỜNG để Check-in (\(loc))" }
             let prefix = viewModel.approvedOtStartTimeToday.isEmpty ? "" : "Từ \(viewModel.approvedOtStartTimeToday) • "

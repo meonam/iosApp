@@ -32,6 +32,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var approvedOtHoursToday: Double = 0.0
     @Published public var approvedOtStartTimeToday: String = ""
     @Published public var approvedOtLocationToday: String = ""
+    @Published public var isOtCheckInWindowOpen: Bool = true
+    @Published public var approvedOtUnlockTimeToday: String = ""
+    @Published public var approvedOtUnlockLeadMinutes: Int = 30
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {
@@ -1028,11 +1031,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let hrs = (json["otHours"] as? Double) ?? Double(json["otHours"] as? Int ?? 0)
                 let startT = (json["startTime"] as? String) ?? ""
                 let loc = (json["location"] as? String) ?? ""
+                let winOpen = (json["isOtCheckInWindowOpen"] as? Bool) ?? true
+                let unlockT = (json["unlockTime"] as? String) ?? ""
+                let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 30
                 await MainActor.run {
                     self.hasApprovedOtToday = approved
                     self.approvedOtHoursToday = hrs
                     self.approvedOtStartTimeToday = startT
                     self.approvedOtLocationToday = loc
+                    self.isOtCheckInWindowOpen = winOpen
+                    self.approvedOtUnlockTimeToday = unlockT
+                    self.approvedOtUnlockLeadMinutes = leadMins
                 }
             } else {
                 await MainActor.run {
@@ -1040,6 +1049,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.approvedOtHoursToday = 0
                     self.approvedOtStartTimeToday = ""
                     self.approvedOtLocationToday = ""
+                    self.isOtCheckInWindowOpen = false
+                    self.approvedOtUnlockTimeToday = ""
                 }
             }
         }
