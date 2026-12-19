@@ -35,6 +35,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOtCheckInWindowOpen: Bool = true
     @Published public var approvedOtUnlockTimeToday: String = ""
     @Published public var approvedOtUnlockLeadMinutes: Int = 30
+    @Published public var todayOnsiteUnit: String = ""
+    @Published public var onsiteReturnedToday: Bool = false
+    @Published public var isReturningToHub: Bool = false
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {
@@ -1034,6 +1037,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let winOpen = (json["isOtCheckInWindowOpen"] as? Bool) ?? true
                 let unlockT = (json["unlockTime"] as? String) ?? ""
                 let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 30
+                let onsiteU = (json["todayOnsiteUnit"] as? String) ?? ""
+                let onsiteRet = (json["onsiteReturnedToday"] as? Bool) ?? false
                 await MainActor.run {
                     self.hasApprovedOtToday = approved
                     self.approvedOtHoursToday = hrs
@@ -1042,6 +1047,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.isOtCheckInWindowOpen = winOpen
                     self.approvedOtUnlockTimeToday = unlockT
                     self.approvedOtUnlockLeadMinutes = leadMins
+                    self.todayOnsiteUnit = onsiteU
+                    self.onsiteReturnedToday = onsiteRet
                 }
             } else {
                 await MainActor.run {
@@ -1051,6 +1058,44 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.approvedOtLocationToday = ""
                     self.isOtCheckInWindowOpen = false
                     self.approvedOtUnlockTimeToday = ""
+                    self.todayOnsiteUnit = ""
+                    self.onsiteReturnedToday = false
+                }
+            }
+        }
+    }
+
+    public func returnFromOnsiteToHub(undo: Bool = false) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty, !isReturningToHub else { return }
+        isReturningToHub = true
+        Task {
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/attendance/return-to-hub") else {
+                await MainActor.run { self.isReturningToHub = false }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty {
+                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["undo": undo])
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               (200...299).contains(resp.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (json["success"] as? Bool) == true {
+                let msg = (json["message"] as? String) ?? "✅ Đã báo xong Onsite & về Hub!"
+                await MainActor.run {
+                    self.onsiteReturnedToday = !undo
+                    self.successMessage = msg
+                    self.isReturningToHub = false
+                }
+            } else {
+                await MainActor.run {
+                    self.errorMessage = "Không thể cập nhật trạng thái Về Hub. Vui lòng thử lại."
+                    self.isReturningToHub = false
                 }
             }
         }

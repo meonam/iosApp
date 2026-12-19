@@ -371,6 +371,9 @@ public struct AttendanceCheckInView: View {
             Spacer(minLength: 4)
             heroPunchButtonSection
             Spacer(minLength: 4)
+            if !viewModel.todayOnsiteUnit.isEmpty {
+                compactOnsiteReturnBar
+            }
             compactOnDutyBar
             compactFooterRow
         }
@@ -791,6 +794,48 @@ public struct AttendanceCheckInView: View {
                 }
             }
         }
+    }
+
+    private var compactOnsiteReturnBar: some View {
+        let shortOnsite: String = {
+            if viewModel.todayOnsiteUnit == "ONSITE" { return "Tại điểm bán" }
+            return viewModel.todayOnsiteUnit
+                .replacingOccurrences(of: "^\\d+\\s*-\\s*", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "^Co\\.opmart\\s+", with: "CM ", options: [.regularExpression, .caseInsensitive])
+        }()
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(viewModel.onsiteReturnedToday ? "✅ Đã xong Onsite • Về Hub" : "📍 Đang Onsite: \(shortOnsite)")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(viewModel.onsiteReturnedToday ? Color(hex: "#065F46") : Color(hex: "#0F766E"))
+                    .lineLimit(1)
+                Text(viewModel.onsiteReturnedToday ? "Đã mở lại điều phối ticket tự động" : "Tạm ngưng nhận ticket tự động • Bấm khi về Hub")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if !viewModel.onsiteReturnedToday {
+                Button(action: { viewModel.returnFromOnsiteToHub(undo: false) }) {
+                    Text(viewModel.isReturningToHub ? "..." : "🏠 Về Hub")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: "#059669"))
+                        .cornerRadius(8)
+                }
+                .disabled(viewModel.isReturningToHub)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(viewModel.onsiteReturnedToday ? Color(hex: "#ECFDF5") : Color(hex: "#F0FDFA"))
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(viewModel.onsiteReturnedToday ? Color(hex: "#10B981") : Color(hex: "#14B8A6"), lineWidth: 1)
+        )
     }
 
     private var compactOnDutyBar: some View {
