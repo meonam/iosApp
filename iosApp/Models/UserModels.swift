@@ -29,6 +29,7 @@ public struct User: Identifiable, Codable, Hashable {
     public var id: String { email }
     public var maNhanVien: String
     public var email: String
+    public var notificationEmail: String
     public var role: String
     public var fullName: String
     public var phone: String
@@ -66,6 +67,7 @@ public struct User: Identifiable, Codable, Hashable {
     public init(
         maNhanVien: String = "",
         email: String = "",
+        notificationEmail: String = "",
         role: String = "STAFF",
         fullName: String = "",
         phone: String = "",
@@ -102,6 +104,7 @@ public struct User: Identifiable, Codable, Hashable {
     ) {
         self.maNhanVien = maNhanVien
         self.email = email
+        self.notificationEmail = notificationEmail
         self.role = role
         self.fullName = fullName
         self.phone = phone

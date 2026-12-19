@@ -554,6 +554,7 @@ public class AuthService {
         return User(
             maNhanVien: DatabaseHelper.getFirstNonEmptyString(fields, keys: ["maNhanVien", "employeeId", "employeeCode", "mnv"]),
             email: DatabaseHelper.getString(fields["email"] as? [String: Any]),
+            notificationEmail: DatabaseHelper.getString(fields["notificationEmail"] as? [String: Any]),
             role: DatabaseHelper.getString(fields["role"] as? [String: Any]),
             fullName: resolvedName,
             phone: resolvedPhone,
