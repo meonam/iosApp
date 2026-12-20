@@ -3,6 +3,8 @@ import WebRTC
 import Combine
 import SwiftUI
 import AVFoundation
+import CoreMedia
+import CoreVideo
 
 public enum CallState {
     case idle
@@ -27,6 +29,7 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     @Published public var remoteUserEmail: String = ""
     @Published public var currentCallId: String? = nil
     @Published public var isCallPresented: Bool = false
+    @Published public var cameraErrorMessage: String? = nil
     
     private var peerConnectionFactory: RTCPeerConnectionFactory!
     private var peerConnection: RTCPeerConnection?
@@ -523,6 +526,7 @@ public class WebRtcCallManager: NSObject, ObservableObject {
             self.isSpeakerOn = true
             self.isVideoEnabled = false
             self.isRemoteVideoOn = false
+            self.cameraErrorMessage = nil
             self.localVideoTrack = nil
             self.remoteVideoTrack = nil
             self.isCallPresented = false
@@ -559,7 +563,19 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     }
 
     // MARK: - VIDEO CALL (480p @ 24fps, max 750 kbps, default OFF)
+    private func showCameraError(_ message: String) {
+        DispatchQueue.main.async {
+            self.cameraErrorMessage = message
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in
+                if self?.cameraErrorMessage == message {
+                    self?.cameraErrorMessage = nil
+                }
+            }
+        }
+    }
+
     public func toggleVideo() {
+        DispatchQueue.main.async { self.cameraErrorMessage = nil }
         if isVideoEnabled {
             videoTransceiver?.sender.track = nil
             stopLocalVideoCapture()
@@ -573,9 +589,15 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         } else if status == .notDetermined {
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
-                    if granted { self?.startLocalVideoCapture() }
+                    if granted {
+                        self?.startLocalVideoCapture()
+                    } else {
+                        self?.showCameraError("Bạn chưa cấp quyền Camera. Hãy bật Camera trong Cài đặt iPhone.")
+                    }
                 }
             }
+        } else {
+            showCameraError("Quyền Camera đang bị tắt. Vào Cài đặt iPhone → IT Service & Assets → bật Camera.")
         }
     }
 
@@ -586,10 +608,32 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     }
 
     private func startLocalVideoCapture() {
-        guard let pc = peerConnection else { return }
+        guard let pc = peerConnection else {
+            showCameraError("Cuộc gọi chưa sẵn sàng để bật camera.")
+            return
+        }
         let vTrans = videoTransceiver ?? pc.transceivers.first(where: { $0.mediaType == .video })
-        guard let transceiver = vTrans else { return }
+        guard let transceiver = vTrans else {
+            showCameraError("Đầu bên kia đang gọi chỉ âm thanh (không hỗ trợ video).")
+            return
+        }
         self.videoTransceiver = transceiver
+
+        // Chuyển AudioSession sang chế độ hỗ trợ videoChat (tương thích CallKit & iPhone 11 Pro Max / iOS mới)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let rtcAudio = RTCAudioSession.sharedInstance()
+            rtcAudio.lockForConfiguration()
+            do {
+                try rtcAudio.setCategory(AVAudioSession.Category.playAndRecord, with: [.allowBluetooth, .defaultToSpeaker])
+                try rtcAudio.setMode(AVAudioSession.Mode.videoChat)
+                if self?.isSpeakerOn == true {
+                    try rtcAudio.overrideOutputAudioPort(.speaker)
+                }
+            } catch {
+                print("[WebRtcCallManager] AudioSession videoChat mode warning: \(error)")
+            }
+            rtcAudio.unlockForConfiguration()
+        }
 
         let source = peerConnectionFactory.videoSource()
         let capturer = RTCCameraVideoCapturer(delegate: source)
@@ -599,7 +643,12 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         self.localVideoSource = source
         self.videoCapturer = capturer
 
-        startCaptureWithDevice(capturer: capturer, position: isFrontCamera ? .front : .back)
+        let started = startCaptureWithDevice(capturer: capturer, position: isFrontCamera ? .front : .back)
+        if !started {
+            stopLocalVideoCapture()
+            showCameraError("Không tìm thấy hoặc không thể mở Camera trên thiết bị này.")
+            return
+        }
         transceiver.setDirection(.sendRecv, error: nil)
         transceiver.sender.track = track
         applyVideoBitrateCap(sender: transceiver.sender, maxBps: 750_000)
@@ -611,26 +660,50 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         updateCallVideoState(enabled: true)
     }
 
-    private func startCaptureWithDevice(capturer: RTCCameraVideoCapturer, position: AVCaptureDevice.Position) {
+    @discardableResult
+    private func startCaptureWithDevice(capturer: RTCCameraVideoCapturer, position: AVCaptureDevice.Position) -> Bool {
+        // Ưu tiên ống kính chuẩn builtInWideAngleCamera (tránh chọn nhầm camera tele/depth trên iPhone 11 Pro Max & iOS mới)
+        let preferredDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
         let devices = RTCCameraVideoCapturer.captureDevices()
-        guard let device = devices.first(where: { $0.position == position }) ?? devices.first else { return }
-        let formats = RTCCameraVideoCapturer.supportedFormats(for: device)
+        guard let device = preferredDevice ?? devices.first(where: { $0.position == position }) ?? devices.first else {
+            print("[WebRtcCallManager] No capture device found for position \(position.rawValue)")
+            return false
+        }
+
+        let allFormats = RTCCameraVideoCapturer.supportedFormats(for: device)
+        // Lọc ưu tiên định dạng 8-bit NV12 (420f / 420v) tương thích 100% WebRTC hardware encoder trên mọi đời iPhone/iOS
+        let nv12Formats = allFormats.filter { fmt in
+            let sub = CMFormatDescriptionGetMediaSubType(fmt.formatDescription)
+            return sub == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || sub == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        }
+        let candidateFormats = nv12Formats.isEmpty ? allFormats : nv12Formats
         let targetWidth: Int32 = 640
         let targetHeight: Int32 = 480
-        var selectedFormat: AVCaptureDevice.Format? = formats.first
+        var selectedFormat: AVCaptureDevice.Format? = candidateFormats.first
         var bestDiff = Int.max
-        for fmt in formats {
+        for fmt in candidateFormats {
             let dim = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
             let diff = abs(Int(dim.width) - Int(targetWidth)) + abs(Int(dim.height) - Int(targetHeight))
-            if diff < bestDiff {
-                bestDiff = diff
+            let supports24 = fmt.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 24.0 && $0.maxFrameRate >= 24.0 }
+            let weightedDiff = diff + (supports24 ? 0 : 2000)
+            if weightedDiff < bestDiff {
+                bestDiff = weightedDiff
                 selectedFormat = fmt
             }
         }
-        guard let format = selectedFormat else { return }
-        let maxFps = format.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 24.0
-        let fps = Int(min(24.0, maxFps))
-        capturer.startCapture(with: device, format: format, fps: max(15, fps))
+        guard let format = selectedFormat else { return false }
+        let range = format.videoSupportedFrameRateRanges.first
+        let minFps = Int(ceil(range?.minFrameRate ?? 15.0))
+        let maxFps = Int(floor(range?.maxFrameRate ?? 30.0))
+        let safeFps = min(max(24, minFps), max(minFps, maxFps))
+
+        capturer.startCapture(with: device, format: format, fps: safeFps) { [weak self] error in
+            if let error = error {
+                print("[WebRtcCallManager] startCapture error: \(error.localizedDescription)")
+                self?.showCameraError("Không thể khởi động Camera: \(error.localizedDescription)")
+            }
+        }
+        return true
     }
 
     private func applyVideoBitrateCap(sender: RTCRtpSender, maxBps: Int) {

@@ -18,7 +18,7 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
 
     private override init() {
         let config = CXProviderConfiguration()
-        config.supportsVideo = false
+        config.supportsVideo = true
         config.maximumCallGroups = 1
         config.maximumCallsPerCallGroup = 1
         config.includesCallsInRecents = true
@@ -44,6 +44,18 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
         }
     }
 
+    public func endAllCalls() {
+        let run = { [weak self] in
+            guard let self = self else { return }
+            let entries = self.callIdToUuid
+            for (cid, uuid) in entries {
+                self.provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+                self.cleanupCall(uuid: uuid, callId: cid)
+            }
+        }
+        if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
+    }
+
     // MARK: - BẮT BUỘC GỌI ĐỒNG BỘ TỪ PUSHKIT (iOS 13+ QUY ĐỊNH NGHIÊM NGẶT)
     public func reportIncomingCall(info: IncomingCallInfo, completion: ((Error?) -> Void)? = nil) {
         let execute = { [weak self] in
@@ -53,6 +65,11 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
             }
 
             let uuid = self.callIdToUuid[info.id] ?? UUID()
+            let savedToken = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let savedEmail = (UserDefaults.standard.string(forKey: "saved_auth_email") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isLoggedOut = savedToken.isEmpty
+            let cleanTarget = info.targetEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isWrongAccount = !cleanTarget.isEmpty && !["helpdesk", "admin", "hotline", "support"].contains(cleanTarget) && !savedEmail.isEmpty && cleanTarget != savedEmail
             let alreadyHandled = IncomingCallManager.shared.handledCallIds.contains(info.id)
             let alreadyInCall = WebRtcCallManager.shared.callState == .connected || WebRtcCallManager.shared.callState == .calling
 
@@ -69,12 +86,13 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
             update.supportsHolding = false
             update.supportsDTMF = false
 
-            self.callIdToUuid[info.id] = uuid
-            self.uuidToCallInfo[uuid] = info
-
-            // Tắt banner/chuông nội bộ nếu có để không đổ chuông kép với CallKit
-            IncomingCallManager.shared.stopRinging()
-            IncomingCallManager.shared.activeIncomingCall = nil
+            if !isLoggedOut && !isWrongAccount {
+                self.callIdToUuid[info.id] = uuid
+                self.uuidToCallInfo[uuid] = info
+                // Tắt banner/chuông nội bộ nếu có để không đổ chuông kép với CallKit
+                IncomingCallManager.shared.stopRinging()
+                IncomingCallManager.shared.activeIncomingCall = nil
+            }
 
             self.provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
                 guard let self = self else {
@@ -83,6 +101,11 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
                 }
                 if let error = error {
                     print("[CallKitManager] reportNewIncomingCall error: \(error)")
+                    self.cleanupCall(uuid: uuid, callId: info.id)
+                } else if isLoggedOut || isWrongAccount {
+                    // Tài khoản đã đăng xuất hoặc khác tài khoản đang đăng nhập -> buộc báo CallKit theo luật iOS 13+ rồi kết thúc ngay lập tức (không đổ chuông / không cho nghe)
+                    print("[CallKitManager] Suppressing VoIP call \(info.id) (isLoggedOut=\(isLoggedOut), isWrongAccount=\(isWrongAccount))")
+                    self.provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
                     self.cleanupCall(uuid: uuid, callId: info.id)
                 } else if alreadyHandled || alreadyInCall {
                     // Nếu cuộc gọi đã được xử lý trước đó, vẫn phải báo CallKit theo luật iOS 13+ rồi kết thúc ngay

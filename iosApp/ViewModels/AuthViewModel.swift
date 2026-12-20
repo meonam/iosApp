@@ -161,6 +161,12 @@ public class AuthViewModel: ObservableObject {
 
     public func logout() {
         if let u = currentUser {
+            // Gỡ voipToken/apnsToken của iPhone này khỏi Server ngay lập tức để sau khi đăng xuất không còn nhận cuộc gọi PushKit/CallKit
+            AppDelegate.clearDeviceTokensOnServer(
+                companyId: currentCompanyId,
+                email: u.email,
+                idToken: currentIdToken
+            )
             PresenceHelper.shared.setPresence(
                 companyId: currentCompanyId,
                 email: u.email,
@@ -169,6 +175,10 @@ public class AuthViewModel: ObservableObject {
             )
         }
         PresenceHelper.shared.stopHeartbeat()
+        IncomingCallManager.shared.stopListening()
+        CallKitManager.shared.endAllCalls()
+        WebRtcCallManager.shared.endCall()
+        SseRealtimeClient.shared.stop()
 
         self.isAuthenticated = false
         self.currentUser = nil

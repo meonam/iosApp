@@ -760,7 +760,9 @@ public struct HomeScreenView: View {
             .cornerRadius(16)
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.appCardBorder, lineWidth: 1))
             .shadow(color: Color.black.opacity(0.02), radius: 4, x: 0, y: 1)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - OVERFLOW MENU ITEM (ICON MÀU ĐỒNG BỘ ĐẸP MẮT)
@@ -1004,7 +1006,9 @@ public struct HomeScreenView: View {
             .cornerRadius(14)
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appCardBorder, lineWidth: 1))
             .shadow(color: Color.black.opacity(0.02), radius: 4, x: 0, y: 1)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 4. MODAL HỘP THOẠI "TRUY CẬP BỊ GIỚI HẠN" (CHUẨN ANDROID)

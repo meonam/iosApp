@@ -232,8 +232,47 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         AppDelegate.uploadVoipTokenStatic(token)
     }
 
+    // Gỡ sạch voipToken & apnsToken của thiết bị này khỏi tài khoản trên Server khi Đăng xuất
+    public static func clearDeviceTokensOnServer(companyId: String, email: String, idToken: String) {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanEmail.isEmpty, !cleanComp.isEmpty, !idToken.isEmpty else { return }
+
+        let voipTok = (UserDefaults.standard.string(forKey: "voip_device_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let apnsTok = (UserDefaults.standard.string(forKey: "apns_device_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let urlStr = "\(ServerConfig.serverBaseUrl)/api/auth/logout-device"
+        guard let url = URL(string: urlStr) else { return }
+
+        let payload: [String: Any] = [
+            "companyId": cleanComp,
+            "email": cleanEmail,
+            "voipToken": voipTok,
+            "apnsToken": apnsTok,
+            "clearAllIos": voipTok.isEmpty && apnsTok.isEmpty
+        ]
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { return }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = bodyData
+        request.timeoutInterval = 8
+
+        URLSession.shared.dataTask(with: request) { _, resp, err in
+            if let httpResp = resp as? HTTPURLResponse {
+                print("[AppDelegate] Logout device token clear: \(httpResp.statusCode)")
+            } else if let err = err {
+                print("[AppDelegate] Logout device token clear error: \(err)")
+            }
+        }.resume()
+    }
+
     private static func uploadVoipTokenStatic(_ token: String) {
-        guard let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
+        guard let idToken = UserDefaults.standard.string(forKey: "saved_auth_token"),
+              !idToken.isEmpty,
+              let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
               !email.isEmpty,
               let companyId = UserDefaults.standard.string(forKey: "saved_auth_company_id"),
               !companyId.isEmpty else { return }
@@ -277,7 +316,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     }
 
     private static func uploadApnsTokenStatic(_ token: String) {
-        guard let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
+        guard let idToken = UserDefaults.standard.string(forKey: "saved_auth_token"),
+              !idToken.isEmpty,
+              let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
               !email.isEmpty,
               let companyId = UserDefaults.standard.string(forKey: "saved_auth_company_id"),
               !companyId.isEmpty else { return }
