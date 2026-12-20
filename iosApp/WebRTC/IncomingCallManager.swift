@@ -31,6 +31,8 @@ public class IncomingCallManager: NSObject, ObservableObject {
     public private(set) var handledCallIds = Set<String>()
 
     private var pollTimer: AnyCancellable?
+    private var sseObserver: NSObjectProtocol?
+    private var lastPollTimestamp: TimeInterval = 0
     private var vibrateTimer: Timer?
     private var ringAudioPlayer: AVAudioPlayer?
 
@@ -47,7 +49,8 @@ public class IncomingCallManager: NSObject, ObservableObject {
     }
 
     private func prepareAudioPlayer() {
-        if let soundUrl = Bundle.main.url(forResource: "phone_ring", withExtension: "wav", subdirectory: "Audio") ??
+        if let soundUrl = Bundle.main.url(forResource: "phone_ring", withExtension: "caf") ??
+                          Bundle.main.url(forResource: "phone_ring", withExtension: "wav", subdirectory: "Audio") ??
                           Bundle.main.url(forResource: "phone_ring", withExtension: "wav") {
             do {
                 ringAudioPlayer = try AVAudioPlayer(contentsOf: soundUrl)
@@ -77,12 +80,35 @@ public class IncomingCallManager: NSObject, ObservableObject {
 
         print("[IncomingCallManager] Bắt đầu lắng nghe cuộc gọi đến cho: \(currentUserEmail) tại \(currentCompanyId)")
 
-        // Polling định kỳ mỗi 1.8 giây qua Firestore REST runQuery
+        // Đánh thức tức thì (0ms) khi có sự kiện SSE calls (kết hợp PushKit VoIP Push)
+        if let oldObs = sseObserver {
+            NotificationCenter.default.removeObserver(oldObs)
+        }
+        sseObserver = NotificationCenter.default.addObserver(
+            forName: SseRealtimeClient.didReceiveChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            guard let self = self, self.isListening else { return }
+            let col = (notif.userInfo?["collection"] as? String ?? "").lowercased()
+            if col.contains("calls") {
+                self.lastPollTimestamp = Date().timeIntervalSince1970
+                self.pollIncomingCalls()
+            }
+        }
+
+        // Poll dự phòng thông minh: 10s khi SSE ổn định (tiết kiệm 5.5x pin/mạng), 3s nếu SSE tạm rớt
         pollTimer?.cancel()
-        pollTimer = Timer.publish(every: 1.8, on: .main, in: .common)
+        pollTimer = Timer.publish(every: 3.0, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                self?.pollIncomingCalls()
+                guard let self = self else { return }
+                let now = Date().timeIntervalSince1970
+                let minInterval: TimeInterval = SseRealtimeClient.shared.isConnected ? 10.0 : 3.0
+                if now - self.lastPollTimestamp >= minInterval {
+                    self.lastPollTimestamp = now
+                    self.pollIncomingCalls()
+                }
             }
     }
 
@@ -90,6 +116,10 @@ public class IncomingCallManager: NSObject, ObservableObject {
         isListening = false
         pollTimer?.cancel()
         pollTimer = nil
+        if let obs = sseObserver {
+            NotificationCenter.default.removeObserver(obs)
+            sseObserver = nil
+        }
         stopRinging()
         activeIncomingCall = nil
     }

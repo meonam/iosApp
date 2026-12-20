@@ -671,13 +671,21 @@ public struct AttendanceReportView: View {
             .cornerRadius(4)
     }
 
+    private static let isoInFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static let vnOutFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM/yyyy"
+        return f
+    }()
+
     private func formatDate(_ dateStr: String) -> String {
-        let inFmt = DateFormatter()
-        inFmt.dateFormat = "yyyy-MM-dd"
-        if let d = inFmt.date(from: dateStr) {
-            let outFmt = DateFormatter()
-            outFmt.dateFormat = "dd/MM/yyyy"
-            return outFmt.string(from: d)
+        if let d = Self.isoInFormatter.date(from: dateStr) {
+            return Self.vnOutFormatter.string(from: d)
         }
         return dateStr
     }

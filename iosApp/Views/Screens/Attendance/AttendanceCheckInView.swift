@@ -514,23 +514,12 @@ public struct AttendanceCheckInView: View {
                 }
             }
 
-            VStack(spacing: 2) {
-                Text(viewModel.currentTimeString.isEmpty ? "08:00:00" : viewModel.currentTimeString)
-                    .font(.system(size: 31, weight: .black, design: .monospaced))
-                    .foregroundColor(.white)
-                    .tracking(2)
-
-                let dateLine: String = {
-                    let base = viewModel.currentDateString.isEmpty ? "Hôm nay" : viewModel.currentDateString
-                    if viewModel.scheduledShiftCode.isEmpty { return base }
-                    let sched = viewModel.isScheduledOffDay ? "Lịch: Nghỉ (\(viewModel.scheduledShiftCode))" : "Phân ca: \(viewModel.scheduledShiftCode)"
-                    return "\(base) • \(sched)"
-                }()
-                Text(dateLine)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDE68A"))
-                    .lineLimit(1)
-            }
+            LiveIosAttendanceClockView(
+                fontSize: 31,
+                dateFontSize: 11.5,
+                scheduledShiftCode: viewModel.scheduledShiftCode,
+                isScheduledOffDay: viewModel.isScheduledOffDay
+            )
 
             HStack(spacing: 8) {
                 Button(action: { showGpsDetailSheet = true }) {
@@ -1198,16 +1187,12 @@ public struct AttendanceCheckInView: View {
         VStack(spacing: 10) {
             // Đồng hồ số lớn & Ngày tháng + Nút GPS
             ZStack(alignment: .topTrailing) {
-                VStack(spacing: 2) {
-                    Text(viewModel.currentTimeString.isEmpty ? "08:00:00" : viewModel.currentTimeString)
-                        .font(.system(size: 36, weight: .black, design: .monospaced))
-                        .foregroundColor(.white)
-                        .tracking(2)
-
-                    Text(viewModel.currentDateString.isEmpty ? "Hôm nay" : viewModel.currentDateString)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDE68A"))
-                }
+                LiveIosAttendanceClockView(
+                    fontSize: 36,
+                    dateFontSize: 12,
+                    scheduledShiftCode: "",
+                    isScheduledOffDay: false
+                )
                 .frame(maxWidth: .infinity)
 
                 // Nút GPS Hồng Rực Rỡ (PrimaryPink #F40266)
@@ -2246,6 +2231,53 @@ public struct AttendanceCheckInView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Đóng") { showDeviceChangeSheet = false }
                 }
+            }
+        }
+    }
+}
+
+// MARK: - ISOLATED 1-SECOND CLOCK VIEW (Không re-render toàn màn hình AttendanceCheckInView mỗi 1s)
+private struct LiveIosAttendanceClockView: View {
+    let fontSize: CGFloat
+    let dateFontSize: CGFloat
+    let scheduledShiftCode: String
+    let isScheduledOffDay: Bool
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "vi_VN")
+        f.dateFormat = "EEEE, dd/MM/yyyy"
+        return f
+    }()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let now = context.date
+            let timeStr = Self.timeFormatter.string(from: now)
+            let rawDate = Self.dateFormatter.string(from: now)
+            let baseDate = rawDate.prefix(1).capitalized + rawDate.dropFirst()
+            let dateLine: String = {
+                if scheduledShiftCode.isEmpty { return baseDate }
+                let sched = isScheduledOffDay ? "Lịch: Nghỉ (\(scheduledShiftCode))" : "Phân ca: \(scheduledShiftCode)"
+                return "\(baseDate) • \(sched)"
+            }()
+
+            VStack(spacing: 2) {
+                Text(timeStr)
+                    .font(.system(size: fontSize, weight: .black, design: .monospaced))
+                    .foregroundColor(.white)
+                    .tracking(2)
+
+                Text(dateLine)
+                    .font(.system(size: dateFontSize, weight: .medium))
+                    .foregroundColor(Color(hex: "#FDE68A"))
+                    .lineLimit(1)
             }
         }
     }

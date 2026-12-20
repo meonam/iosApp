@@ -636,25 +636,27 @@ public struct CreateTicketSheetView: View {
                 ChatDocumentPicker { urls in
                     Task {
                         for url in urls {
-                            if url.startAccessingSecurityScopedResource() {
+                            let fileName = url.lastPathComponent
+                            let ext = url.pathExtension.lowercased()
+                            let data: Data? = await Task.detached(priority: .userInitiated) {
+                                guard url.startAccessingSecurityScopedResource() else { return nil }
                                 defer { url.stopAccessingSecurityScopedResource() }
-                                if let data = try? Data(contentsOf: url) {
-                                    let fileName = url.lastPathComponent
-                                    let ext = url.pathExtension.lowercased()
-                                    if ["png", "jpg", "jpeg", "webp", "bmp", "heic"].contains(ext), let uiImg = UIImage(data: data) {
-                                        if pendingImages.count + pendingDocs.count < 5 {
-                                            pendingImages.append(uiImg)
-                                        }
-                                    } else {
-                                        let attachment = ChatPendingAttachment(
-                                            data: data,
-                                            fileName: fileName,
-                                            fileSize: Int64(data.count),
-                                            type: ext.isEmpty ? "file" : ext
-                                        )
-                                        if pendingImages.count + pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
-                                            pendingDocs.append(attachment)
-                                        }
+                                return try? Data(contentsOf: url)
+                            }.value
+                            if let data = data {
+                                if ["png", "jpg", "jpeg", "webp", "bmp", "heic"].contains(ext), let uiImg = UIImage(data: data) {
+                                    if pendingImages.count + pendingDocs.count < 5 {
+                                        pendingImages.append(uiImg)
+                                    }
+                                } else {
+                                    let attachment = ChatPendingAttachment(
+                                        data: data,
+                                        fileName: fileName,
+                                        fileSize: Int64(data.count),
+                                        type: ext.isEmpty ? "file" : ext
+                                    )
+                                    if pendingImages.count + pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
+                                        pendingDocs.append(attachment)
                                     }
                                 }
                             }

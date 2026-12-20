@@ -308,27 +308,30 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
-    // MARK: - REALTIME CLOCK (ĐỒNG BỘ ANDROID lines 200-207)
+    private static let cachedTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let cachedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "vi_VN")
+        f.dateFormat = "EEEE, dd/MM/yyyy"
+        return f
+    }()
+
+    // MARK: - REALTIME CLOCK (Đồng hồ giây tách sang TimelineView ở AttendanceCheckInView để tránh re-render toàn ViewModel mỗi 1s)
     public func startClockTimer() {
         clockTimer?.invalidate()
+        clockTimer = nil
         updateClockStrings()
-        clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateClockStrings()
-            }
-        }
     }
 
     private func updateClockStrings() {
         let now = Date()
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HH:mm:ss"
-        currentTimeString = timeFormatter.string(from: now)
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "vi_VN")
-        dateFormatter.dateFormat = "EEEE, dd/MM/yyyy"
-        let rawDateStr = dateFormatter.string(from: now)
+        currentTimeString = Self.cachedTimeFormatter.string(from: now)
+        let rawDateStr = Self.cachedDateFormatter.string(from: now)
         currentDateString = rawDateStr.prefix(1).capitalized + rawDateStr.dropFirst()
     }
 

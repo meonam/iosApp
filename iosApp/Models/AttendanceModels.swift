@@ -532,36 +532,40 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         }
     }
 
+    private static let timeFullFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let timeShortFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     public var checkInTimeFormatted: String {
         guard checkInTime > 0 else { return "--:--" }
         let date = Date(timeIntervalSince1970: TimeInterval(checkInTime) / 1000.0)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f.string(from: date)
+        return Self.timeFullFormatter.string(from: date)
     }
 
     public var checkInTimeShort: String {
         guard checkInTime > 0 else { return "--:--" }
         let date = Date(timeIntervalSince1970: TimeInterval(checkInTime) / 1000.0)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
+        return Self.timeShortFormatter.string(from: date)
     }
 
     public var checkOutTimeFormatted: String {
         guard checkOutTime > 0 else { return "--:--" }
         let date = Date(timeIntervalSince1970: TimeInterval(checkOutTime) / 1000.0)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f.string(from: date)
+        return Self.timeFullFormatter.string(from: date)
     }
 
     public var checkOutTimeShort: String {
         guard checkOutTime > 0 else { return "--:--" }
         let date = Date(timeIntervalSince1970: TimeInterval(checkOutTime) / 1000.0)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: date)
+        return Self.timeShortFormatter.string(from: date)
     }
 
     public var workHoursFormatted: String {

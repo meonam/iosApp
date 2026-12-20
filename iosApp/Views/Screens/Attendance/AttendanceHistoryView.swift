@@ -291,13 +291,15 @@ public struct AttendanceHistoryView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
     }
 
+    private static let isoDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     // MARK: - RECORD CARD VIEW
     private func recordCardView(record: AttendanceRecord) -> some View {
-        let isToday: Bool = {
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd"
-            return record.date == f.string(from: Date())
-        }()
+        let isToday = record.date == Self.isoDateFormatter.string(from: Date())
 
         return VStack(spacing: 10) {
             // Hàng 1: Ngày, Nhãn Hôm nay, Trạng thái (không dồn 5 badge trên 1 hàng gây rớt chữ dọc)

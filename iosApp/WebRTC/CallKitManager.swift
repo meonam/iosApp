@@ -23,7 +23,7 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
         config.maximumCallsPerCallGroup = 1
         config.includesCallsInRecents = true
         config.supportedHandleTypes = [.generic, .emailAddress]
-        config.ringtoneSound = "phone_ring.wav"
+        config.ringtoneSound = Bundle.main.url(forResource: "phone_ring", withExtension: "caf") != nil ? "phone_ring.caf" : "phone_ring.wav"
 
         self.provider = CXProvider(configuration: config)
         super.init()

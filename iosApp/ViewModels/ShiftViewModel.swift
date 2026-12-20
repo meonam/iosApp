@@ -224,17 +224,31 @@ public class ShiftViewModel: ObservableObject {
         return cal.component(.weekOfYear, from: currentMondayDate)
     }
 
+    private static let isoDateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+    private static let vnDateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM/yyyy"
+        return f
+    }()
+    private static let shortDateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM"
+        return f
+    }()
+
     public var fullDateKeys: [String] {
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
         cal.minimumDaysInFirstWeek = 4
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
         var keys: [String] = []
         let monday = currentMondayDate
         for i in 0..<7 {
             if let d = cal.date(byAdding: .day, value: i, to: monday) {
-                keys.append(formatter.string(from: d))
+                keys.append(Self.isoDateFmt.string(from: d))
             }
         }
         return keys
@@ -244,13 +258,11 @@ public class ShiftViewModel: ObservableObject {
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
         cal.minimumDaysInFirstWeek = 4
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
         var labels: [String] = []
         let monday = currentMondayDate
         for i in 0..<7 {
             if let d = cal.date(byAdding: .day, value: i, to: monday) {
-                labels.append(formatter.string(from: d))
+                labels.append(Self.vnDateFmt.string(from: d))
             }
         }
         return labels
@@ -260,13 +272,11 @@ public class ShiftViewModel: ObservableObject {
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
         cal.minimumDaysInFirstWeek = 4
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM"
         var labels: [String] = []
         let monday = currentMondayDate
         for i in 0..<7 {
             if let d = cal.date(byAdding: .day, value: i, to: monday) {
-                labels.append(formatter.string(from: d))
+                labels.append(Self.shortDateFmt.string(from: d))
             }
         }
         return labels
@@ -281,14 +291,12 @@ public class ShiftViewModel: ObservableObject {
     }
 
     public var weekDisplayLabel: String {
-        let f = DateFormatter()
-        f.dateFormat = "dd/MM/yyyy"
         let monday = currentMondayDate
         var cal = Calendar(identifier: .gregorian)
         cal.firstWeekday = 2
         cal.minimumDaysInFirstWeek = 4
         let sunday = cal.date(byAdding: .day, value: 6, to: monday) ?? monday
-        return String(format: "Tuần %02d (%@ - %@)", currentWeekNumber, f.string(from: monday), f.string(from: sunday))
+        return String(format: "Tuần %02d (%@ - %@)", currentWeekNumber, Self.vnDateFmt.string(from: monday), Self.vnDateFmt.string(from: sunday))
     }
 
     // MARK: - TẢI PHÂN CA TUẦN TỪ FIRESTORE (ĐỒNG BỘ 1:1 ANDROID lines 280-335 & 814-822)

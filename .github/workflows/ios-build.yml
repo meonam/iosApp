@@ -99,7 +99,11 @@ jobs:
               afconvert -f caff -d ima4 -c 1 "$mp3file" "$APP_BUNDLE/${base}.caf" || true
             done
             if [ -f "$AUDIO_DIR/phone_ring.wav" ]; then
-              cp "$AUDIO_DIR/phone_ring.wav" "$APP_BUNDLE/phone_ring.wav"
+              afconvert -f caff -d ima4 -c 1 "$AUDIO_DIR/phone_ring.wav" "$APP_BUNDLE/phone_ring.caf" || cp "$AUDIO_DIR/phone_ring.wav" "$APP_BUNDLE/phone_ring.wav"
+              # Loại bỏ bản copy .wav nặng trùng lặp trong Audio/ khi đã có phone_ring.caf nén IMA4
+              if [ -f "$APP_BUNDLE/phone_ring.caf" ] && [ -f "$APP_BUNDLE/Audio/phone_ring.wav" ]; then
+                rm -f "$APP_BUNDLE/Audio/phone_ring.wav"
+              fi
             fi
           fi
 

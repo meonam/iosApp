@@ -69,11 +69,9 @@ public struct TicketChatDetailView: View {
     @State private var objExclReason: String = ""
     @State private var isSavingObjExcl: Bool = false
 
-    // SLA countdown timer
-    @State private var slaCountdown: String = ""
-    @State private var slaTimer: Timer? = nil
-    @State private var slaIsOverdue: Bool = false
+    // Chat fallback polling timer (SLA countdown tách riêng sang LiveSlaCountdownBarView để không re-render toàn View mỗi 1s)
     @State private var chatPollTimer: Timer? = nil
+    @State private var chatPollTickCount: Int = 0
     @State private var prevMessageCount: Int = 0
     @State private var hasInitialScrolled: Bool = false
 
@@ -298,9 +296,7 @@ public struct TicketChatDetailView: View {
                         let retTeam = currentTicket.lastHandoverFromTeamName.isEmpty ? "" : " (\(currentTicket.lastHandoverFromTeamName))"
                         let retTimeStr: String = {
                             guard currentTicket.lastHandoverAt > 0 else { return "" }
-                            let df = DateFormatter()
-                            df.dateFormat = "HH:mm"
-                            return " lúc \(df.string(from: Date(timeIntervalSince1970: Double(currentTicket.lastHandoverAt) / 1000.0)))"
+                            return " lúc \(Self.hhMmFormatter.string(from: Date(timeIntervalSince1970: Double(currentTicket.lastHandoverAt) / 1000.0)))"
                         }()
                         let retReasonRaw = currentTicket.lastHandoverReason.isEmpty ? currentTicket.dispatchNote : currentTicket.lastHandoverReason
                         let retReason = retReasonRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -387,11 +383,14 @@ public struct TicketChatDetailView: View {
             if viewModel.allStaffList.isEmpty || viewModel.ktvTechnicians.isEmpty {
                 viewModel.fetchStaffAndSpecialistTeams()
             }
-            startSlaTimer()
-
             chatPollTimer?.invalidate()
-            // SSE đẩy tin nhắn mới < 0.5s; poll dự phòng mỗi 8s giúp tiết kiệm pin & băng thông gấp 5 lần
+            chatPollTickCount = 0
+            // SSE đẩy tin nhắn mới < 0.5s; poll dự phòng 24s khi SSE ổn định (8s nếu SSE tạm rớt) giúp tiết kiệm pin tối đa
             chatPollTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { _ in
+                chatPollTickCount += 1
+                if SseRealtimeClient.shared.isConnected && (chatPollTickCount % 3 != 0) {
+                    return
+                }
                 viewModel.fetchMessages(for: ticket.id)
                 viewModel.fetchTicketsSilent()
             }
@@ -405,8 +404,6 @@ public struct TicketChatDetailView: View {
                 }
         )
         .onDisappear {
-            slaTimer?.invalidate()
-            slaTimer = nil
             chatPollTimer?.invalidate()
             chatPollTimer = nil
         }
@@ -1016,44 +1013,17 @@ public struct TicketChatDetailView: View {
         )
     }
 
-    // MARK: - SLA COUNTDOWN BAR
+    // MARK: - SLA COUNTDOWN BAR (Tách sang LiveSlaCountdownBarView để không re-render toàn khung chat mỗi 1s)
     private var slaCountdownBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "clock.fill")
-                .font(.system(size: 11))
-                .foregroundColor(slaIsOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
-
-            Text(slaIsOverdue ? "⚠ QUÁ HẠN SLA: \(slaCountdown)" : "SLA còn lại: \(slaCountdown)")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(slaIsOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
-
-            Spacer()
-
-            // Badge Mức độ ưu tiên
-            Button(action: {
-                if !isTicketDone && isAdminOrHelpDesk {
-                    showChangePriorityDialog = true
-                }
-            }) {
-                HStack(spacing: 3) {
-                    Text(priorityLabel(currentTicket.priority))
-                        .font(.system(size: 9.5, weight: .bold))
-                    if !isTicketDone && isAdminOrHelpDesk {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
-                }
-                .foregroundColor(Color.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(priorityColor(currentTicket.priority))
-                .cornerRadius(4)
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(slaIsOverdue ? Color(hex: "#FEE2E2") : Color(hex: "#DCFCE7"))
+        LiveSlaCountdownBarView(
+            createdAtMs: currentTicket.createdAt,
+            slaTargetMinutes: currentTicket.slaTargetMinutes,
+            isPaused: isTicketDone || showDispatchScreen || activeSheet != nil,
+            priorityText: priorityLabel(currentTicket.priority),
+            priorityBg: priorityColor(currentTicket.priority),
+            canChangePriority: !isTicketDone && isAdminOrHelpDesk,
+            onTapPriority: { showChangePriorityDialog = true }
+        )
     }
 
     // MARK: - CONTEXTUAL ACTION BANNERS
@@ -2582,13 +2552,15 @@ public struct TicketChatDetailView: View {
         )
     }
 
-    // MARK: - THÊM FILE TỪ DOCUMENT PICKER
+    // MARK: - THÊM FILE TỪ DOCUMENT PICKER (Đọc dữ liệu ngoài Main Thread để không đóng băng UI)
     private func addAttachmentFromUrl(_ url: URL) async {
         let maxBytes: Int64 = 10 * 1024 * 1024 // 10MB
-        guard url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-
-        guard let data = try? Data(contentsOf: url) else { return }
+        let data: Data? = await Task.detached(priority: .userInitiated) {
+            guard url.startAccessingSecurityScopedResource() else { return nil }
+            defer { url.stopAccessingSecurityScopedResource() }
+            return try? Data(contentsOf: url)
+        }.value
+        guard let data = data else { return }
         guard data.count <= maxBytes else {
             attachmentAlertMessage = "Tệp \(url.lastPathComponent) vượt quá 10MB"
             return
@@ -2605,9 +2577,28 @@ public struct TicketChatDetailView: View {
         }
     }
 
+    private static let hhMmFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static let defaultTimestampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "vi_VN")
+        f.dateFormat = "dd/MM HH:mm"
+        return f
+    }()
+
     private func formatTimestamp(_ ms: Int64, format: String = "dd/MM HH:mm") -> String {
         guard ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        if format == "dd/MM HH:mm" {
+            return Self.defaultTimestampFormatter.string(from: date)
+        }
+        if format == "HH:mm" {
+            return Self.hhMmFormatter.string(from: date)
+        }
         let df = DateFormatter()
         df.locale = Locale(identifier: "vi_VN")
         df.dateFormat = format
@@ -3040,58 +3031,7 @@ public struct TicketChatDetailView: View {
     private func formatMessageTime(_ ms: Int64) -> String {
         guard ms > 0 else { return "" }
         let d = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: d)
-    }
-
-    private func startSlaTimer() {
-        if isTicketDone {
-            slaTimer?.invalidate()
-            slaTimer = nil
-            return
-        }
-        updateSlaCountdown()
-        slaTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
-            if isTicketDone {
-                slaTimer?.invalidate()
-                slaTimer = nil
-                return
-            }
-            // Tạm dừng tick 1 giây khi đang mở màn hình Điều phối hoặc sheet để không gây re-render / giật lag
-            if showDispatchScreen || activeSheet != nil {
-                return
-            }
-            updateSlaCountdown()
-        }
-    }
-
-    private func updateSlaCountdown() {
-        if isTicketDone {
-            slaTimer?.invalidate()
-            slaTimer = nil
-            return
-        }
-        let limitMinutes = currentTicket.slaTargetMinutes
-        let deadlineMs = currentTicket.createdAt + Int64(limitMinutes * 60 * 1000)
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let diffMs = deadlineMs - nowMs
-
-        if diffMs <= 0 {
-            slaIsOverdue = true
-            let overSec = abs(diffMs) / 1000
-            let h = overSec / 3600
-            let m = (overSec % 3600) / 60
-            let s = overSec % 60
-            slaCountdown = String(format: "+%02d:%02d:%02d", h, m, s)
-        } else {
-            slaIsOverdue = false
-            let remSec = diffMs / 1000
-            let h = remSec / 3600
-            let m = (remSec % 3600) / 60
-            let s = remSec % 60
-            slaCountdown = String(format: "%02d:%02d:%02d", h, m, s)
-        }
+        return Self.hhMmFormatter.string(from: d)
     }
 
     // MARK: - QUICK RATING VIEW (Chỉ hiển thị khi KTV đã xử lý xong và CHƯA có đánh giá)
@@ -3950,5 +3890,66 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
         </head><body>\(cleanHtml)</body></html>
         """
         uiView.loadHTMLString(wrapped, baseURL: nil)
+    }
+}
+
+// MARK: - ISOLATED SLA COUNTDOWN BAR (Không re-render toàn TicketChatDetailView mỗi 1s)
+private struct LiveSlaCountdownBarView: View {
+    let createdAtMs: Int64
+    let slaTargetMinutes: Int
+    let isPaused: Bool
+    let priorityText: String
+    let priorityBg: Color
+    let canChangePriority: Bool
+    let onTapPriority: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let nowMs = Int64(context.date.timeIntervalSince1970 * 1000)
+            let deadlineMs = createdAtMs + Int64(slaTargetMinutes * 60 * 1000)
+            let diffMs = deadlineMs - nowMs
+            let isOverdue = diffMs <= 0
+            let totalSec = abs(diffMs) / 1000
+            let h = totalSec / 3600
+            let m = (totalSec % 3600) / 60
+            let s = totalSec % 60
+            let textStr = isOverdue
+                ? String(format: "+%02d:%02d:%02d", h, m, s)
+                : String(format: "%02d:%02d:%02d", h, m, s)
+
+            HStack(spacing: 6) {
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(isOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
+
+                Text(isOverdue ? "⚠ QUÁ HẠN SLA: \(textStr)" : "SLA còn lại: \(textStr)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(isOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
+
+                Spacer()
+
+                Button(action: {
+                    if canChangePriority { onTapPriority() }
+                }) {
+                    HStack(spacing: 3) {
+                        Text(priorityText)
+                            .font(.system(size: 9.5, weight: .bold))
+                        if canChangePriority {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(Color.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(priorityBg)
+                    .cornerRadius(4)
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(isOverdue ? Color(hex: "#FEE2E2") : Color(hex: "#DCFCE7"))
+        }
     }
 }
