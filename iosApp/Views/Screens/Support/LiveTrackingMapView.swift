@@ -50,6 +50,18 @@ class DeviceLocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
         manager.distanceFilter = 3
     }
 
+    var currentCachedCoordinate: CLLocationCoordinate2D? {
+        if let loc = lastLocation, loc.latitude != 0, loc.longitude != 0 { return loc }
+        if let cached = manager.location,
+           cached.horizontalAccuracy >= 0,
+           cached.horizontalAccuracy <= 300,
+           cached.coordinate.latitude != 0,
+           cached.coordinate.longitude != 0 {
+            return cached.coordinate
+        }
+        return nil
+    }
+
     func start(background: Bool = false) {
         if background {
             manager.requestAlwaysAuthorization()
@@ -61,10 +73,36 @@ class DeviceLocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
         } else {
             manager.requestWhenInUseAuthorization()
         }
+        // Seed ngay từ vị trí gần nhất của iOS (tránh bị nil khi vừa mở bản đồ trong siêu thị/nhà)
+        if lastLocation == nil,
+           let cached = manager.location,
+           cached.horizontalAccuracy >= 0,
+           cached.horizontalAccuracy <= 300,
+           cached.coordinate.latitude != 0,
+           cached.coordinate.longitude != 0 {
+            DispatchQueue.main.async {
+                self.lastCLLocation = cached
+                self.lastLocation = cached.coordinate
+            }
+        }
         if !isStarted {
             isStarted = true
             manager.startUpdatingLocation()
         }
+        manager.requestLocation()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        if status == .authorizedWhenInUse || status == .authorizedAlways {
+            isStarted = true
+            manager.startUpdatingLocation()
+            manager.requestLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // Không làm sập hoặc dừng tracking khi 1 lần requestLocation bị tạm lỗi
     }
 
     func stop() {
@@ -81,7 +119,9 @@ class DeviceLocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
-        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 100 { return }
+        // Fix đầu tiên cho phép sai số <= 300m để khóa GPS tức thì trong nhà/siêu thị; khi đã có fix giữ <= 150m
+        let maxAcc: CLLocationAccuracy = (lastLocation == nil) ? 300 : 150
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > maxAcc { return }
         if #available(iOS 15.0, *) {
             if loc.sourceInformation?.isSimulatedBySoftware == true {
                 DispatchQueue.main.async { self.isMockDetected = true }
@@ -516,6 +556,7 @@ public struct LiveTrackingMapView: View {
 
     @State private var showCancelConfirmDialog: Bool = false
     @State private var showDistanceWarningDialog: Bool = false
+    @State private var showGpsAcquiringAlert: Bool = false
     @State private var showCallView: Bool = false
 
     @StateObject private var locationProvider = DeviceLocationProvider()
@@ -879,24 +920,27 @@ public struct LiveTrackingMapView: View {
                 )
             }
         }
-        .alert(isPresented: $showDistanceWarningDialog) {
-            Alert(
-                title: Text("Chưa thể xác nhận đến nơi"),
-                message: Text("❌ Bạn vẫn đang cách điểm hỗ trợ \(String(format: "%.1f", effectiveDistanceKm)) km (vượt quá bán kính cho phép \(Int(arrivalRadiusMeters)) mét).\n\nVui lòng di chuyển đến đúng địa chỉ để xác nhận."),
-                dismissButton: .default(Text("Đã hiểu, tiếp tục di chuyển"))
-            )
+        .alert("Chưa thể xác nhận đến nơi", isPresented: $showDistanceWarningDialog) {
+            Button("Đã hiểu, tiếp tục di chuyển", role: .cancel) {}
+        } message: {
+            Text("❌ Bạn vẫn đang cách điểm hỗ trợ \(String(format: "%.1f", effectiveDistanceKm)) km (vượt quá bán kính cho phép \(Int(arrivalRadiusMeters)) mét).\n\nVui lòng di chuyển đến đúng địa chỉ để xác nhận.")
         }
-        .alert(isPresented: $showCancelConfirmDialog) {
-            Alert(
-                title: Text("Xác nhận hủy chuyến"),
-                message: Text("Bạn có chắc chắn muốn hủy chuyến đi của \(rolePrefix) \(displayName) từ xa?"),
-                primaryButton: .destructive(Text("Hủy chuyến")) {
-                    viewModel.cancelTrip(ticketId: currentTicket.id) { _ in
-                        onDismiss()
-                    }
-                },
-                secondaryButton: .cancel(Text("Quay lại"))
-            )
+        .alert("Đang khóa tín hiệu GPS", isPresented: $showGpsAcquiringAlert) {
+            Button("Thử lại", role: .cancel) {
+                locationProvider.start(background: true)
+            }
+        } message: {
+            Text("Thiết bị đang lấy tọa độ GPS hiện tại. Vui lòng đảm bảo đã bật Dịch vụ định vị (Location) cho ứng dụng và bấm lại sau 2 giây.")
+        }
+        .alert("Xác nhận hủy chuyến", isPresented: $showCancelConfirmDialog) {
+            Button("Hủy chuyến", role: .destructive) {
+                viewModel.cancelTrip(ticketId: currentTicket.id) { _ in
+                    onDismiss()
+                }
+            }
+            Button("Quay lại", role: .cancel) {}
+        } message: {
+            Text("Bạn có chắc chắn muốn hủy chuyến đi của \(rolePrefix) \(displayName) từ xa?")
         }
         .fullScreenCover(isPresented: $showCallView) {
             CallView()
@@ -1381,11 +1425,12 @@ public struct LiveTrackingMapView: View {
     private var ktvActionButtons: some View {
         VStack(spacing: 8) {
             if !isEnRoute && !isArrived {
-                // Nút Bắt đầu di chuyển (yêu cầu GPS thật đã khóa, kích hoạt chạy nền GPS)
+                // Nút Bắt đầu di chuyển (lấy GPS tức thì từ live/cached/lastKnown, kích hoạt chạy nền GPS)
                 Button(action: {
                     locationProvider.start(background: true)
-                    guard let liveLoc = locationProvider.lastLocation, liveLoc.latitude != 0, liveLoc.longitude != 0 else {
-                        showDistanceWarningDialog = true
+                    let resolvedStart = locationProvider.currentCachedCoordinate ?? techLastKnownCoordinate
+                    guard let liveLoc = resolvedStart, liveLoc.latitude != 0, liveLoc.longitude != 0 else {
+                        showGpsAcquiringAlert = true
                         return
                     }
                     let dest = destCoordinate
