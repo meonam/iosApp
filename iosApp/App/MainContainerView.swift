@@ -81,10 +81,10 @@ private final class IosOtaUpdateManager: ObservableObject {
                 let forceUp = DatabaseHelper.getBool(fields["forceUpdate"] as? [String: Any])
 
                 let safeUrl: String = {
-                    if rawUrl.contains("testflight.apple.com") || rawUrl.contains("apps.apple.com") {
+                    if rawUrl.contains("apps.apple.com") || rawUrl.contains("testflight.apple.com") {
                         return rawUrl
                     }
-                    return "https://testflight.apple.com/join/ddnqG3pW"
+                    return "https://apps.apple.com/vn/app/id6848920641"
                 }()
 
                 if vCode > self.currentBuildCode {
