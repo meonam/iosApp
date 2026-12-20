@@ -57,6 +57,7 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     
     private var signalingTimer: AnyCancellable?
     private var isCaller: Bool = false
+    private var isCallKitActive: Bool = false
     private var processedCandidateIds: Set<String> = []
     private var pendingRemoteCandidates: [RTCIceCandidate] = []
     
@@ -117,20 +118,26 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                 with: [.allowBluetooth, .defaultToSpeaker]
             )
             try rtcAudioSession.setMode(.voiceChat)
-            try rtcAudioSession.setActive(true)
+            if !isCallKitActive {
+                rtcAudioSession.useManualAudio = false
+                try rtcAudioSession.setActive(true)
+            }
             self.isSpeakerOn = true
-            print("[WebRtcCallManager] RTCAudioSession configured for voice chat (speaker default)")
+            print("[WebRtcCallManager] RTCAudioSession configured for voice chat (callKit=\(isCallKitActive))")
         } catch {
             print("[WebRtcCallManager] RTCAudioSession error: \(error)")
         }
         rtcAudioSession.unlockForConfiguration()
     }
-    
+
     private func resetAudioSession() {
         let rtcAudioSession = RTCAudioSession.sharedInstance()
         rtcAudioSession.lockForConfiguration()
         do {
-            try rtcAudioSession.setActive(false)
+            if !isCallKitActive {
+                try rtcAudioSession.setActive(false)
+            }
+            rtcAudioSession.useManualAudio = false
         } catch {
             print("[WebRtcCallManager] Reset RTCAudioSession error: \(error)")
         }
@@ -377,12 +384,17 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     }
     
     // MARK: - ANSWER INBOUND CALL
-    public func answerCall(callId: String, callerName: String, callerEmail: String, offerSdp: String? = nil) {
+    public func answerCall(callId: String, callerName: String, callerEmail: String, offerSdp: String? = nil, viaCallKit: Bool = false) {
+        self.isCallKitActive = viaCallKit
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 guard granted else {
                     print("[WebRtcCallManager] Microphone permission denied")
+                    if viaCallKit {
+                        CallKitManager.shared.endCallFromApp(callId: callId)
+                    }
+                    self.isCallKitActive = false
                     self.callState = .ended
                     self.isCallPresented = false
                     IncomingCallManager.shared.isCallPresented = false
@@ -480,7 +492,8 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     }
     
     // MARK: - END CALL
-    public func endCall() {
+    public func endCall(fromCallKit: Bool = false) {
+        let endingCallId = currentCallId
         IncomingCallManager.shared.stopRinging()
         self.stopLocalVideoCapture()
         self.videoTransceiver = nil
@@ -492,13 +505,17 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         self.signalingTimer = nil
         self.processedCandidateIds.removeAll()
         self.pendingRemoteCandidates.removeAll()
-        
-        if let callId = currentCallId {
+
+        if let callId = endingCallId {
             updateCallStateEnded(callId: callId)
+            if !fromCallKit && CallKitManager.shared.isManagingCall(callId) {
+                CallKitManager.shared.endCallFromApp(callId: callId)
+            }
         }
-        
+
         resetAudioSession()
-        
+        self.isCallKitActive = false
+
         DispatchQueue.main.async {
             self.callState = .ended
             self.currentCallId = nil
@@ -512,7 +529,14 @@ public class WebRtcCallManager: NSObject, ObservableObject {
             IncomingCallManager.shared.isCallPresented = false
         }
     }
-    
+
+    public func setMuted(_ muted: Bool) {
+        DispatchQueue.main.async {
+            self.isMuted = muted
+            self.localAudioTrack?.isEnabled = !muted
+        }
+    }
+
     public func toggleMute() {
         isMuted.toggle()
         localAudioTrack?.isEnabled = !isMuted

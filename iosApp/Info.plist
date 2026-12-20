@@ -47,13 +47,14 @@
     <key>UIRequiresFullScreen</key>
     <true/>
 
-    <!-- CHẾ ĐỘ NỀN CHO ÂM THANH, GPS LỘ TRÌNH KTV & CẢNH BÁO ĐIỀU PHỐI (BACKGROUND MODES) -->
+    <!-- CHẾ ĐỘ NỀN CHO ÂM THANH, VOIP CALLKIT, GPS LỘ TRÌNH KTV & CẢNH BÁO ĐIỀU PHỐI (BACKGROUND MODES) -->
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
         <string>fetch</string>
         <string>location</string>
         <string>remote-notification</string>
+        <string>voip</string>
     </array>
 
     <!-- CHO PHÉP MỞ GOOGLE MAPS / APPLE MAPS DẪN ĐƯỜNG -->

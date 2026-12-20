@@ -118,6 +118,7 @@ public class IncomingCallManager: NSObject, ObservableObject {
         if isTargetToMe || isHelpdeskCall || isAdminQueueCall {
             DispatchQueue.main.async {
                 guard !self.handledCallIds.contains(callId),
+                      !CallKitManager.shared.isManagingCall(callId),
                       !self.isCallPresented,
                       (WebRtcCallManager.shared.callState == .idle || WebRtcCallManager.shared.callState == .ended) else {
                     return
@@ -262,7 +263,7 @@ public class IncomingCallManager: NSObject, ObservableObject {
                 }
 
                 if let call = foundCall {
-                    if self.handledCallIds.contains(call.id) {
+                    if self.handledCallIds.contains(call.id) || CallKitManager.shared.isManagingCall(call.id) {
                         self.stopRinging()
                         self.activeIncomingCall = nil
                         return
@@ -276,6 +277,9 @@ public class IncomingCallManager: NSObject, ObservableObject {
                     if self.activeIncomingCall != nil {
                         self.stopRinging()
                         self.activeIncomingCall = nil
+                    }
+                    for ringingCid in CallKitManager.shared.activeRingingCallIds {
+                        CallKitManager.shared.reportCallEnded(callId: ringingCid, reason: .remoteEnded)
                     }
                 }
             }
@@ -303,15 +307,49 @@ public class IncomingCallManager: NSObject, ObservableObject {
         )
     }
 
-    public func rejectCall() {
-        guard let call = activeIncomingCall else { return }
-        let callId = call.id
-        handledCallIds.insert(callId)
-
+    public func acceptCallFromCallKit(info: IncomingCallInfo, idToken: String = "") {
+        handledCallIds.insert(info.id)
         stopRinging()
         activeIncomingCall = nil
+        isCallPresented = true
 
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(call.companyId)/calls/\(call.id)?updateMask.fieldPaths=status"
+        let effComp = info.companyId.isEmpty ? currentCompanyId : info.companyId
+        let effToken = idToken.isEmpty ? currentIdToken : idToken
+        WebRtcCallManager.shared.companyId = effComp.isEmpty ? "SGCOOP" : effComp
+        if !effToken.isEmpty {
+            WebRtcCallManager.shared.idToken = effToken
+        }
+        WebRtcCallManager.shared.answerCall(
+            callId: info.id,
+            callerName: info.callerName,
+            callerEmail: info.callerEmail,
+            offerSdp: info.offerSdp.isEmpty ? nil : info.offerSdp,
+            viaCallKit: true
+        )
+    }
+
+    public func cancelIncomingCall(callId: String) {
+        DispatchQueue.main.async {
+            self.handledCallIds.insert(callId)
+            if self.activeIncomingCall?.id == callId {
+                self.stopRinging()
+                self.activeIncomingCall = nil
+            }
+        }
+    }
+
+    public func rejectCallById(callId: String, companyId: String) {
+        handledCallIds.insert(callId)
+        stopRinging()
+        if activeIncomingCall?.id == callId {
+            activeIncomingCall = nil
+        }
+
+        let effComp = companyId.isEmpty
+            ? (UserDefaults.standard.string(forKey: "saved_auth_company_id") ?? currentCompanyId)
+            : companyId
+        let cleanComp = effComp.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp.isEmpty ? "SGCOOP" : cleanComp)/calls/\(callId)?updateMask.fieldPaths=status"
         guard let url = URL(string: urlStr) else { return }
 
         let body: [String: Any] = [
@@ -319,15 +357,20 @@ public class IncomingCallManager: NSObject, ObservableObject {
                 "status": ["stringValue": "REJECTED"]
             ]
         ]
-
         var request = URLRequest(url: url)
         request.httpMethod = "PATCH"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !currentIdToken.isEmpty {
-            request.setValue("Bearer \(currentIdToken)", forHTTPHeaderField: "Authorization")
+        let tok = currentIdToken.isEmpty ? (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "") : currentIdToken
+        if !tok.isEmpty {
+            request.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
         }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         URLSession.shared.dataTask(with: request).resume()
+    }
+
+    public func rejectCall() {
+        guard let call = activeIncomingCall else { return }
+        rejectCallById(callId: call.id, companyId: call.companyId)
     }
 
     // MARK: - SOUND & VIBRATION

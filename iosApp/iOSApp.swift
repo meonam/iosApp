@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import AVFoundation
+import PushKit
 
 @main
 struct iOSApp: App {
@@ -13,7 +14,9 @@ struct iOSApp: App {
     }
 }
 
-class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, PKPushRegistryDelegate {
+    private var voipRegistry: PKPushRegistry?
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
@@ -85,9 +88,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             print("[AppDelegate] Notification permission granted: \(granted), error: \(String(describing: error))")
         }
 
-        // 3. Đăng ký APNs để nhận push thực sự từ server (đồng bộ FCM trên Android)
+        // 3. Đăng ký APNs & PushKit (VoIP CallKit) để nhận thông báo + cuộc gọi toàn màn hình ngay cả khi vuốt tắt app
         application.setMinimumBackgroundFetchInterval(UIApplication.backgroundFetchIntervalMinimum)
         application.registerForRemoteNotifications()
+        _ = CallKitManager.shared
+        let registry = PKPushRegistry(queue: .main)
+        registry.delegate = self
+        registry.desiredPushTypes = [.voIP]
+        self.voipRegistry = registry
         return true
     }
 
@@ -131,10 +139,21 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        // Server gửi silent push báo có ticket mới hoặc cuộc gọi đến
+        // Server gửi silent push báo có ticket mới hoặc cuộc gọi đến / hủy cuộc gọi
         print("[AppDelegate] Remote push received: \(userInfo)")
-        if let type = userInfo["type"] as? String, type == "INCOMING_CALL" {
-            IncomingCallManager.shared.handleIncomingCallFromPush(userInfo: userInfo)
+        if let type = userInfo["type"] as? String {
+            if type == "INCOMING_CALL" {
+                IncomingCallManager.shared.handleIncomingCallFromPush(userInfo: userInfo)
+            } else if type == "CALL_CANCELLED" {
+                let cid = (userInfo["callId"] as? String) ?? ""
+                if !cid.isEmpty {
+                    CallKitManager.shared.reportCallEnded(callId: cid, reason: .remoteEnded)
+                    IncomingCallManager.shared.cancelIncomingCall(callId: cid)
+                }
+            } else {
+                VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
+                NotificationCenter.default.post(name: Notification.Name("QLTB_BackgroundFetch"), object: nil)
+            }
         } else {
             VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
             NotificationCenter.default.post(name: Notification.Name("QLTB_BackgroundFetch"), object: nil)
@@ -145,10 +164,112 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         }
     }
 
-    // MARK: - UPLOAD APNs TOKEN LÊN FIRESTORE
+    // MARK: - PUSHKIT VOIP DELEGATE (ĐÁNH THỨC CALLKIT TOÀN MÀN HÌNH KỂ CẢ KHI VUỐT TẮT APP)
+    func pushRegistry(
+        _ registry: PKPushRegistry,
+        didUpdate pushCredentials: PKPushCredentials,
+        for type: PKPushType
+    ) {
+        guard type == .voIP else { return }
+        let tokenStr = pushCredentials.token.map { String(format: "%02.2hhx", $0) }.joined()
+        print("[AppDelegate] PushKit VoIP token: \(tokenStr)")
+        UserDefaults.standard.set(tokenStr, forKey: "voip_device_token")
+        AppDelegate.uploadVoipTokenStatic(tokenStr)
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP else { return }
+        UserDefaults.standard.removeObject(forKey: "voip_device_token")
+        print("[AppDelegate] PushKit VoIP token invalidated")
+    }
+
+    func pushRegistry(
+        _ registry: PKPushRegistry,
+        didReceiveIncomingPushWith payload: PKPushPayload,
+        for type: PKPushType,
+        completion: @escaping () -> Void
+    ) {
+        guard type == .voIP else {
+            completion()
+            return
+        }
+        let data = payload.dictionaryPayload
+        let callId = (data["callId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? UUID().uuidString
+        let callerName = (data["callerName"] as? String) ?? "Cuộc gọi nội bộ QLTB"
+        let callerEmail = (data["callerEmail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let callerRole = (data["callerRole"] as? String) ?? "HelpDesk"
+        let targetEmail = (data["targetEmail"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let targetRole = (data["targetRole"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        let savedComp = UserDefaults.standard.string(forKey: "saved_auth_company_id") ?? "SGCOOP"
+        let compId = ((data["companyId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()).flatMap { $0.isEmpty ? nil : $0 } ?? savedComp
+
+        let info = IncomingCallInfo(
+            id: callId,
+            callerName: callerName,
+            callerEmail: callerEmail,
+            callerRole: callerRole,
+            targetEmail: targetEmail,
+            targetRole: targetRole,
+            companyId: compId,
+            createdAt: Int64(Date().timeIntervalSince1970 * 1000),
+            offerSdp: ""
+        )
+
+        // BẮT BUỘC theo quy định iOS 13+: gọi reportNewIncomingCall đồng bộ ngay trong callback PushKit
+        CallKitManager.shared.reportIncomingCall(info: info) { _ in
+            completion()
+        }
+    }
+
+    // MARK: - UPLOAD APNs & VOIP TOKEN LÊN FIRESTORE
     public static func uploadCachedApnsTokenIfPossible() {
         guard let token = UserDefaults.standard.string(forKey: "apns_device_token"), !token.isEmpty else { return }
         AppDelegate.uploadApnsTokenStatic(token)
+    }
+
+    public static func uploadCachedVoipTokenIfPossible() {
+        guard let token = UserDefaults.standard.string(forKey: "voip_device_token"), !token.isEmpty else { return }
+        AppDelegate.uploadVoipTokenStatic(token)
+    }
+
+    private static func uploadVoipTokenStatic(_ token: String) {
+        guard let email = UserDefaults.standard.string(forKey: "saved_auth_email"),
+              !email.isEmpty,
+              let companyId = UserDefaults.standard.string(forKey: "saved_auth_company_id"),
+              !companyId.isEmpty else { return }
+
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
+
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/users/\(encodedEmail)?updateMask.fieldPaths=voipToken&updateMask.fieldPaths=platform"
+        guard let url = URL(string: urlStr) else { return }
+
+        let body: [String: Any] = [
+            "fields": [
+                "voipToken": ["stringValue": token],
+                "platform": ["stringValue": "iOS"]
+            ]
+        ]
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = bodyData
+        request.timeoutInterval = 10
+
+        if let idToken = UserDefaults.standard.string(forKey: "saved_auth_token"), !idToken.isEmpty {
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        }
+
+        URLSession.shared.dataTask(with: request) { _, resp, err in
+            if let httpResp = resp as? HTTPURLResponse {
+                print("[AppDelegate] VoIP token upload: \(httpResp.statusCode)")
+            } else if let err = err {
+                print("[AppDelegate] VoIP token upload error: \(err)")
+            }
+        }.resume()
     }
 
     private func uploadApnsToken(_ token: String) {
