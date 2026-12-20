@@ -290,6 +290,58 @@ public struct TicketChatDetailView: View {
                         slaCountdownBar
                     }
 
+                    // ── 3B. BANNER NỔI BẬT KHI PHIẾU BỊ L2 / TRƯỞNG CỤM TRẢ VỀ HELPDESK ───
+                    if currentTicket.isReturnedToHelpdesk {
+                        let retRole = currentTicket.isReturnedFromL2
+                            ? "Chuyên viên L2"
+                            : (currentTicket.lastHandoverFromIsLeader ? "Trưởng cụm" : "Bộ phận xử lý")
+                        let retTeam = currentTicket.lastHandoverFromTeamName.isEmpty ? "" : " (\(currentTicket.lastHandoverFromTeamName))"
+                        let retTimeStr: String = {
+                            guard currentTicket.lastHandoverAt > 0 else { return "" }
+                            let df = DateFormatter()
+                            df.dateFormat = "HH:mm"
+                            return " lúc \(df.string(from: Date(timeIntervalSince1970: Double(currentTicket.lastHandoverAt) / 1000.0)))"
+                        }()
+                        let retReasonRaw = currentTicket.lastHandoverReason.isEmpty ? currentTicket.dispatchNote : currentTicket.lastHandoverReason
+                        let retReason = retReasonRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Không đúng nghiệp vụ / Cần HelpDesk điều phối lại"
+                            : retReasonRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("↩️ \(retRole) \(currentTicket.lastHandoverFromName)\(retTeam) trả về\(retTimeStr)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(colorScheme == .dark ? Color(hex: "#EDE9FE") : Color(hex: "#5B21B6"))
+                                Text("Lý do: \(retReason)")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(colorScheme == .dark ? Color(hex: "#DDD6FE") : Color(hex: "#6D28D9"))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 4)
+                            if canDispatch {
+                                Button(action: { showDispatchScreen = true }) {
+                                    Text("⚡ Điều phối lại")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 6)
+                                        .background(Color(hex: "#6D28D9"))
+                                        .cornerRadius(8)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(colorScheme == .dark ? Color(hex: "#2E1065") : Color(hex: "#F5F3FF"))
+                        .cornerRadius(10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(colorScheme == .dark ? Color(hex: "#7C3AED") : Color(hex: "#C4B5FD"), lineWidth: 1)
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                    }
+
                     // ── 4. CHAT MESSAGES LIST (CHIẾM TỐI ĐA KHÔNG GIAN MÀN HÌNH) ──
                     messagesListView
 

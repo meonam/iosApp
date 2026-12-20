@@ -812,8 +812,14 @@ public struct DispatchTicketSheet: View {
                     .foregroundColor(Color.appTextPrimary)
 
                 VStack(spacing: 6) {
+                    let returnedIdsSet: Set<String> = Set(
+                        (ticket.returnedFromTeamIds + [ticket.lastHandoverFromTeamId])
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+                            .filter { !$0.isEmpty }
+                    )
                     ForEach(teamList) { team in
                         let isSelected = selectedSpecialistTeamId.caseInsensitiveCompare(team.id) == .orderedSame
+                        let wasReturnedByTeam = returnedIdsSet.contains(team.id.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
                         Button(action: {
                             selectedSpecialistTeamId = team.id
                             selectedSpecialistEmail = ""
@@ -837,9 +843,20 @@ public struct DispatchTicketSheet: View {
                                 .padding(.top, 2)
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(team.name)
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundColor(isSelected ? tealColor : Color.appTextPrimary)
+                                    HStack(spacing: 6) {
+                                        Text(team.name)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundColor(isSelected ? tealColor : Color.appTextPrimary)
+                                        if wasReturnedByTeam {
+                                            Text("↩️ Đã trả về")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundColor(Color(hex: "#6D28D9"))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1.5)
+                                                .background(Color(hex: "#EDE9FE"))
+                                                .cornerRadius(4)
+                                        }
+                                    }
 
                                     Text(team.applications.joined(separator: ", "))
                                         .font(.system(size: 11))

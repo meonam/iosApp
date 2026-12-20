@@ -924,6 +924,10 @@ public class SupportViewModel: ObservableObject {
         }.count
     }
 
+    public var returnedCount: Int {
+        statusScopedTickets.filter { $0.isReturnedToHelpdesk }.count
+    }
+
     // MARK: - FILTERED TICKETS BY STATUS, CHANNEL & SEARCH
     public var filteredTickets: [SupportTicket] {
         let statusFiltered = statusScopedTickets
@@ -935,6 +939,7 @@ public class SupportViewModel: ObservableObject {
             let isAp = !isEm && !isZa && !isDep
 
             switch filterSource {
+            case "RETURNED": return t.isReturnedToHelpdesk
             case "APP": return isAp
             case "ZALO": return isZa
             case "EMAIL": return isEm
@@ -958,7 +963,7 @@ public class SupportViewModel: ObservableObject {
                 t.assetName.lowercased().contains(q)
             }
         }
-        return result.sorted { $0.createdAt > $1.createdAt }
+        return result.sorted { $0.effectiveSortTime > $1.effectiveSortTime }
     }
 
     // MARK: - DATE GROUPING HELPER (ĐỒNG BỘ GROUPED BY "Hôm nay", "Hôm qua", "dd/MM/yyyy")
@@ -971,7 +976,7 @@ public class SupportViewModel: ObservableObject {
         dateFormatter.dateFormat = "dd/MM/yyyy"
 
         let grouped = Dictionary(grouping: filteredTickets) { ticket -> String in
-            let tDate = Date(timeIntervalSince1970: Double(ticket.createdAt) / 1000.0)
+            let tDate = Date(timeIntervalSince1970: Double(ticket.effectiveSortTime) / 1000.0)
             let startOfTDate = cal.startOfDay(for: tDate)
 
             if startOfTDate == today {
@@ -1614,6 +1619,18 @@ public class SupportViewModel: ObservableObject {
                     reopenedByName: DatabaseHelper.getString(fields["reopenedByName"] as? [String: Any]),
                     reopenReason: DatabaseHelper.getString(fields["reopenReason"] as? [String: Any]),
                     handoverHistory: parsedHandoverHistory,
+                    lastHandoverType: DatabaseHelper.getString(fields["lastHandoverType"] as? [String: Any]),
+                    lastHandoverFromName: DatabaseHelper.getString(fields["lastHandoverFromName"] as? [String: Any]),
+                    lastHandoverFromCluster: DatabaseHelper.getString(fields["lastHandoverFromCluster"] as? [String: Any]),
+                    lastHandoverFromTeamId: DatabaseHelper.getString(fields["lastHandoverFromTeamId"] as? [String: Any]),
+                    lastHandoverFromTeamName: DatabaseHelper.getString(fields["lastHandoverFromTeamName"] as? [String: Any]),
+                    lastHandoverFromIsLeader: DatabaseHelper.getBool(fields["lastHandoverFromIsLeader"] as? [String: Any]),
+                    lastHandoverFromIsSpecialist: DatabaseHelper.getBool(fields["lastHandoverFromIsSpecialist"] as? [String: Any]),
+                    lastHandoverToIsLeader: DatabaseHelper.getBool(fields["lastHandoverToIsLeader"] as? [String: Any]),
+                    lastHandoverReason: DatabaseHelper.getString(fields["lastHandoverReason"] as? [String: Any]),
+                    lastHandoverAt: DatabaseHelper.getInt64(fields["lastHandoverAt"] as? [String: Any]),
+                    returnedFromTeamIds: DatabaseHelper.getStringArray(fields["returnedFromTeamIds"] as? [String: Any]),
+                    escalationHandedBackToHelpdesk: DatabaseHelper.getBool(fields["escalationHandedBackToHelpdesk"] as? [String: Any]),
                     assignedApplication: DatabaseHelper.getString(fields["assignedApplication"] as? [String: Any]),
             assignedGroupEmails: DatabaseHelper.getStringArray(fields["assignedGroupEmails"] as? [String: Any]),
             assignedGroupLeaderEmail: DatabaseHelper.getString(fields["assignedGroupLeaderEmail"] as? [String: Any]),
@@ -2994,6 +3011,7 @@ public class SupportViewModel: ObservableObject {
                 "assignedTo", "assignedToEmail", "assignedToName", "assignedCluster", "assignedRegion",
                 "assignedApplication", "assignedRole", "scope", "isSpecialistAssigned",
                 "assignedByEmail", "assignedAt", "isAutoDispatched", "escalationDeadline",
+                "escalationHandedBackToHelpdesk", "lastHandoverType", "lastHandoverToIsLeader",
                 "dispatchNote", "lastMessage", "lastMessageAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
                 "handlingMethod", "handlingMethodUpdatedAt",
@@ -3054,6 +3072,9 @@ public class SupportViewModel: ObservableObject {
                 "assignedAt": ["integerValue": String(now)],
                 "isAutoDispatched": ["booleanValue": false],
                 "escalationDeadline": ["integerValue": "0"],
+                "escalationHandedBackToHelpdesk": ["booleanValue": false],
+                "lastHandoverType": ["stringValue": ""],
+                "lastHandoverToIsLeader": ["booleanValue": false],
                 "dispatchNote": ["stringValue": note],
                 "isAcknowledged": ["booleanValue": false],
                 "acknowledged": ["booleanValue": false],
@@ -3140,12 +3161,27 @@ public class SupportViewModel: ObservableObject {
 
             let handoverId = "ho_\(now)_\(Int.random(in: 1000...9999))"
             let currentTicket = self.rawTickets.first(where: { $0.id == ticketId })
+            let prevTeamId = (currentTicket?.assignedDepartmentId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let prevTeamNameRaw = (currentTicket?.assignedDepartmentName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let prevTeamName = prevTeamNameRaw.isEmpty
+                ? (currentTicket?.toNghiepVu ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                : prevTeamNameRaw
+            let effectiveFromIsSpecialist = isFromSpecialist ||
+                (currentTicket?.isSpecialistAssigned == true) ||
+                prevTeamId.uppercased().hasPrefix("TO_")
+            var nextReturnedTeamIds = (currentTicket?.returnedFromTeamIds ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !isTechHandoverPre && !prevTeamId.isEmpty && !nextReturnedTeamIds.contains(where: { $0.caseInsensitiveCompare(prevTeamId) == .orderedSame }) {
+                nextReturnedTeamIds.append(prevTeamId)
+            }
 
             var maskFields = [
                 "assignedByEmail", "assignedByName", "assignedAt",
                 "isAutoDispatched", "escalationDeadline",
                 "dispatchNote", "lastMessage", "lastMessageAt",
                 "lastHandoverType", "lastHandoverFromName", "lastHandoverFromCluster",
+                "lastHandoverFromTeamId", "lastHandoverFromTeamName", "lastHandoverReason",
                 "lastHandoverFromIsLeader", "lastHandoverFromIsSpecialist", "lastHandoverToIsLeader", "lastHandoverAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt",
                 "acknowledgedBy", "acknowledgedByName", "handlingMethod", "handlingMethodUpdatedAt",
@@ -3162,8 +3198,11 @@ public class SupportViewModel: ObservableObject {
                 "lastHandoverType": ["stringValue": hoType],
                 "lastHandoverFromName": ["stringValue": fromName],
                 "lastHandoverFromCluster": ["stringValue": fromClusterClean],
+                "lastHandoverFromTeamId": ["stringValue": prevTeamId],
+                "lastHandoverFromTeamName": ["stringValue": prevTeamName],
+                "lastHandoverReason": ["stringValue": cleanReason],
                 "lastHandoverFromIsLeader": ["booleanValue": fromIsLeader],
-                "lastHandoverFromIsSpecialist": ["booleanValue": isFromSpecialist],
+                "lastHandoverFromIsSpecialist": ["booleanValue": effectiveFromIsSpecialist],
                 "lastHandoverToIsLeader": ["booleanValue": isTechHandoverPre ? targetIsLeader : false],
                 "lastHandoverAt": ["integerValue": String(now)],
                 "isAcknowledged": ["booleanValue": false],
@@ -3299,7 +3338,7 @@ public class SupportViewModel: ObservableObject {
                 }
                 f["handoverHistory"] = ["arrayValue": ["values": historyArrayValue]]
             } else {
-                let hdPrefix = isFromSpecialist ? "Chuyên viên" : (fromIsLeader ? "Trưởng cụm\(!fromParentCluster.isEmpty ? " \(fromParentCluster)" : "")" : "KTV")
+                let hdPrefix = effectiveFromIsSpecialist ? "Chuyên viên" : (fromIsLeader ? "Trưởng cụm\(!fromParentCluster.isEmpty ? " \(fromParentCluster)" : "")" : "KTV")
                 systemMsg = "↩️ [Chuyển về HelpDesk] \(hdPrefix) \(fromName) đã chuyển trả ticket cho HelpDesk tiếp nhận lại. Lý do: \(cleanReason)"
 
                 f["assignedAt"] = ["integerValue": "0"]
@@ -3308,8 +3347,11 @@ public class SupportViewModel: ObservableObject {
                 maskFields.append(contentsOf: [
                     "status", "assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedCluster",
                     "assignedDepartmentId", "assignedDepartmentName", "assignedRegion", "helpdeskAcknowledgedAt", "helpdeskAcknowledgedBy",
-                    "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"
+                    "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName",
+                    "returnedFromTeamIds", "pendingSpecialistAutoDispatch"
                 ])
+                f["pendingSpecialistAutoDispatch"] = ["booleanValue": false]
+                f["returnedFromTeamIds"] = ["arrayValue": ["values": nextReturnedTeamIds.map { ["stringValue": $0] }]]
                 f["status"] = ["stringValue": "OPEN"]
                 f["assignedTo"] = ["stringValue": ""]
                 f["assignedToEmail"] = ["stringValue": ""]

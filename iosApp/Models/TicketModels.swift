@@ -295,6 +295,18 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var reopenedByName: String
     public var reopenReason: String
     public var handoverHistory: [HandoverRecord]
+    public var lastHandoverType: String
+    public var lastHandoverFromName: String
+    public var lastHandoverFromCluster: String
+    public var lastHandoverFromTeamId: String
+    public var lastHandoverFromTeamName: String
+    public var lastHandoverFromIsLeader: Bool
+    public var lastHandoverFromIsSpecialist: Bool
+    public var lastHandoverToIsLeader: Bool
+    public var lastHandoverReason: String
+    public var lastHandoverAt: Int64
+    public var returnedFromTeamIds: [String]
+    public var escalationHandedBackToHelpdesk: Bool
     public var assignedApplication: String
     public var assignedGroupEmails: [String]
     public var assignedGroupLeaderEmail: String
@@ -394,6 +406,18 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         reopenedByName: String = "",
         reopenReason: String = "",
         handoverHistory: [HandoverRecord] = [],
+        lastHandoverType: String = "",
+        lastHandoverFromName: String = "",
+        lastHandoverFromCluster: String = "",
+        lastHandoverFromTeamId: String = "",
+        lastHandoverFromTeamName: String = "",
+        lastHandoverFromIsLeader: Bool = false,
+        lastHandoverFromIsSpecialist: Bool = false,
+        lastHandoverToIsLeader: Bool = false,
+        lastHandoverReason: String = "",
+        lastHandoverAt: Int64 = 0,
+        returnedFromTeamIds: [String] = [],
+        escalationHandedBackToHelpdesk: Bool = false,
         assignedApplication: String = "",
         assignedGroupEmails: [String] = [],
         assignedGroupLeaderEmail: String = "",
@@ -492,6 +516,18 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.reopenedByName = reopenedByName
         self.reopenReason = reopenReason
         self.handoverHistory = handoverHistory
+        self.lastHandoverType = lastHandoverType
+        self.lastHandoverFromName = lastHandoverFromName
+        self.lastHandoverFromCluster = lastHandoverFromCluster
+        self.lastHandoverFromTeamId = lastHandoverFromTeamId
+        self.lastHandoverFromTeamName = lastHandoverFromTeamName
+        self.lastHandoverFromIsLeader = lastHandoverFromIsLeader
+        self.lastHandoverFromIsSpecialist = lastHandoverFromIsSpecialist
+        self.lastHandoverToIsLeader = lastHandoverToIsLeader
+        self.lastHandoverReason = lastHandoverReason
+        self.lastHandoverAt = lastHandoverAt
+        self.returnedFromTeamIds = returnedFromTeamIds
+        self.escalationHandedBackToHelpdesk = escalationHandedBackToHelpdesk
         self.assignedApplication = assignedApplication
         self.assignedGroupEmails = assignedGroupEmails
         self.assignedGroupLeaderEmail = assignedGroupLeaderEmail
@@ -509,6 +545,34 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
 
     public var hasReplies: Bool {
         return messageCount > 1 || hasNewReply || isThreadActive || (lastMessageAt > createdAt + 60000)
+    }
+
+    public var isReturnedToHelpdesk: Bool {
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if st == "CLOSED" || closedAt > 0 || st == "RESOLVED" || (resolvedAt > 0 && resolvedAt > reopenedAt) {
+            return false
+        }
+        let hasCurrentAssignee =
+            !assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            isSpecialistAssigned
+        if hasCurrentAssignee { return false }
+        return lastHandoverType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "TO_HELPDESK" || escalationHandedBackToHelpdesk
+    }
+
+    public var isReturnedFromL2: Bool {
+        guard isReturnedToHelpdesk else { return false }
+        return lastHandoverFromIsSpecialist ||
+            lastHandoverFromTeamId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("TO_") ||
+            !lastHandoverFromTeamName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var effectiveSortTime: Int64 {
+        if isReturnedToHelpdesk && lastHandoverAt > createdAt {
+            return lastHandoverAt
+        }
+        return createdAt
     }
 
     public var cleanDisplayCode: String {

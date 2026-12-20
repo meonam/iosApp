@@ -127,6 +127,8 @@ public struct TicketItemView: View {
     private var stripeColor: Color {
         if isClosed {
             return Color(hex: "#94A3B8")
+        } else if ticket.isReturnedToHelpdesk {
+            return Color(hex: "#7C3AED")
         } else if isReopenedActive {
             return Color(hex: "#D97706")
         } else if isResolved {
@@ -208,6 +210,13 @@ public struct TicketItemView: View {
                 isDark ? Color(hex: "#1E3A8A") : Color(hex: "#EFF6FF"),
                 isDark ? Color(hex: "#1D4ED8") : Color(hex: "#BFDBFE"),
                 isDark ? Color(hex: "#93C5FD") : Color(hex: "#1D4ED8")
+            )
+        } else if ticket.isReturnedToHelpdesk {
+            return (
+                ticket.isReturnedFromL2 ? "↩️ L2 trả về" : "↩️ Trả về HD",
+                isDark ? Color(hex: "#3B0764") : Color(hex: "#F3E8FF"),
+                isDark ? Color(hex: "#7E22CE") : Color(hex: "#D8B4FE"),
+                isDark ? Color(hex: "#D8B4FE") : Color(hex: "#6B21A8")
             )
         } else {
             return (
@@ -315,6 +324,29 @@ public struct TicketItemView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    // ── DÒNG PHỤ NỔI BẬT KHI PHIẾU BỊ L2 / TRƯỞNG CỤM TRẢ VỀ HELPDESK ──
+                    if ticket.isReturnedToHelpdesk {
+                        let retWho = ticket.lastHandoverFromName.isEmpty
+                            ? (ticket.isReturnedFromL2 ? "Chuyên viên L2" : "KTV/Trưởng cụm")
+                            : ticket.lastHandoverFromName
+                        let retTeam = ticket.lastHandoverFromTeamName.isEmpty ? "" : " (\(ticket.lastHandoverFromTeamName))"
+                        let retReasonRaw = ticket.lastHandoverReason.isEmpty ? ticket.dispatchNote : ticket.lastHandoverReason
+                        let retReason = retReasonRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text("↩️ \(retWho)\(retTeam)\(retReason.isEmpty ? " trả về điều phối lại" : " • \(retReason)")")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(isDark ? Color(hex: "#DDD6FE") : Color(hex: "#5B21B6"))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(isDark ? Color(hex: "#2E1065") : Color(hex: "#F5F3FF"))
+                            .cornerRadius(6)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isDark ? Color(hex: "#6D28D9") : Color(hex: "#DDD6FE"), lineWidth: 0.8)
+                            )
+                    }
 
                     // ── DÒNG 3: Tên người gửi nổi bật · Đơn vị thực tế + [📎 N] + Trạng thái ──
                     HStack(spacing: 6) {

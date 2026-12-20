@@ -68,11 +68,11 @@ public struct SupportHubView: View {
     }
 
     private var groupedTickets: [(key: String, tickets: [SupportTicket])] {
-        let filtered = viewModel.filteredTickets.sorted { $0.createdAt > $1.createdAt }
+        let filtered = viewModel.filteredTickets.sorted { $0.effectiveSortTime > $1.effectiveSortTime }
         var groups: [String: [SupportTicket]] = [:]
         var keyOrder: [String] = []
         for t in filtered {
-            let k = dateGroupKey(for: t.createdAt)
+            let k = dateGroupKey(for: t.effectiveSortTime)
             if groups[k] == nil { keyOrder.append(k) }
             groups[k, default: []].append(t)
         }
@@ -422,6 +422,20 @@ public struct SupportHubView: View {
                             borderColor: Color(hex: "#99F6E4")
                         )
                     }
+
+                    // Phiếu bị L2 / Trưởng cụm trả về HelpDesk
+                    if isHelpDeskOrAdmin && (viewModel.returnedCount > 0 || viewModel.filterSource == "RETURNED") {
+                        channelChip(
+                            title: "↩️ Trả về (\(viewModel.returnedCount))",
+                            icon: nil,
+                            tag: "RETURNED",
+                            activeBg: Color(hex: "#6D28D9"),
+                            activeFg: .white,
+                            inactiveBg: Color(hex: "#F5F3FF"),
+                            inactiveFg: Color(hex: "#6D28D9"),
+                            borderColor: Color(hex: "#C4B5FD")
+                        )
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 2)
@@ -442,7 +456,11 @@ public struct SupportHubView: View {
         let isSelected = viewModel.filterSource == tag
         return Button(action: {
             withAnimation(.easeInOut(duration: 0.15)) {
-                viewModel.filterSource = tag
+                if tag == "RETURNED" && viewModel.filterSource == "RETURNED" {
+                    viewModel.filterSource = "ALL"
+                } else {
+                    viewModel.filterSource = tag
+                }
             }
         }) {
             HStack(spacing: 4) {
