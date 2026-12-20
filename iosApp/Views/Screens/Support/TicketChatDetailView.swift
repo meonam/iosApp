@@ -2796,6 +2796,7 @@ public struct TicketChatDetailView: View {
                     .foregroundColor(Color.appTextPrimary)
 
                 TextEditor(text: $rejectReasonText)
+                    .foregroundColor(Color.appTextPrimary)
                     .frame(height: 110)
                     .padding(8)
                     .background(Color.appSurfaceVariant)
@@ -2808,10 +2809,10 @@ public struct TicketChatDetailView: View {
                     }) {
                         Text("KTV / Chuyên viên không tiếp nhận hoặc không bấm Hoàn thành")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(Color(hex: "#B91C1C"))
+                            .foregroundColor(Color.dynamic(light: "#B91C1C", dark: "#FCA5A5"))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color(hex: "#FEE2E2"))
+                            .background(Color.dynamic(light: "#FEE2E2", dark: "#450A0A"))
                             .cornerRadius(8)
                     }
                 }
@@ -2895,14 +2896,14 @@ public struct TicketChatDetailView: View {
                 if alreadyRated {
                     HStack(spacing: 8) {
                         Image(systemName: "lock.fill")
-                            .foregroundColor(Color(hex: "#15803D"))
+                            .foregroundColor(Color.dynamic(light: "#15803D", dark: "#86EFAC"))
                         Text("Phiếu này đã được đánh giá \(currentTicket.effectiveRating)/5⭐ và đã khóa nghiệm thu, không thể chỉnh sửa.")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(Color(hex: "#15803D"))
+                            .foregroundColor(Color.dynamic(light: "#15803D", dark: "#86EFAC"))
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(hex: "#F0FDF4"))
+                    .background(Color.dynamic(light: "#F0FDF4", dark: "#052E16"))
                     .cornerRadius(10)
                     .padding(.horizontal, 20)
 
@@ -2941,10 +2942,12 @@ public struct TicketChatDetailView: View {
 
                     TextField(selectedRating > 0 && selectedRating <= 2 ? "Lý do chưa hài lòng (bắt buộc, >= 5 ký tự)..." : "Nhận xét (không bắt buộc)...", text: $ratingComment)
                         .font(.system(size: 13.5))
+                        .foregroundColor(Color.appTextPrimary)
+                        .accentColor(Color.appPrimaryPink)
                         .padding(12)
-                        .background(Color(hex: "#F8FAFC"))
+                        .background(Color.appSurface)
                         .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(needsLowReason ? Color(hex: "#EF4444") : Color(hex: "#E2E8F0"), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(needsLowReason ? Color(hex: "#EF4444") : Color.appCardBorder, lineWidth: 1))
                         .padding(.horizontal, 20)
 
                     if needsLowReason {
@@ -2977,7 +2980,7 @@ public struct TicketChatDetailView: View {
                 Spacer()
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarItems(leading: Button("Đóng") { activeSheet = nil })
+            .navigationBarItems(leading: Button("Đóng") { activeSheet = nil }.foregroundColor(.white))
         }
     }
 
@@ -3132,6 +3135,8 @@ public struct TicketChatDetailView: View {
                     let inlineNeedsReason = selectedRating >= 1 && selectedRating <= 2 && inlineTrimmed.count < 5
                     TextField(selectedRating > 0 && selectedRating <= 2 ? "Lý do chưa hài lòng (bắt buộc, >= 5 ký tự)..." : "Nhận xét thêm (không bắt buộc)...", text: $ratingComment)
                         .font(.system(size: 12.5))
+                        .foregroundColor(Color.appTextPrimary)
+                        .accentColor(Color.appPrimaryPink)
                         .padding(8)
                         .background(Color.appSurface)
                         .cornerRadius(8)

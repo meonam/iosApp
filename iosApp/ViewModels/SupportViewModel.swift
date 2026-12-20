@@ -2488,7 +2488,7 @@ public class SupportViewModel: ObservableObject {
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
             let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
             let msg = "🛠️ \(rolePrefix) \(user.fullName) báo cáo ĐÃ XỬ LÝ XONG: \(note). Mời bạn nghiệm thu & đánh giá chất lượng."
-            sendMessage(ticketId: ticketId, text: msg)
+            sendMessage(ticketId: ticketId, text: msg, customSenderName: "\(user.fullName) (\(rolePrefix))", isSystemMessage: true)
 
             // Tự động gửi Email nghiệm thu & 1-Click Rating nếu đủ điều kiện
             Task {
