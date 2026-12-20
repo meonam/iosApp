@@ -38,6 +38,7 @@ struct UserAvatarView: View {
 // MARK: - 1:1 TICKET ITEM CARD VIEW (ĐỒNG BỘ 3 DÒNG GỌN CHUẨN WEB / DESKTOP / ANDROID)
 public struct TicketItemView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @State private var returnedBadgePulse: Bool = false
     let ticket: SupportTicket
     let isHidden: Bool
     let onClick: () -> Void
@@ -375,6 +376,25 @@ public struct TicketItemView: View {
 
                         let st = statusStyle
                         badgeItem(text: st.label, bgColor: st.bg, textColor: st.fg, borderColor: st.border)
+                            .opacity(ticket.isReturnedToHelpdesk && returnedBadgePulse ? 0.45 : 1.0)
+                            .onAppear {
+                                if ticket.isReturnedToHelpdesk {
+                                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                                        returnedBadgePulse = true
+                                    }
+                                }
+                            }
+                            .onChange(of: ticket.isReturnedToHelpdesk) { isRet in
+                                if isRet {
+                                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                                        returnedBadgePulse = true
+                                    }
+                                } else {
+                                    withAnimation(.default) {
+                                        returnedBadgePulse = false
+                                    }
+                                }
+                            }
                     }
                 }
                 .padding(.horizontal, 11)

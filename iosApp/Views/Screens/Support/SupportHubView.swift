@@ -32,6 +32,7 @@ public struct SupportHubView: View {
     @State private var manuallyCollapsedGroups: Set<String> = []
     @State private var ticketToDelete: SupportTicket? = nil
     @State private var showDeleteSingleConfirm: Bool = false
+    @State private var returnedPulse: Bool = false
 
     public init(
         viewModel: SupportViewModel,
@@ -423,18 +424,53 @@ public struct SupportHubView: View {
                         )
                     }
 
-                    // Phiếu bị L2 / Trưởng cụm trả về HelpDesk
+                    // Phiếu bị L2 / Trưởng cụm trả về HelpDesk (nhấp nháy nhắc HelpDesk khi còn phiếu trả về)
                     if isHelpDeskOrAdmin && (viewModel.returnedCount > 0 || viewModel.filterSource == "RETURNED") {
-                        channelChip(
-                            title: "↩️ Trả về (\(viewModel.returnedCount))",
-                            icon: nil,
-                            tag: "RETURNED",
-                            activeBg: Color(hex: "#6D28D9"),
-                            activeFg: .white,
-                            inactiveBg: Color(hex: "#F5F3FF"),
-                            inactiveFg: Color(hex: "#6D28D9"),
-                            borderColor: Color(hex: "#C4B5FD")
-                        )
+                        let isRetSelected = viewModel.filterSource == "RETURNED"
+                        let hasPendingReturned = viewModel.returnedCount > 0
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.filterSource = isRetSelected ? "ALL" : "RETURNED"
+                            }
+                        }) {
+                            HStack(spacing: 5) {
+                                if hasPendingReturned {
+                                    Circle()
+                                        .fill(isRetSelected ? Color(hex: "#FCD34D") : Color(hex: "#7C3AED"))
+                                        .frame(width: 6.5, height: 6.5)
+                                        .opacity(returnedPulse ? 0.35 : 1.0)
+                                }
+                                Text("↩️ Trả về (\(viewModel.returnedCount))")
+                                    .font(.system(size: 11.5, weight: .bold))
+                            }
+                            .foregroundColor(isRetSelected ? .white : Color(hex: "#6D28D9"))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(isRetSelected ? Color(hex: "#6D28D9") : Color(hex: "#F5F3FF"))
+                            .cornerRadius(16)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16)
+                                    .stroke(Color(hex: "#7C3AED").opacity(hasPendingReturned && returnedPulse ? 0.35 : 0.9), lineWidth: 1.2)
+                            )
+                        }
+                        .onAppear {
+                            if hasPendingReturned {
+                                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                                    returnedPulse = true
+                                }
+                            }
+                        }
+                        .onChange(of: viewModel.returnedCount) { newVal in
+                            if newVal > 0 {
+                                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                                    returnedPulse = true
+                                }
+                            } else {
+                                withAnimation(.default) {
+                                    returnedPulse = false
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
