@@ -64,6 +64,19 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOnsiteTripBusy: Bool = false
     @Published public var onsiteReturnedToday: Bool = false
     @Published public var autoDispatchOnsiteKtv: Bool = false
+    public struct ActiveTicketReturnTrip: Equatable {
+        public let ticketId: String
+        public let ticketCode: String
+        public let fromDonVi: String
+        public let status: String
+        public let roadKm: Double
+        public let rawKm: Double
+        public let lockedKm: Double
+    }
+
+    @Published public var activeTicketReturnTrip: ActiveTicketReturnTrip? = nil
+    @Published public var isTicketReturnBusy: Bool = false
+    private var ticketReturnPingTask: Task<Void, Never>? = nil
     @Published public var isReturningToHub: Bool = false
     private var onsitePingTask: Task<Void, Never>? = nil
     @Published public var selectedShiftType: String = "HC" {
@@ -1167,6 +1180,133 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
+    public func fetchActiveTicketReturnTrip() {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty,
+              let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/tickets/active-return-trip") else { return }
+        Task {
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               (200...299).contains(resp.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let obj = json["activeReturnTrip"] as? [String: Any],
+               ((obj["status"] as? String ?? "").uppercased() == "RETURNING") {
+                func dbl(_ k: String) -> Double {
+                    if let v = obj[k] as? Double { return v }
+                    if let v = obj[k] as? Int { return Double(v) }
+                    return 0
+                }
+                let parsed = ActiveTicketReturnTrip(
+                    ticketId: (obj["ticketId"] as? String) ?? "",
+                    ticketCode: (obj["ticketCode"] as? String) ?? "",
+                    fromDonVi: (obj["fromDonVi"] as? String) ?? "",
+                    status: "RETURNING",
+                    roadKm: dbl("roadKm"),
+                    rawKm: dbl("rawKm"),
+                    lockedKm: dbl("lockedKm")
+                )
+                await MainActor.run {
+                    self.activeTicketReturnTrip = parsed
+                    self.syncTicketReturnLoop()
+                }
+            } else {
+                await MainActor.run {
+                    self.activeTicketReturnTrip = nil
+                    self.syncTicketReturnLoop()
+                }
+            }
+        }
+    }
+
+    private func syncTicketReturnLoop() {
+        ticketReturnPingTask?.cancel()
+        ticketReturnPingTask = nil
+        guard let cur = activeTicketReturnTrip, cur.status == "RETURNING", !cur.ticketId.isEmpty else { return }
+        ticketReturnPingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled, let self = self, let t = self.activeTicketReturnTrip,
+                      let loc = self.currentLocation, loc.latitude != 0, loc.longitude != 0 else { continue }
+                let comp = self.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(t.ticketId)/return-to-hub/ping") else { continue }
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": loc.latitude, "lng": loc.longitude, "accuracy": 25.0, "platform": "IOS"])
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   (200...299).contains(resp.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let ret = json["returnTrip"] as? [String: Any] {
+                    let st = (ret["status"] as? String ?? "").uppercased()
+                    let rawK = (ret["rawKm"] as? Double) ?? t.rawKm
+                    let lockK = (ret["lockedKm"] as? Double) ?? 0
+                    await MainActor.run {
+                        if st == "ARRIVED_HUB" {
+                            self.activeTicketReturnTrip = nil
+                            self.successMessage = String(format: "✅ Đã về tới Hub — Chốt chiều về Ticket #%@: %.1f km (2 chiều)!", t.ticketCode, lockK)
+                            self.syncTicketReturnLoop()
+                        } else if st == "RETURNING" {
+                            self.activeTicketReturnTrip = ActiveTicketReturnTrip(
+                                ticketId: t.ticketId, ticketCode: t.ticketCode, fromDonVi: t.fromDonVi,
+                                status: "RETURNING", roadKm: t.roadKm, rawKm: rawK, lockedKm: lockK
+                            )
+                        } else {
+                            self.activeTicketReturnTrip = nil
+                            self.syncTicketReturnLoop()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public func confirmActiveTicketReturnArrivedHub() {
+        guard let t = activeTicketReturnTrip, !t.ticketId.isEmpty, !isTicketReturnBusy else { return }
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(t.ticketId)/return-to-hub/arrive") else { return }
+        isTicketReturnBusy = true
+        errorMessage = nil
+        Task {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "lat": currentLocation?.latitude ?? 0.0,
+                "lng": currentLocation?.longitude ?? 0.0,
+                "platform": "IOS"
+            ])
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(resp.statusCode), (json["success"] as? Bool) == true {
+                    let msg = (json["message"] as? String) ?? "✅ Đã xác nhận về Hub (2 chiều)!"
+                    await MainActor.run {
+                        self.activeTicketReturnTrip = nil
+                        self.successMessage = msg
+                        self.isTicketReturnBusy = false
+                        self.syncTicketReturnLoop()
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Chưa về tới vùng Hub."
+                    await MainActor.run {
+                        self.errorMessage = err
+                        self.isTicketReturnBusy = false
+                    }
+                }
+            } else {
+                await MainActor.run {
+                    self.errorMessage = "Lỗi kết nối máy chủ."
+                    self.isTicketReturnBusy = false
+                }
+            }
+        }
+    }
+
     public func startOnsiteTrip() {
         performOnsiteTripAction(endpoint: "onsite-trip/start", extraBody: [:])
     }
@@ -1276,6 +1416,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.autoDispatchOnsiteKtv = autoOnsite
                     self.syncOnsitePingLoop()
                 }
+                self.fetchActiveTicketReturnTrip()
             } else {
                 await MainActor.run {
                     self.hasApprovedOtToday = false

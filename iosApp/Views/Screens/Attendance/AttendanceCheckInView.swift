@@ -369,6 +369,9 @@ public struct AttendanceCheckInView: View {
             } else if !viewModel.todayOnsiteUnit.isEmpty && !viewModel.autoDispatchOnsiteKtv && !LiveSlaConfigHolder.current.autoDispatchOnsiteKtv {
                 compactOnsiteReturnBar
             }
+            if let activeTRet = viewModel.activeTicketReturnTrip, activeTRet.status == "RETURNING" {
+                compactTicketReturnHubCard(activeTRet)
+            }
             compactOnDutyBar
             compactFooterRow
         }
@@ -838,6 +841,38 @@ public struct AttendanceCheckInView: View {
                 }
             }
         }
+    }
+
+    private func compactTicketReturnHubCard(_ trip: AttendanceViewModel.ActiveTicketReturnTrip) -> some View {
+        let codeDisp = trip.ticketCode.isEmpty ? String(trip.ticketId.suffix(6)) : trip.ticketCode
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(format: "🏠 Đang về Hub từ #%@ • %.1f km", codeDisp, trip.rawKm))
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(Color(hex: "#2563EB"))
+                    .lineLimit(1)
+                Text(String(format: "Chuẩn ~%.1f km • Tự chốt 2 chiều khi vào vùng Hub (≤250m)", trip.roadKm))
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Color.appTextSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(action: { viewModel.confirmActiveTicketReturnArrivedHub() }) {
+                Text(viewModel.isTicketReturnBusy ? "..." : "✓ Đã về Hub")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(hex: "#2563EB"))
+                    .cornerRadius(8)
+            }
+            .disabled(viewModel.isTicketReturnBusy)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(hex: "#2563EB").opacity(0.11))
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#2563EB"), lineWidth: 1))
     }
 
     private var compactOnsiteTripCard: some View {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import CoreLocation
 import PhotosUI
 import UniformTypeIdentifiers
 import WebKit
@@ -63,6 +64,15 @@ public struct TicketChatDetailView: View {
     @State private var isHeaderExpanded: Bool = false
     @State private var showNotifLogPanel: Bool = false
     @State private var overviewCollapsed: Bool = false
+    @State private var ticketReturnStatus: String = "READY" // READY | RETURNING | ARRIVED_HUB | HANDOFF_TO_TICKET | CANCELLED_CHECKOUT
+    @State private var ticketReturnRawKm: Double = 0
+    @State private var ticketReturnRoadKm: Double = 0
+    @State private var ticketReturnLockedKm: Double = 0
+    @State private var ticketReturnHandoffCode: String = ""
+    @State private var ticketReturnNote: String = ""
+    @State private var isTicketReturnBusy: Bool = false
+    @State private var ticketReturnFeedback: String? = nil
+    @State private var ticketReturnPingTask: Task<Void, Never>? = nil
     @State private var overviewManualToggled: Bool = false
     @State private var chatFilterOnlySystem: Bool = false
     @State private var objExclEnabled: Bool = false
@@ -1026,6 +1036,192 @@ public struct TicketChatDetailView: View {
         )
     }
 
+    // MARK: - BANNER CHIỀU VỀ HUB CHO TICKET ONSITE (2 CHIỀU + AUTO-HANDOFF + CHẶN TRẦN +20%)
+    private func fetchTicketReturnStatus() {
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tid = currentTicket.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !comp.isEmpty, !tid.isEmpty,
+              let tidEnc = tid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/active-return-trip?ticketId=\(tidEnc)") else { return }
+        Task {
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !viewModel.idToken.isEmpty { req.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization") }
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               (200...299).contains(resp.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ret = json["returnTrip"] as? [String: Any] {
+                await applyTicketReturnJson(ret)
+            }
+        }
+    }
+
+    @MainActor
+    private func applyTicketReturnJson(_ ret: [String: Any]) {
+        func dbl(_ k: String) -> Double {
+            if let v = ret[k] as? Double { return v }
+            if let v = ret[k] as? Int { return Double(v) }
+            return 0
+        }
+        let st = (ret["status"] as? String ?? "READY").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        ticketReturnStatus = st.isEmpty ? "READY" : st
+        ticketReturnRawKm = dbl("rawKm")
+        ticketReturnRoadKm = dbl("roadKm")
+        ticketReturnLockedKm = dbl("lockedKm")
+        ticketReturnHandoffCode = (ret["handoffTicketCode"] as? String) ?? ""
+        ticketReturnNote = (ret["note"] as? String) ?? ""
+        syncTicketReturnPingLoop()
+    }
+
+    @MainActor
+    private func syncTicketReturnPingLoop() {
+        ticketReturnPingTask?.cancel()
+        ticketReturnPingTask = nil
+        guard ticketReturnStatus == "RETURNING" else { return }
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tid = currentTicket.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tok = viewModel.idToken
+        ticketReturnPingTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled else { break }
+                let coord = CLLocationManager().location?.coordinate
+                guard let c = coord, c.latitude != 0, c.longitude != 0,
+                      let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/ping") else { continue }
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": c.latitude, "lng": c.longitude, "accuracy": 25.0, "platform": "IOS"])
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                   (200...299).contains(resp.statusCode),
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let ret = json["returnTrip"] as? [String: Any] {
+                    await applyTicketReturnJson(ret)
+                    if (json["autoArrivedHub"] as? Bool) == true {
+                        await MainActor.run {
+                            ticketReturnFeedback = String(format: "✅ Tự động chốt về Hub: %.1f km (2 chiều)!", ticketReturnLockedKm)
+                        }
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private func triggerTicketReturnAction(action: String) {
+        let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tid = currentTicket.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !comp.isEmpty, !tid.isEmpty, !isTicketReturnBusy,
+              let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/\(action)") else { return }
+        isTicketReturnBusy = true
+        ticketReturnFeedback = nil
+        let coord = CLLocationManager().location?.coordinate
+        Task {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !viewModel.idToken.isEmpty { req.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization") }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "lat": coord?.latitude ?? 0.0,
+                "lng": coord?.longitude ?? 0.0,
+                "platform": "IOS"
+            ])
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(resp.statusCode), (json["success"] as? Bool) == true {
+                    if let ret = json["returnTrip"] as? [String: Any] {
+                        await applyTicketReturnJson(ret)
+                    }
+                    let msg = (json["message"] as? String) ?? "✅ Đã cập nhật chiều về Hub!"
+                    await MainActor.run {
+                        ticketReturnFeedback = msg
+                        isTicketReturnBusy = false
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể cập nhật chiều về Hub."
+                    await MainActor.run {
+                        ticketReturnFeedback = "⚠️ \(err)"
+                        isTicketReturnBusy = false
+                    }
+                }
+            } else {
+                await MainActor.run {
+                    ticketReturnFeedback = "⚠️ Lỗi kết nối máy chủ."
+                    isTicketReturnBusy = false
+                }
+            }
+        }
+    }
+
+    private var ticketReturnToHubBanner: some View {
+        let accent: Color = {
+            switch ticketReturnStatus {
+            case "ARRIVED_HUB": return Color(hex: "#059669")
+            case "RETURNING": return Color(hex: "#2563EB")
+            case "HANDOFF_TO_TICKET": return Color(hex: "#0284C7")
+            case "CANCELLED_CHECKOUT": return Color(hex: "#64748B")
+            default: return Color(hex: "#0D9488")
+            }
+        }()
+        let titleTxt: String = {
+            switch ticketReturnStatus {
+            case "RETURNING": return String(format: "🏠 Đang quay về Hub • %.1f km", ticketReturnRawKm)
+            case "ARRIVED_HUB": return String(format: "✅ Đã về Hub • Chốt chiều về %.1f km (2 chiều)", ticketReturnLockedKm)
+            case "HANDOFF_TO_TICKET": return String(format: "↩️ Đã chốt %.1f km trước khi rẽ #%@", ticketReturnLockedKm, ticketReturnHandoffCode)
+            case "CANCELLED_CHECKOUT": return "⛔ Tan ca ngoài Hub (giữ 1 chiều)"
+            default: return "🏠 Xong hiện trường? Bấm về Hub để tính chiều về"
+            }
+        }()
+        let subTxt: String = {
+            if let fb = ticketReturnFeedback, !fb.isEmpty { return fb }
+            switch ticketReturnStatus {
+            case "RETURNING": return String(format: "Chuẩn ~%.1f km • Tự chốt ≤250m tại Hub (chặn trần +20%%)", ticketReturnRoadKm)
+            case "ARRIVED_HUB": return ticketReturnNote.isEmpty ? "Đã cộng km chiều về vào báo cáo Công tác phí" : ticketReturnNote
+            case "HANDOFF_TO_TICKET": return ticketReturnNote.isEmpty ? "Tự động nối km sang phiếu mới không trùng/sót" : ticketReturnNote
+            case "CANCELLED_CHECKOUT": return "Không có GPS về vùng Hub trước khi Tan ca"
+            default: return "Nếu nhận phiếu ở ST khác, hệ thống tự giữ 1 chiều hoặc chốt đoạn chạy dở"
+            }
+        }()
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleTxt)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                Text(subTxt)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Color.appTextSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            if ticketReturnStatus == "READY" || ticketReturnStatus == "RETURNING" {
+                Button(action: {
+                    triggerTicketReturnAction(action: ticketReturnStatus == "RETURNING" ? "arrive" : "start")
+                }) {
+                    Text(isTicketReturnBusy ? "..." : (ticketReturnStatus == "RETURNING" ? "✓ Đã về Hub" : "🏠 Về Hub"))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(accent)
+                        .cornerRadius(8)
+                }
+                .disabled(isTicketReturnBusy)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(accent.opacity(0.11))
+        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.65), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .onAppear { fetchTicketReturnStatus() }
+        .onDisappear { ticketReturnPingTask?.cancel(); ticketReturnPingTask = nil }
+    }
+
     // MARK: - CONTEXTUAL ACTION BANNERS
     private var contextualActionBanners: some View {
         VStack(spacing: 6) {
@@ -1226,6 +1422,15 @@ public struct TicketChatDetailView: View {
                     .padding(.vertical, 6)
                     .background(Color.appSurface)
                 }
+            }
+
+            // ── Banner 3.5: Chiều về Hub cho Ticket Onsite đã đến/xong (Tính 2 chiều + Auto-Handoff + Chặn trần +20%) ──
+            let trStatusUpper = (currentTicket.tracking?.status ?? "").uppercased()
+            let isOnsiteArrivedForTech = isAssignedOrAckTech && !isAdminOrHelpDesk &&
+                currentTicket.handlingMethod.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "ONSITE" &&
+                (trStatusUpper == "ARRIVED" || trStatusUpper == "COMPLETED" || currentTicket.tracking?.isArrivedVerified == true)
+            if isOnsiteArrivedForTech {
+                ticketReturnToHubBanner
             }
 
             // ── Banner 4: Nghiệm thu & Đánh giá 5 sao (Đồng bộ 100% Web / Desktop / Android cho cả Người tạo & HelpDesk/Admin) ──
