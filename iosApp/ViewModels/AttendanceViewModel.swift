@@ -356,20 +356,36 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         lastGeocodedCoord = nil
         locationTimeoutWorkItem?.cancel()
 
+        // Luôn dừng phiên CoreLocation cũ trước khi bắt đầu lại để ép iOS xóa cache tọa độ cũ
+        locationManager.stopUpdatingLocation()
         locationManager.requestWhenInUseAuthorization()
+
+        let authStatus = locationManager.authorizationStatus
+        if authStatus == .denied || authStatus == .restricted {
+            isLocating = false
+            currentAddress = "Chưa có quyền truy cập Vị trí. Vào Cài đặt → Quyền riêng tư → Vị trí để bật."
+            return
+        }
+
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.distanceFilter = kCLDistanceFilterNone // Nhận toạ độ liên tục khi bắt đầu để không bị giữ toạ độ cũ
         locationManager.startUpdatingLocation()
+        locationManager.requestLocation()
 
-        // Hạn chế timeout 10 giây: Đủ thời gian cho chip GPS bắt vệ tinh thực tế
+        // Hạn chế timeout 10 giây: Đủ thời gian cho chip GPS/Wi-Fi bắt tọa độ thực tế kể cả trong siêu thị mái kín
         let timeoutItem = DispatchWorkItem { [weak self] in
             guard let self = self, self.isLocating else { return }
             self.locationManager.stopUpdatingLocation()
             self.isLocating = false
             if let best = self.bestLocationReceived {
                 self.processFinalLocation(best)
-            } else if self.currentLocation == nil {
-                self.currentAddress = "Chưa có tín hiệu GPS. Vui lòng kiểm tra quyền Vị trí."
+            } else if let cur = self.currentLocation {
+                if self.currentAddress.contains("Đang xác định") || self.currentAddress.isEmpty {
+                    let fallbackLoc = CLLocation(latitude: cur.latitude, longitude: cur.longitude)
+                    self.processFinalLocation(fallbackLoc)
+                }
+            } else {
+                self.currentAddress = "Chưa có tín hiệu GPS. Vui lòng kiểm tra quyền Vị trí hoặc bấm Làm mới."
             }
         }
         locationTimeoutWorkItem = timeoutItem
@@ -377,6 +393,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     public func refreshLocation() {
+        locationTimeoutWorkItem?.cancel()
+        locationTimeoutWorkItem = nil
+        locationManager.stopUpdatingLocation()
         lastGeocodedCoord = nil
         bestLocationReceived = nil
         isLocating = false
@@ -387,8 +406,14 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     public nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
 
-        // Bỏ qua toạ độ âm, sai số quá lớn (>100m) hoặc GPS giả lập (Fake GPS)
-        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 100.0 {
+        // 1. Bỏ qua tọa độ cache cũ quá 30 giây (tránh dính vị trí lúc ở nhà trước khi chạy tới siêu thị)
+        let locationAge = abs(loc.timestamp.timeIntervalSinceNow)
+        if locationAge > 30.0 {
+            return
+        }
+
+        // 2. Bỏ qua tọa độ lỗi hoặc sai số quá lớn (>150m; mở rộng 150m thay vì 100m để bắt được Wi-Fi/5G trong siêu thị mái kín)
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 150.0 {
             return
         }
         if #available(iOS 15.0, *) {
@@ -403,22 +428,29 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
 
         Task { @MainActor in
-            // Lưu lại vị trí tốt nhất nhận được
+            // Lưu lại vị trí tốt nhất (ưu tiên mẫu chính xác hơn HOẶC mới hơn >= 8s / dịch chuyển >= 50m)
             if let existing = self.bestLocationReceived {
-                if loc.horizontalAccuracy < existing.horizontalAccuracy {
+                let isMoreAccurate = loc.horizontalAccuracy <= existing.horizontalAccuracy
+                let isSignificantlyNewer = loc.timestamp.timeIntervalSince(existing.timestamp) >= 8.0
+                let hasMoved = loc.distance(from: existing) >= 50.0
+                if isMoreAccurate || isSignificantlyNewer || hasMoved {
                     self.bestLocationReceived = loc
                 }
             } else {
                 self.bestLocationReceived = loc
             }
 
-            // Cập nhật ngay toạ độ và tính lại khoảng cách tới điểm chấm công tức thì
+            // Cập nhật ngay toạ độ tươi và tính lại khoảng cách tới điểm chấm công tức thì
             self.currentLocation = loc.coordinate
             self.calculateGeofenceDistance(loc: loc.coordinate)
 
-            // Nếu độ chính xác đã tốt (<= 65m) và là toạ độ mới (trong vòng 30s)
-            let isFresh = abs(loc.timestamp.timeIntervalSinceNow) <= 30.0
-            if loc.horizontalAccuracy <= 65.0 && isFresh {
+            // Giải mã địa chỉ ngay khi nhận mẫu tươi đầu tiên nếu đang kẹt chữ "Đang xác định..."
+            if self.currentAddress.contains("Đang xác định") || self.currentAddress.contains("Chưa có") {
+                self.processFinalLocation(loc)
+            }
+
+            // Nếu độ chính xác đã tốt (<= 65m) trên mẫu tươi → dừng sớm để tiết kiệm pin
+            if loc.horizontalAccuracy <= 65.0 {
                 self.locationTimeoutWorkItem?.cancel()
                 self.locationManager.stopUpdatingLocation()
                 self.isLocating = false
@@ -429,25 +461,31 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
     public nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor in
+            // requestLocation() đôi khi báo lỗi kCLErrorLocationUnknown tạm thời khi chip GPS đang khởi động — bỏ qua nếu vẫn đang lắng nghe startUpdatingLocation()
+            if let clErr = error as? CLError, clErr.code == .locationUnknown, self.isLocating {
+                return
+            }
             if let best = self.bestLocationReceived {
                 self.isLocating = false
                 self.processFinalLocation(best)
-            } else {
+            } else if self.currentLocation == nil {
                 self.isLocating = false
                 self.currentAddress = "Chưa có tín hiệu GPS. Vui lòng bật Định vị."
+            } else {
+                self.isLocating = false
             }
         }
     }
 
-    // Tự động check định vị khi user bật GPS từ Settings và quay lại app
+    // Tự động làm mới định vị khi user bật/đổi quyền GPS từ Settings và quay lại app
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         Task { @MainActor in
             switch status {
             case .authorizedWhenInUse, .authorizedAlways:
-                // GPS vừa được cấp quyền → tự động bắt đầu lấy vị trí nếu chưa có vị trí
-                if !self.isLocating && self.currentLocation == nil {
-                    self.startUpdatingLocation()
+                // GPS vừa được cấp quyền hoặc bật lại → ép làm mới tọa độ mới nhất ngay
+                if !self.isLocating {
+                    self.refreshLocation()
                 }
             case .denied, .restricted:
                 self.isLocating = false

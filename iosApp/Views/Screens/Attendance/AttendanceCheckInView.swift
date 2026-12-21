@@ -3,6 +3,7 @@ import CoreLocation
 
 // MARK: - ATTENDANCE CHECK-IN VIEW (ĐỒNG BỘ 1:1 VỚI ATTENDANCECHECKINSCREEN.KT TRÊN ANDROID)
 public struct AttendanceCheckInView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel: AttendanceViewModel
     public var onBack: () -> Void
     public var onNavigateToHistory: (() -> Void)? = nil
@@ -156,6 +157,12 @@ public struct AttendanceCheckInView: View {
             viewModel.loadInitialData()
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 isPulsing = true
+            }
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                // Tự động làm mới tọa độ GPS khi người dùng mở lại app từ nền (ví dụ vừa chạy xe tới siêu thị)
+                viewModel.refreshLocation()
             }
         }
     }
