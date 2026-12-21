@@ -307,6 +307,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var lastHandoverAt: Int64
     public var returnedFromTeamIds: [String]
     public var escalationHandedBackToHelpdesk: Bool
+    public var returnedToHelpdesk: Bool
     public var assignedApplication: String
     public var assignedGroupEmails: [String]
     public var assignedGroupLeaderEmail: String
@@ -418,6 +419,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         lastHandoverAt: Int64 = 0,
         returnedFromTeamIds: [String] = [],
         escalationHandedBackToHelpdesk: Bool = false,
+        returnedToHelpdesk: Bool = false,
         assignedApplication: String = "",
         assignedGroupEmails: [String] = [],
         assignedGroupLeaderEmail: String = "",
@@ -528,6 +530,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.lastHandoverAt = lastHandoverAt
         self.returnedFromTeamIds = returnedFromTeamIds
         self.escalationHandedBackToHelpdesk = escalationHandedBackToHelpdesk
+        self.returnedToHelpdesk = returnedToHelpdesk
         self.assignedApplication = assignedApplication
         self.assignedGroupEmails = assignedGroupEmails
         self.assignedGroupLeaderEmail = assignedGroupLeaderEmail
@@ -556,16 +559,27 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
             !assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             !assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             !assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-            isSpecialistAssigned
+            isSpecialistAssigned ||
+            !assignedGroupEmails.isEmpty
         if hasCurrentAssignee { return false }
-        return lastHandoverType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "TO_HELPDESK" || escalationHandedBackToHelpdesk
+        return lastHandoverType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "TO_HELPDESK" || escalationHandedBackToHelpdesk || returnedToHelpdesk
     }
 
     public var isReturnedFromL2: Bool {
-        guard isReturnedToHelpdesk else { return false }
-        return lastHandoverFromIsSpecialist ||
-            lastHandoverFromTeamId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("TO_") ||
-            !lastHandoverFromTeamName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard isReturnedToHelpdesk, !lastHandoverFromIsLeader else { return false }
+        let tId = lastHandoverFromTeamId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tName = lastHandoverFromTeamName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isTechOrCluster =
+            tId == "PCNTT" ||
+            tId == "HO" ||
+            tId.hasPrefix("CLUSTER_") ||
+            tId.hasPrefix("HCM") ||
+            tName.contains("PHÒNG CNTT") ||
+            tName.contains("CỤM ") ||
+            tName == "HO" ||
+            tName.contains("TRƯỞNG CỤM")
+        if isTechOrCluster && !lastHandoverFromIsSpecialist { return false }
+        return lastHandoverFromIsSpecialist || tId.hasPrefix("TO_") || (!tName.isEmpty && !isTechOrCluster)
     }
 
     public var effectiveSortTime: Int64 {
@@ -890,6 +904,22 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
             return co == clean || (!cleanPrefix.isEmpty && coPrefix == cleanPrefix)
         }) {
             return true
+        }
+
+        // Hàng đợi chung (Cụm HO / 3 Trưởng cụm / Tổ L2): khi chưa có người tiếp nhận chính
+        if aEmail.isEmpty && aTo.isEmpty {
+            if assignedGroupEmails.contains(where: {
+                let g = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let gPrefix = g.components(separatedBy: "@").first ?? g
+                return !g.isEmpty && (g == clean || (!cleanPrefix.isEmpty && gPrefix == cleanPrefix))
+            }) {
+                return true
+            }
+            let gl = assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let glPrefix = gl.components(separatedBy: "@").first ?? gl
+            if !gl.isEmpty && (gl == clean || (!cleanPrefix.isEmpty && glPrefix == cleanPrefix)) {
+                return true
+            }
         }
         return false
     }

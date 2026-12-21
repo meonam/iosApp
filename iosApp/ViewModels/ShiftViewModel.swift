@@ -466,8 +466,44 @@ public class ShiftViewModel: ObservableObject {
         }
     }
 
-    // MARK: - CẬP NHẬT CA TRỰC CHO MỘT Ô (CELL)
-    public func updateShiftCode(employeeId: String, dayKey: String, newCode: String) {
+    // MARK: - CẬP NHẬT CA TRỰC CHO MỘT Ô (CELL) — HỖ TRỢ S-ONSITE / C-ONSITE BẮT BUỘC SIÊU THỊ CỤ THỂ
+    @Published public var onsiteUnitOptions: [String] = []
+
+    public func fetchOnsiteUnitOptions() async {
+        guard !companyId.isEmpty else { return }
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/units?pageSize=400") else { return }
+        var req = URLRequest(url: url)
+        if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+        guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+              (200...299).contains(resp.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let docs = json["documents"] as? [[String: Any]] else { return }
+        var names = Set<String>()
+        for doc in docs {
+            guard let fields = doc["fields"] as? [String: Any] else { continue }
+            let rawName = [
+                DatabaseHelper.getString(fields["unitName"] as? [String: Any]),
+                DatabaseHelper.getString(fields["tenDonVi"] as? [String: Any]),
+                DatabaseHelper.getString(fields["name"] as? [String: Any])
+            ].first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !rawName.isEmpty else { continue }
+            let docId = ((doc["name"] as? String) ?? "").components(separatedBy: "/").last ?? ""
+            let code = DatabaseHelper.getString(fields["storeCode"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let effCode = !code.isEmpty ? code : docId
+            if !effCode.isEmpty && effCode.allSatisfy({ $0.isNumber }) && !rawName.hasPrefix(effCode) {
+                names.insert("\(effCode) - \(rawName)")
+            } else {
+                names.insert(rawName)
+            }
+        }
+        let sorted = Array(names).sorted()
+        await MainActor.run {
+            self.onsiteUnitOptions = sorted
+        }
+    }
+
+    public func updateShiftCode(employeeId: String, dayKey: String, newCode: String, onsiteUnit: String? = nil) {
         let cleanDayKey = dayKey.lowercased()
         guard var currentEntries = self.currentWeekSchedule?.entries else { return }
 
@@ -485,15 +521,28 @@ public class ShiftViewModel: ObservableObject {
             }
         }
 
+        let cleanOnsite = (onsiteUnit ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
         if let idx = currentEntries.firstIndex(where: { $0.employeeId == employeeId }) {
             guard canEditEntry(currentEntries[idx]) else { return }
             if newCode.isEmpty {
                 currentEntries[idx].days.removeValue(forKey: cleanDayKey)
+                currentEntries[idx].onsiteUnits.removeValue(forKey: cleanDayKey)
                 if let mIdx = matchedIdx {
                     currentEntries[idx].days.removeValue(forKey: shortKeys[mIdx])
-                    if fKeys.indices.contains(mIdx) { currentEntries[idx].days.removeValue(forKey: fKeys[mIdx]) }
-                    if dLabels.indices.contains(mIdx) { currentEntries[idx].days.removeValue(forKey: dLabels[mIdx]) }
-                    if sLabels.indices.contains(mIdx) { currentEntries[idx].days.removeValue(forKey: sLabels[mIdx]) }
+                    currentEntries[idx].onsiteUnits.removeValue(forKey: shortKeys[mIdx])
+                    if fKeys.indices.contains(mIdx) {
+                        currentEntries[idx].days.removeValue(forKey: fKeys[mIdx])
+                        currentEntries[idx].onsiteUnits.removeValue(forKey: fKeys[mIdx])
+                    }
+                    if dLabels.indices.contains(mIdx) {
+                        currentEntries[idx].days.removeValue(forKey: dLabels[mIdx])
+                        currentEntries[idx].onsiteUnits.removeValue(forKey: dLabels[mIdx])
+                    }
+                    if sLabels.indices.contains(mIdx) {
+                        currentEntries[idx].days.removeValue(forKey: sLabels[mIdx])
+                        currentEntries[idx].onsiteUnits.removeValue(forKey: sLabels[mIdx])
+                    }
                 }
             } else {
                 currentEntries[idx].days[cleanDayKey] = newCode
@@ -502,6 +551,23 @@ public class ShiftViewModel: ObservableObject {
                     if fKeys.indices.contains(mIdx) { currentEntries[idx].days[fKeys[mIdx]] = newCode }
                     if dLabels.indices.contains(mIdx) { currentEntries[idx].days[dLabels[mIdx]] = newCode }
                     if sLabels.indices.contains(mIdx) { currentEntries[idx].days[sLabels[mIdx]] = newCode }
+                }
+                if !cleanOnsite.isEmpty {
+                    currentEntries[idx].onsiteUnits[cleanDayKey] = cleanOnsite
+                    if let mIdx = matchedIdx {
+                        currentEntries[idx].onsiteUnits[shortKeys[mIdx]] = cleanOnsite
+                        if fKeys.indices.contains(mIdx) { currentEntries[idx].onsiteUnits[fKeys[mIdx]] = cleanOnsite }
+                        if dLabels.indices.contains(mIdx) { currentEntries[idx].onsiteUnits.removeValue(forKey: dLabels[mIdx]) }
+                        if sLabels.indices.contains(mIdx) { currentEntries[idx].onsiteUnits.removeValue(forKey: sLabels[mIdx]) }
+                    }
+                } else {
+                    currentEntries[idx].onsiteUnits.removeValue(forKey: cleanDayKey)
+                    if let mIdx = matchedIdx {
+                        currentEntries[idx].onsiteUnits.removeValue(forKey: shortKeys[mIdx])
+                        if fKeys.indices.contains(mIdx) { currentEntries[idx].onsiteUnits.removeValue(forKey: fKeys[mIdx]) }
+                        if dLabels.indices.contains(mIdx) { currentEntries[idx].onsiteUnits.removeValue(forKey: dLabels[mIdx]) }
+                        if sLabels.indices.contains(mIdx) { currentEntries[idx].onsiteUnits.removeValue(forKey: sLabels[mIdx]) }
+                    }
                 }
             }
             self.currentWeekSchedule?.entries = currentEntries

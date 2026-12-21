@@ -489,8 +489,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 self.processFinalLocation(loc)
             }
 
-            // Nếu độ chính xác đã tốt (<= 65m) trên mẫu tươi → dừng sớm để tiết kiệm pin
-            if loc.horizontalAccuracy <= 65.0 {
+            // Nếu độ chính xác đã tốt (<= 65m) trên mẫu tươi VÀ không đang trong hành trình di chuyển Onsite / Về Hub → dừng sớm để tiết kiệm pin
+            let isMovingTripActive =
+                self.activeOnsiteTrip?.tripStatus == "EN_ROUTE_TO_ONSITE" ||
+                self.activeOnsiteTrip?.tripStatus == "RETURNING_TO_HUB" ||
+                self.activeTicketReturnTrip?.status == "RETURNING"
+            if loc.horizontalAccuracy <= 65.0 && !isMovingTripActive {
                 self.locationTimeoutWorkItem?.cancel()
                 self.locationManager.stopUpdatingLocation()
                 self.isLocating = false
@@ -1138,6 +1142,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         onsitePingTask?.cancel()
         onsitePingTask = nil
         guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "RETURNING_TO_HUB" else { return }
+        self.locationTimeoutWorkItem?.cancel()
+        self.locationManager.startUpdatingLocation()
         onsitePingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -1224,6 +1230,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         ticketReturnPingTask?.cancel()
         ticketReturnPingTask = nil
         guard let cur = activeTicketReturnTrip, cur.status == "RETURNING", !cur.ticketId.isEmpty else { return }
+        self.locationTimeoutWorkItem?.cancel()
+        self.locationManager.startUpdatingLocation()
         ticketReturnPingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -2378,7 +2386,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                             } else {
                                 self.successMessage = "✅ Điểm danh vào ca (\(shiftName)) thành công!"
                             }
+                            if let autoTrip = self.parseOnsiteTripJson(sJson["onsiteTrip"] as? [String: Any]) {
+                                self.activeOnsiteTrip = autoTrip
+                                self.syncOnsitePingLoop()
+                            }
                             self.fetchTodayAttendance()
+                            self.fetchMyApprovedOtToday()
                         }
                         return
                     } else if sHttp.statusCode == 403,
@@ -2670,6 +2683,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                                 self.successMessage = "✅ Check-out tan ca thành công!"
                             }
                             self.fetchTodayAttendance()
+                            self.fetchMyApprovedOtToday()
+                            self.fetchActiveTicketReturnTrip()
                         }
                         return
                     } else if let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],

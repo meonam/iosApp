@@ -1553,6 +1553,7 @@ public class SupportViewModel: ObservableObject {
                     lastHandoverAt: DatabaseHelper.getInt64(fields["lastHandoverAt"] as? [String: Any]),
                     returnedFromTeamIds: DatabaseHelper.getStringArray(fields["returnedFromTeamIds"] as? [String: Any]),
                     escalationHandedBackToHelpdesk: DatabaseHelper.getBool(fields["escalationHandedBackToHelpdesk"] as? [String: Any]),
+                    returnedToHelpdesk: DatabaseHelper.getBool(fields["returnedToHelpdesk"] as? [String: Any]),
                     assignedApplication: DatabaseHelper.getString(fields["assignedApplication"] as? [String: Any]),
             assignedGroupEmails: DatabaseHelper.getStringArray(fields["assignedGroupEmails"] as? [String: Any]),
             assignedGroupLeaderEmail: DatabaseHelper.getString(fields["assignedGroupLeaderEmail"] as? [String: Any]),
@@ -2217,7 +2218,7 @@ public class SupportViewModel: ObservableObject {
                     "status", "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName"
                 ]
                 if isClaiming {
-                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"])
                 }
                 let prevAckAt = ticket?.acknowledgedAt ?? 0
                 f = [
@@ -2233,6 +2234,9 @@ public class SupportViewModel: ObservableObject {
                     f["assignedToEmail"] = ["stringValue": user.email]
                     f["assignedToName"] = ["stringValue": user.fullName]
                     f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
+                    f["assignedGroupEmails"] = ["arrayValue": [String: Any]()]
+                    f["assignedGroupLeaderEmail"] = ["stringValue": ""]
+                    f["assignedGroupLeaderName"] = ["stringValue": ""]
                 }
             }
 
@@ -2315,7 +2319,7 @@ public class SupportViewModel: ObservableObject {
                     "acknowledgedBy", "acknowledgedByName"
                 ]
                 if isClaiming {
-                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole"])
+                    maskFields.append(contentsOf: ["assignedTo", "assignedToEmail", "assignedToName", "assignedRole", "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"])
                 }
                 let prevAckAt = ticket?.acknowledgedAt ?? 0
                 f = [
@@ -2339,6 +2343,9 @@ public class SupportViewModel: ObservableObject {
                     f["assignedToEmail"] = ["stringValue": user.email]
                     f["assignedToName"] = ["stringValue": user.fullName]
                     f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
+                    f["assignedGroupEmails"] = ["arrayValue": [String: Any]()]
+                    f["assignedGroupLeaderEmail"] = ["stringValue": ""]
+                    f["assignedGroupLeaderName"] = ["stringValue": ""]
                 }
             }
 

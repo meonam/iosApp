@@ -73,6 +73,7 @@ public struct TicketChatDetailView: View {
     @State private var isTicketReturnBusy: Bool = false
     @State private var ticketReturnFeedback: String? = nil
     @State private var ticketReturnPingTask: Task<Void, Never>? = nil
+    @StateObject private var returnGpsProvider = DeviceLocationProvider()
     @State private var overviewManualToggled: Bool = false
     @State private var chatFilterOnlySystem: Bool = false
     @State private var objExclEnabled: Bool = false
@@ -300,9 +301,14 @@ public struct TicketChatDetailView: View {
 
                     // ── 3B. BANNER NỔI BẬT KHI PHIẾU BỊ L2 / TRƯỞNG CỤM TRẢ VỀ HELPDESK ───
                     if currentTicket.isReturnedToHelpdesk {
-                        let retRole = currentTicket.isReturnedFromL2
-                            ? "Chuyên viên L2"
-                            : (currentTicket.lastHandoverFromIsLeader ? "Trưởng cụm" : "Bộ phận xử lý")
+                        let retRole: String = {
+                            if currentTicket.isReturnedFromL2 { return "Chuyên viên L2" }
+                            if currentTicket.lastHandoverFromIsLeader { return "Trưởng cụm" }
+                            let tidUp = currentTicket.lastHandoverFromTeamId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                            if tidUp == "CLUSTER_QUEUE_HO" { return "Cụm HO" }
+                            if tidUp == "CLUSTER_LEADERS_NETCAM" { return "3 Trưởng cụm" }
+                            return "KTV"
+                        }()
                         let retTeam = currentTicket.lastHandoverFromTeamName.isEmpty ? "" : " (\(currentTicket.lastHandoverFromTeamName))"
                         let retTimeStr: String = {
                             guard currentTicket.lastHandoverAt > 0 else { return "" }
@@ -1077,7 +1083,11 @@ public struct TicketChatDetailView: View {
     private func syncTicketReturnPingLoop() {
         ticketReturnPingTask?.cancel()
         ticketReturnPingTask = nil
-        guard ticketReturnStatus == "RETURNING" else { return }
+        guard ticketReturnStatus == "RETURNING" else {
+            returnGpsProvider.stop()
+            return
+        }
+        returnGpsProvider.start(background: false)
         let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let tid = currentTicket.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let tok = viewModel.idToken
@@ -1085,7 +1095,7 @@ public struct TicketChatDetailView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard !Task.isCancelled else { break }
-                let coord = CLLocationManager().location?.coordinate
+                let coord = await MainActor.run { self.returnGpsProvider.currentCachedCoordinate }
                 guard let c = coord, c.latitude != 0, c.longitude != 0,
                       let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/ping") else { continue }
                 var req = URLRequest(url: url)
@@ -1101,6 +1111,7 @@ public struct TicketChatDetailView: View {
                     await applyTicketReturnJson(ret)
                     if (json["autoArrivedHub"] as? Bool) == true {
                         await MainActor.run {
+                            self.returnGpsProvider.stop()
                             ticketReturnFeedback = String(format: "✅ Tự động chốt về Hub: %.1f km (2 chiều)!", ticketReturnLockedKm)
                         }
                         break
@@ -1117,7 +1128,8 @@ public struct TicketChatDetailView: View {
               let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/\(action)") else { return }
         isTicketReturnBusy = true
         ticketReturnFeedback = nil
-        let coord = CLLocationManager().location?.coordinate
+        returnGpsProvider.start(background: false)
+        let coord = returnGpsProvider.currentCachedCoordinate
         Task {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
@@ -2132,8 +2144,10 @@ public struct TicketChatDetailView: View {
                 senderDeptUpper.contains("NGHIỆP VỤ") || senderDeptUpper.contains("NGHIEP VU") ||
                 senderDeptUpper.contains("ỨNG DỤNG") || senderDeptUpper.contains("UNG DUNG") ||
                 senderNameLow.contains("chuyên viên") ||
-                currentTicket.assignedGroupEmails.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == senderEmailLow }) ||
-                (currentTicket.isSpecialistAssigned && senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                (currentTicket.isSpecialistAssigned && (
+                    currentTicket.assignedGroupEmails.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == senderEmailLow }) ||
+                    senderEmailLow == currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                ))
             )
 
             let isMsgTech = !isMsgAdmin && !isExplicitHelpDesk && !isMsgSpecialist && (

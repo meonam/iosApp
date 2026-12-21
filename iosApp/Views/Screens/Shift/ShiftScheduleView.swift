@@ -28,6 +28,8 @@ public struct ShiftScheduleView: View {
     @State private var selectedParentCluster: String = "TẤT CẢ"
     @State private var selectedSubCluster: String = "TẤT CẢ"
     @State private var didInitLeaderCluster: Bool = false
+    @State private var pendingOnsiteBaseCode: String? = nil
+    @State private var onsiteUnitSearchQuery: String = ""
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -821,12 +823,22 @@ public struct ShiftScheduleView: View {
         .disabled(!isEditable)
     }
 
-    // MARK: - SHEET: SỬA CA LÀM VIỆC CỦA 1 Ô
+    // MARK: - SHEET: SỬA CA LÀM VIỆC CỦA 1 Ô (HỖ TRỢ S-ONSITE / C-ONSITE BẮT BUỘC CHỌN SIÊU THỊ CỤ THỂ)
     private func editShiftCellSheet(cell: (employeeId: String, employeeName: String, dayKey: String, dayTitle: String, currentCode: String)) -> some View {
-        VStack(spacing: 16) {
+        let currentEntry = viewModel.currentWeekSchedule?.entries.first(where: { $0.employeeId == cell.employeeId })
+        let currentOnsiteUnit: String = {
+            guard let e = currentEntry else { return "" }
+            let cleanDk = cell.dayKey.lowercased()
+            if let v = e.onsiteUnits[cleanDk], !v.isEmpty { return v }
+            if let idx = dayKeys.firstIndex(of: cleanDk), viewModel.fullDateKeys.indices.contains(idx),
+               let fv = e.onsiteUnits[viewModel.fullDateKeys[idx]], !fv.isEmpty { return fv }
+            return ""
+        }()
+
+        return VStack(spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Chọn Ca Trực")
+                    Text(pendingOnsiteBaseCode != nil ? "Chọn Siêu thị (\(pendingOnsiteBaseCode!)-Onsite)" : "Chọn Ca Trực")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundColor(.white)
                     Text("\(cell.employeeName) • \(cell.dayTitle)")
@@ -834,7 +846,11 @@ public struct ShiftScheduleView: View {
                         .foregroundColor(.white.opacity(0.85))
                 }
                 Spacer()
-                Button(action: { showingEditSheet = false }) {
+                Button(action: {
+                    pendingOnsiteBaseCode = nil
+                    onsiteUnitSearchQuery = ""
+                    showingEditSheet = false
+                }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 24))
                         .foregroundColor(.white.opacity(0.85))
@@ -845,62 +861,165 @@ public struct ShiftScheduleView: View {
             .background(
                 LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing)
             )
-
-            // Nút Xóa ca ngày này
-            Button(action: {
-                viewModel.updateShiftCode(employeeId: cell.employeeId, dayKey: cell.dayKey, newCode: "")
-                showingEditSheet = false
-            }) {
-                HStack {
-                    Image(systemName: "trash")
-                    Text("— Xóa phân ca ngày này —")
-                        .font(.system(size: 14, weight: .bold))
+            .onAppear {
+                if viewModel.onsiteUnitOptions.isEmpty {
+                    Task { await viewModel.fetchOnsiteUnitOptions() }
                 }
-                .foregroundColor(.red)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color.red.opacity(0.08))
-                .cornerRadius(8)
             }
-            .padding(.horizontal, 20)
 
-            // Danh sách các mã ca chuẩn
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(ShiftCode.allCodes, id: \.self) { code in
-                        let isSelected = code == cell.currentCode
-                        Button(action: {
-                            viewModel.updateShiftCode(employeeId: cell.employeeId, dayKey: cell.dayKey, newCode: code)
-                            showingEditSheet = false
-                        }) {
-                            HStack(spacing: 12) {
-                                Text(code)
-                                    .font(.system(size: 13, weight: .black))
-                                    .foregroundColor(.white)
-                                    .frame(width: 38, height: 32)
-                                    .background(shiftColor(for: code))
-                                    .cornerRadius(6)
+            if let baseCode = pendingOnsiteBaseCode {
+                let q = onsiteUnitSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let filteredUnits = Array((q.isEmpty ? viewModel.onsiteUnitOptions : viewModel.onsiteUnitOptions.filter { $0.lowercased().contains(q) }).prefix(50))
 
-                                Text(ShiftCode.label(code))
-                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                    .foregroundColor(isSelected ? Color.appSecondaryDarkBlue : Color(hex: "#1E293B"))
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundColor(.gray)
+                    TextField("Tìm mã / tên siêu thị (VD: 503, Bình Dương...)", text: $onsiteUnitSearchQuery)
+                        .font(.system(size: 13.5))
+                }
+                .padding(10)
+                .background(Color(hex: "#F8FAFC"))
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#CBD5E1"), lineWidth: 1))
+                .padding(.horizontal, 20)
 
-                                Spacer()
-
-                                if isSelected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(Color.appSecondaryDarkBlue)
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(filteredUnits, id: \.self) { unitLabel in
+                            let isCurUnit = (unitLabel == currentOnsiteUnit && cell.currentCode == baseCode)
+                            Button(action: {
+                                viewModel.updateShiftCode(employeeId: cell.employeeId, dayKey: cell.dayKey, newCode: baseCode, onsiteUnit: unitLabel)
+                                pendingOnsiteBaseCode = nil
+                                onsiteUnitSearchQuery = ""
+                                showingEditSheet = false
+                            }) {
+                                HStack {
+                                    Text("📍 \(unitLabel)")
+                                        .font(.system(size: 13.5, weight: isCurUnit ? .bold : .medium))
+                                        .foregroundColor(Color(hex: "#065F46"))
+                                    Spacer()
+                                    if isCurUnit {
+                                        Image(systemName: "checkmark.circle.fill").foregroundColor(Color(hex: "#0D9488"))
+                                    }
                                 }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(isCurUnit ? Color(hex: "#ECFDF5") : Color.white)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#A7F3D0"), lineWidth: 1))
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(isSelected ? Color(hex: "#EFF6FF") : Color.white)
-                            .cornerRadius(8)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color.appSecondaryDarkBlue : Color(hex: "#E2E8F0"), lineWidth: 1))
                         }
                     }
+                    .padding(.horizontal, 20)
+                }
+
+                Button(action: {
+                    pendingOnsiteBaseCode = nil
+                    onsiteUnitSearchQuery = ""
+                }) {
+                    Text("← Quay lại chọn ca")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(Color(hex: "#1565C0"))
+                }
+                .padding(.bottom, 10)
+            } else {
+                // Nút Xóa ca ngày này
+                Button(action: {
+                    viewModel.updateShiftCode(employeeId: cell.employeeId, dayKey: cell.dayKey, newCode: "", onsiteUnit: nil)
+                    showingEditSheet = false
+                }) {
+                    HStack {
+                        Image(systemName: "trash")
+                        Text("— Xóa phân ca ngày này —")
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundColor(.red)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.red.opacity(0.08))
+                    .cornerRadius(8)
                 }
                 .padding(.horizontal, 20)
+
+                // Danh sách ca Onsite (bắt buộc chọn siêu thị cụ thể) + các mã ca chuẩn
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach([("S", "S-Onsite (Sáng tại Siêu thị)"), ("C", "C-Onsite (Chiều tại Siêu thị)")], id: \.0) { item in
+                            let baseCode = item.0
+                            let titleTxt = item.1
+                            let isSelOnsite = (cell.currentCode == baseCode && !currentOnsiteUnit.isEmpty)
+                            Button(action: {
+                                onsiteUnitSearchQuery = ""
+                                pendingOnsiteBaseCode = baseCode
+                            }) {
+                                HStack(spacing: 12) {
+                                    Text("\(baseCode)-OS")
+                                        .font(.system(size: 11.5, weight: .black))
+                                        .foregroundColor(.white)
+                                        .frame(width: 44, height: 32)
+                                        .background(Color(hex: "#0D9488"))
+                                        .cornerRadius(6)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("📍 \(titleTxt)")
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundColor(Color(hex: "#0F766E"))
+                                        if isSelOnsite {
+                                            Text(currentOnsiteUnit)
+                                                .font(.system(size: 11.5))
+                                                .foregroundColor(Color(hex: "#065F46"))
+                                        }
+                                    }
+
+                                    Spacer()
+
+                                    if isSelOnsite {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(Color(hex: "#0D9488"))
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(isSelOnsite ? Color(hex: "#F0FDFA") : Color.white)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelOnsite ? Color(hex: "#0D9488") : Color(hex: "#CCFBF1"), lineWidth: 1))
+                            }
+                        }
+
+                        ForEach(ShiftCode.allCodes, id: \.self) { code in
+                            let isSelected = (code == cell.currentCode && currentOnsiteUnit.isEmpty)
+                            Button(action: {
+                                viewModel.updateShiftCode(employeeId: cell.employeeId, dayKey: cell.dayKey, newCode: code, onsiteUnit: nil)
+                                showingEditSheet = false
+                            }) {
+                                HStack(spacing: 12) {
+                                    Text(code)
+                                        .font(.system(size: 13, weight: .black))
+                                        .foregroundColor(.white)
+                                        .frame(width: 38, height: 32)
+                                        .background(shiftColor(for: code))
+                                        .cornerRadius(6)
+
+                                    Text(ShiftCode.label(code))
+                                        .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                        .foregroundColor(isSelected ? Color.appSecondaryDarkBlue : Color(hex: "#1E293B"))
+
+                                    Spacer()
+
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(Color.appSecondaryDarkBlue)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(isSelected ? Color(hex: "#EFF6FF") : Color.white)
+                                .cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color.appSecondaryDarkBlue : Color(hex: "#E2E8F0"), lineWidth: 1))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
             }
         }
     }

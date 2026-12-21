@@ -1088,12 +1088,14 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                     (!userDeptName.isEmpty && !tDeptName.isEmpty && (userDeptName == tDeptName || userDeptName.contains(tDeptName) || tDeptName.contains(userDeptName)))
                 )
 
-            // Khớp Cụm KTV (so sánh chính xác ===, tránh khớp nhầm HCM1 với HCM1-1..4)
+            // Khớp Cụm KTV (so sánh chính xác ===, hỗ trợ danh sách cụm phân tách dấu phẩy, tránh khớp nhầm HCM1 với HCM1-1..4)
             func matchesClusterArea(_ a: String, _ b: String) -> Bool {
                 let ca = a.replacingOccurrences(of: "CỤM ", with: "").replacingOccurrences(of: "CUM ", with: "").replacingOccurrences(of: "KHU VỰC ", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                let cb = b.replacingOccurrences(of: "CỤM ", with: "").replacingOccurrences(of: "CUM ", with: "").replacingOccurrences(of: "KHU VỰC ", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                guard !ca.isEmpty && !cb.isEmpty else { return false }
-                return ca == cb
+                guard !ca.isEmpty else { return false }
+                let targets = b.components(separatedBy: ",").map {
+                    $0.replacingOccurrences(of: "CỤM ", with: "").replacingOccurrences(of: "CUM ", with: "").replacingOccurrences(of: "KHU VỰC ", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                }.filter { !$0.isEmpty }
+                return targets.contains(ca)
             }
 
             let isClusterMatch = currentUser.isTechnician &&
@@ -1112,7 +1114,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             // 2. Phân bổ Cụm/Tổ (broadcast): KTV hoặc Chuyên viên của cụm/tổ đó nhận
             let isUserAck = t.isUserAcknowledged(email: cleanEmail)
             let isActuallyDispatched = t.assignedAt > 0 && ["OPEN", "ASSIGNED", "IN_PROGRESS"].contains(t.status.uppercased()) && (
-                !t.assignedTo.isEmpty || !t.assignedToEmail.isEmpty || !t.assignedCluster.isEmpty || !t.assignedDepartmentId.isEmpty || t.isSpecialistAssigned || t.assignedRole.uppercased() == "SPECIALIST"
+                !t.assignedTo.isEmpty || !t.assignedToEmail.isEmpty || !t.assignedCluster.isEmpty || !t.assignedDepartmentId.isEmpty || t.isSpecialistAssigned || t.assignedRole.uppercased() == "SPECIALIST" || !t.assignedGroupEmails.isEmpty
             )
 
             let isAssignedToMe = isActuallyDispatched && isNotSelf && !isUserAck && !t.isEffectivelyAcknowledged && !t.isClosed && !t.isResolved && (
