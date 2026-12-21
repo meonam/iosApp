@@ -247,11 +247,12 @@ public struct AttendanceCheckInView: View {
 
     private var scheduledPrimaryShift: String? {
         switch viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-        case "HC", "CT", "H", "HOP": return "HC"
+        case "HC", "H", "HOP": return "HC"
         case "T7": return "T7"
         case "S": return "SHIFT_1"
         case "C": return "SHIFT_2"
         case "TR": return "NIGHT"
+        // Ngày Công tác (CT): trả nil để KTV check-in tự do bất kỳ ca nào
         default: return nil
         }
     }

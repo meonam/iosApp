@@ -2309,7 +2309,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             default: return false
             }
         }()
-        let isUnscheduled = upperScheduled.isEmpty || isOff || isDiff
+        let isUnscheduled = upperScheduled != "CT" && (upperScheduled.isEmpty || isOff || isDiff)
 
         let docId = todayDocId
         let lat = currentLocation?.latitude ?? 0.0
