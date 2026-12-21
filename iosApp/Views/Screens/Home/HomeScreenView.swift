@@ -72,7 +72,9 @@ public struct HomeScreenView: View {
     public var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
-                Color.appBackground.ignoresSafeArea()
+                Color.appBackground
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
                     // 1. TOP BAR CHUẨN ANDROID (#002A8F) KÈM STATUS BAR INSETS

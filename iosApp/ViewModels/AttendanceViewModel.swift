@@ -35,10 +35,37 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOtCheckInWindowOpen: Bool = true
     @Published public var approvedOtUnlockTimeToday: String = ""
     @Published public var approvedOtUnlockLeadMinutes: Int = 30
+    public struct ScheduledOnsiteTrip: Equatable {
+        public let id: String
+        public let tripStatus: String // EN_ROUTE_TO_ONSITE | ARRIVED_ONSITE | RETURNING_TO_HUB | RETURNED_TO_HUB
+        public let scheduledShiftCode: String
+        public let scheduledShiftLabel: String
+        public let toDonVi: String
+        public let outboundRoadKm: Double
+        public let outboundRawKm: Double
+        public let outboundLockedKm: Double
+        public let outboundExceededCap: Bool
+        public let returnRoadKm: Double
+        public let returnRawKm: Double
+        public let returnLockedKm: Double
+        public let returnExceededCap: Bool
+        public let isRoundTrip: Bool
+        public let distanceKm: Double
+        public let totalAmount: Double
+        public let exceededCap: Bool
+        public let note: String
+    }
+
     @Published public var todayOnsiteUnit: String = ""
+    @Published public var scheduledOnsiteUnit: String = ""
+    @Published public var isScheduledOnsiteToday: Bool = false
+    @Published public var scheduledOnsiteShiftLabel: String = ""
+    @Published public var activeOnsiteTrip: ScheduledOnsiteTrip? = nil
+    @Published public var isOnsiteTripBusy: Bool = false
     @Published public var onsiteReturnedToday: Bool = false
     @Published public var autoDispatchOnsiteKtv: Bool = false
     @Published public var isReturningToHub: Bool = false
+    private var onsitePingTask: Task<Void, Never>? = nil
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {
@@ -1062,6 +1089,148 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
+    private func parseOnsiteTripJson(_ obj: [String: Any]?) -> ScheduledOnsiteTrip? {
+        guard let obj = obj else { return nil }
+        let st = (obj["tripStatus"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !st.isEmpty else { return nil }
+        func dbl(_ k: String) -> Double {
+            if let v = obj[k] as? Double { return v }
+            if let v = obj[k] as? Int { return Double(v) }
+            if let v = obj[k] as? String { return Double(v) ?? 0 }
+            return 0
+        }
+        return ScheduledOnsiteTrip(
+            id: (obj["id"] as? String) ?? "",
+            tripStatus: st,
+            scheduledShiftCode: (obj["scheduledShiftCode"] as? String) ?? "S",
+            scheduledShiftLabel: (obj["scheduledShiftLabel"] as? String) ?? "S-Onsite",
+            toDonVi: (obj["toDonVi"] as? String) ?? "",
+            outboundRoadKm: dbl("outboundRoadKm"),
+            outboundRawKm: dbl("outboundRawKm"),
+            outboundLockedKm: dbl("outboundLockedKm"),
+            outboundExceededCap: (obj["outboundExceededCap"] as? Bool) ?? false,
+            returnRoadKm: dbl("returnRoadKm"),
+            returnRawKm: dbl("returnRawKm"),
+            returnLockedKm: dbl("returnLockedKm"),
+            returnExceededCap: (obj["returnExceededCap"] as? Bool) ?? false,
+            isRoundTrip: (obj["isRoundTrip"] as? Bool) ?? false,
+            distanceKm: dbl("distanceKm"),
+            totalAmount: dbl("totalAmount"),
+            exceededCap: (obj["exceededCap"] as? Bool) ?? false,
+            note: (obj["note"] as? String) ?? ""
+        )
+    }
+
+    private func syncOnsitePingLoop() {
+        onsitePingTask?.cancel()
+        onsitePingTask = nil
+        guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "RETURNING_TO_HUB" else { return }
+        onsitePingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled, let self = self else { break }
+                await self.sendOnsiteTripPing()
+            }
+        }
+    }
+
+    private func sendOnsiteTripPing() async {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty, let loc = currentLocation, loc.latitude != 0, loc.longitude != 0 else { return }
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/attendance/onsite-trip/ping") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "lat": loc.latitude,
+            "lng": loc.longitude,
+            "accuracy": 25.0,
+            "platform": "IOS"
+        ])
+        if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+           (200...299).contains(resp.statusCode),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let updated = parseOnsiteTripJson(json["trip"] as? [String: Any]) {
+            await MainActor.run {
+                let prevSt = self.activeOnsiteTrip?.tripStatus
+                self.activeOnsiteTrip = updated
+                if updated.tripStatus == "RETURNED_TO_HUB" { self.onsiteReturnedToday = true }
+                if prevSt == "EN_ROUTE_TO_ONSITE" && updated.tripStatus == "ARRIVED_ONSITE" {
+                    self.successMessage = String(format: "✅ Tự động chốt lượt đi Onsite: %.1f km (1 chiều)!", updated.outboundLockedKm)
+                } else if prevSt == "RETURNING_TO_HUB" && updated.tripStatus == "RETURNED_TO_HUB" {
+                    self.successMessage = String(format: "✅ Đã về tới Hub — Chốt 2 chiều: %.1f km!", updated.distanceKm)
+                }
+                self.syncOnsitePingLoop()
+            }
+        }
+    }
+
+    public func startOnsiteTrip() {
+        performOnsiteTripAction(endpoint: "onsite-trip/start", extraBody: [:])
+    }
+
+    public func arriveOnsiteTrip() {
+        performOnsiteTripAction(endpoint: "onsite-trip/arrive", extraBody: [:])
+    }
+
+    public func startReturnFromOnsiteToHub() {
+        performOnsiteTripAction(endpoint: "return-to-hub", extraBody: ["phase": "START_RETURN", "undo": false])
+    }
+
+    public func confirmArrivedHubFromOnsite() {
+        performOnsiteTripAction(endpoint: "return-to-hub", extraBody: ["phase": "ARRIVED_HUB", "undo": false])
+    }
+
+    private func performOnsiteTripAction(endpoint: String, extraBody: [String: Any]) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty, !isOnsiteTripBusy else { return }
+        isOnsiteTripBusy = true
+        errorMessage = nil
+        Task {
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/attendance/\(endpoint)") else {
+                await MainActor.run { self.isOnsiteTripBusy = false }
+                return
+            }
+            var body = extraBody
+            body["lat"] = currentLocation?.latitude ?? 0.0
+            body["lng"] = currentLocation?.longitude ?? 0.0
+            body["platform"] = "IOS"
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(resp.statusCode), (json["success"] as? Bool) == true {
+                    let parsedTrip = parseOnsiteTripJson(json["trip"] as? [String: Any])
+                    let msg = (json["message"] as? String) ?? "✅ Đã cập nhật hành trình Onsite!"
+                    await MainActor.run {
+                        if let t = parsedTrip { self.activeOnsiteTrip = t }
+                        if endpoint == "return-to-hub" { self.onsiteReturnedToday = true }
+                        self.successMessage = msg
+                        self.isOnsiteTripBusy = false
+                        self.syncOnsitePingLoop()
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể cập nhật hành trình Onsite."
+                    await MainActor.run {
+                        self.errorMessage = err
+                        self.isOnsiteTripBusy = false
+                    }
+                }
+            } else {
+                await MainActor.run {
+                    self.errorMessage = "Lỗi kết nối máy chủ khi cập nhật hành trình Onsite."
+                    self.isOnsiteTripBusy = false
+                }
+            }
+        }
+    }
+
     // Kiểm tra lịch Trực tăng cường (OT) đã được Lãnh đạo phê duyệt trên Bảng phân ca hôm nay
     public func fetchMyApprovedOtToday() {
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -1084,6 +1253,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let unlockT = (json["unlockTime"] as? String) ?? ""
                 let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 30
                 let onsiteU = (json["todayOnsiteUnit"] as? String) ?? ""
+                let schedOnsiteU = (json["scheduledOnsiteUnit"] as? String) ?? ""
+                let isSchedOnsite = (json["isScheduledOnsiteToday"] as? Bool) ?? false
+                let schedOnsiteLbl = (json["scheduledOnsiteShiftLabel"] as? String) ?? ""
+                let parsedTrip = self.parseOnsiteTripJson(json["activeOnsiteTrip"] as? [String: Any])
                 let onsiteRet = (json["onsiteReturnedToday"] as? Bool) ?? false
                 let autoOnsite = (json["autoDispatchOnsiteKtv"] as? Bool) ?? false
                 await MainActor.run {
@@ -1095,8 +1268,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.approvedOtUnlockTimeToday = unlockT
                     self.approvedOtUnlockLeadMinutes = leadMins
                     self.todayOnsiteUnit = onsiteU
+                    self.scheduledOnsiteUnit = schedOnsiteU
+                    self.isScheduledOnsiteToday = isSchedOnsite
+                    self.scheduledOnsiteShiftLabel = schedOnsiteLbl
+                    self.activeOnsiteTrip = parsedTrip
                     self.onsiteReturnedToday = onsiteRet
                     self.autoDispatchOnsiteKtv = autoOnsite
+                    self.syncOnsitePingLoop()
                 }
             } else {
                 await MainActor.run {
@@ -1107,8 +1285,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.isOtCheckInWindowOpen = false
                     self.approvedOtUnlockTimeToday = ""
                     self.todayOnsiteUnit = ""
+                    self.scheduledOnsiteUnit = ""
+                    self.isScheduledOnsiteToday = false
+                    self.scheduledOnsiteShiftLabel = ""
+                    self.activeOnsiteTrip = nil
                     self.onsiteReturnedToday = false
                     self.autoDispatchOnsiteKtv = false
+                    self.syncOnsitePingLoop()
                 }
             }
         }

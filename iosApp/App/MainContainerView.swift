@@ -314,17 +314,35 @@ public struct MainContainerView: View {
                             // MÀN HÌNH CHÍNH THEO DESTINATION + BOTTOM BAR + FAB
                             ZStack(alignment: .bottomTrailing) {
                                 VStack(spacing: 0) {
-                                    // Nội dung màn hình
+                                    // Nội dung màn hình (cắt gọn trong khung, không để background ignoresSafeArea tràn xuống đè bottom bar)
                                     destinationView(for: currentDestination, user: user, compId: compId, token: token)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .clipped()
+                                        .zIndex(0)
+                                        .simultaneousGesture(
+                                            DragGesture(minimumDistance: 20)
+                                                .onEnded { value in
+                                                    guard isMainTab, !isDrawerOpen else { return }
+                                                    let startX = value.startLocation.x
+                                                    let dx = value.translation.width
+                                                    let dy = value.translation.height
+                                                    if startX <= 120 && dx > 50 && abs(dx) > abs(dy) * 2.0 {
+                                                        withAnimation(.easeInOut(duration: 0.25)) {
+                                                            isDrawerOpen = true
+                                                        }
+                                                    }
+                                                }
+                                        )
 
-                                // 1. THANH ĐIỀU HƯỚNG DƯỚI (PRO BOTTOM NAVIGATION BAR - TINH GỌN THEO VAI TRÒ)
-                                if isMainTab {
-                                    proBottomBar(user: homeViewModel.user.email.isEmpty ? user : homeViewModel.user, bottomInset: SafeAreaHelper.bottom(geometry))
+                                    // 1. THANH ĐIỀU HƯỚNG DƯỚI (PRO BOTTOM NAVIGATION BAR - LUÔN NẰM TRÊN CÙNG, KHÔNG BỊ CHE TOUCH)
+                                    if isMainTab {
+                                        proBottomBar(user: homeViewModel.user.email.isEmpty ? user : homeViewModel.user, bottomInset: SafeAreaHelper.bottom(geometry))
+                                            .zIndex(15)
+                                            .allowsHitTesting(!isDrawerOpen)
+                                    }
                                 }
+                                .disabled(isDrawerOpen)
                             }
-                            .disabled(isDrawerOpen)
-                        }
 
                         // 3. NỀN MỜ VÀ THANH BÊN DRAWER TRƯỢT TỪ BÊN TRÁI
                         if isDrawerOpen {
@@ -366,9 +384,21 @@ public struct MainContainerView: View {
                             )
                             .transition(.move(edge: .leading))
                             .zIndex(30)
+                            .gesture(
+                                DragGesture(minimumDistance: 20)
+                                    .onEnded { value in
+                                        let dx = value.translation.width
+                                        let dy = value.translation.height
+                                        if dx < -40 && abs(dx) > abs(dy) * 1.5 {
+                                            withAnimation(.easeInOut(duration: 0.25)) {
+                                                isDrawerOpen = false
+                                            }
+                                        }
+                                    }
+                            )
                         }
 
-                        // 3.5. THANH CẢNH BÁO MẤT KẾT NỐI MẠNG TOÀN CỤC
+                        // 3.5. THANH CẢNH BÁO MẤT KẾT NỐI MẠNG TOÀN CỤC (KHÔNG CHẶN CHẠM BÊN DƯỚI)
                         if !networkMonitor.isOnline {
                             VStack {
                                 HStack(spacing: 6) {
@@ -387,6 +417,7 @@ public struct MainContainerView: View {
                                 .padding(.top, SafeAreaHelper.top(geometry) + 6)
                                 Spacer()
                             }
+                            .allowsHitTesting(false)
                             .zIndex(40)
                         }
 
@@ -414,36 +445,22 @@ public struct MainContainerView: View {
                             )
                         }
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 15)
-                            .onEnded { value in
-                                guard isMainTab else { return }
-                                let startX = value.startLocation.x
-                                let dx = value.translation.width
-                                let dy = value.translation.height
-                                
-                                if isDrawerOpen {
-                                    // Đang mở Drawer: Vuốt ngược sang trái để đóng Drawer
-                                    if dx < -40 && abs(dx) > abs(dy) * 1.5 {
-                                        withAnimation(.easeInOut(duration: 0.25)) {
-                                            isDrawerOpen = false
-                                        }
-                                    }
-                                } else {
-                                    // Đang đóng Drawer:
-                                    // 1. Chỉ nhận cử chỉ bắt đầu từ mép trái màn hình (startX <= 120pt)
-                                    // 2. Phải là vuốt sang PHẢI (dx > 50pt)
-                                    // 3. TUYỆT ĐỐI NGĂN CHẶN cuộn dọc: abs(dx) phải lớn hơn 2 lần abs(dy)
-                                    if startX <= 120 && dx > 50 && abs(dx) > abs(dy) * 2.0 {
-                                        withAnimation(.easeInOut(duration: 0.25)) {
-                                            isDrawerOpen = true
-                                        }
-                                    }
-                                }
-                            }
-                    )
                     .fullScreenCover(isPresented: $incomingCallManager.isCallPresented) {
                         CallView()
+                    }
+                    .fullScreenCover(item: $selectedTicketForChat) { ticket in
+                        TicketChatDetailView(
+                            viewModel: supportViewModel,
+                            ticket: ticket,
+                            onBack: { selectedTicketForChat = nil }
+                        )
+                    }
+                    .onChange(of: authViewModel.isAuthenticated) { authenticated in
+                        if !authenticated {
+                            isDrawerOpen = false
+                            selectedTicketForChat = nil
+                            showAddDeviceSheet = false
+                        }
                     }
                     .onAppear {
                         SseRealtimeClient.shared.start(idToken: token)
@@ -705,8 +722,10 @@ public struct MainContainerView: View {
                     .foregroundColor(isSelected ? Color.appBottomBarSelected : Color.appBottomBarUnselected)
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - ROUTER ĐIỀU HƯỚNG MÀN HÌNH (TOÀN BỘ CHỨC NĂNG 1:1 THEO ANDROID)
@@ -852,13 +871,6 @@ public struct MainContainerView: View {
                     currentDestination = .supportRating
                 }
             )
-            .fullScreenCover(item: $selectedTicketForChat) { ticket in
-                TicketChatDetailView(
-                    viewModel: supportViewModel,
-                    ticket: ticket,
-                    onBack: { selectedTicketForChat = nil }
-                )
-            }
 
         case .supportRating:
             if user.isEndUser && !user.hasPermission("ACCESS_REPORTS") {

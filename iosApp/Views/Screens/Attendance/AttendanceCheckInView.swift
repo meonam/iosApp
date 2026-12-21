@@ -62,7 +62,9 @@ public struct AttendanceCheckInView: View {
     public var body: some View {
         GeometryReader { geometry in
             ZStack {
-                Color.appBackground.ignoresSafeArea()
+                Color.appBackground
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
                     // TOP BAR CHUẨN ANDROID (Xanh Đậm #002A8F)
@@ -89,45 +91,43 @@ public struct AttendanceCheckInView: View {
                     geofenceAlertDialog
                 }
 
-                // BANNER HIỂN THỊ THÔNG BÁO LỖI / CẢNH BÁO ĐI MUỘN / THÀNH CÔNG
-                if let bannerMsg = viewModel.errorMessage ?? viewModel.successMessage, !bannerMsg.isEmpty {
-                    let isErrorBanner = viewModel.errorMessage != nil
-                    VStack {
-                        HStack(spacing: 8) {
-                            Image(systemName: isErrorBanner ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(bannerMsg)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(.white)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            Button(action: {
-                                viewModel.errorMessage = nil
-                                viewModel.successMessage = nil
-                            }) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.white.opacity(0.9))
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(isErrorBanner ? Color(hex: "#DC2626") : Color(hex: "#059669"))
-                        .cornerRadius(12)
-                        .shadow(color: Color.black.opacity(0.22), radius: 8, x: 0, y: 4)
-                        .padding(.horizontal, 14)
-                        .padding(.top, SafeAreaHelper.top(geometry) + 56)
-                        Spacer()
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(90)
-                }
-
                 // DIALOG CẢNH BÁO CHẶN ĐIỂM DANH HỘ (DEVICE BINDING MISMATCH)
                 if let mismatch = viewModel.deviceMismatchError {
                     deviceMismatchAlertDialog(boundDevice: mismatch.boundDevice, currentDevice: mismatch.currentDevice)
+                }
+            }
+            .overlay(alignment: .top) {
+                // BANNER HIỂN THỊ THÔNG BÁO LỖI / CẢNH BÁO ĐI MUỘN / THÀNH CÔNG (overlay gọn không chắn chạm bên dưới)
+                if let bannerMsg = viewModel.errorMessage ?? viewModel.successMessage, !bannerMsg.isEmpty {
+                    let isErrorBanner = viewModel.errorMessage != nil
+                    HStack(spacing: 8) {
+                        Image(systemName: isErrorBanner ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(.white)
+                        Text(bannerMsg)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Button(action: {
+                            viewModel.errorMessage = nil
+                            viewModel.successMessage = nil
+                        }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(isErrorBanner ? Color(hex: "#DC2626") : Color(hex: "#059669"))
+                    .cornerRadius(12)
+                    .shadow(color: Color.black.opacity(0.22), radius: 8, x: 0, y: 4)
+                    .padding(.horizontal, 14)
+                    .padding(.top, SafeAreaHelper.top(geometry) + 56)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(90)
                 }
             }
         }
@@ -364,7 +364,9 @@ public struct AttendanceCheckInView: View {
             Spacer(minLength: 4)
             heroPunchButtonSection
             Spacer(minLength: 4)
-            if !viewModel.todayOnsiteUnit.isEmpty && !viewModel.autoDispatchOnsiteKtv && !LiveSlaConfigHolder.current.autoDispatchOnsiteKtv {
+            if viewModel.isScheduledOnsiteToday && !viewModel.scheduledOnsiteUnit.isEmpty && viewModel.todayRecord?.isCheckedIn == true {
+                compactOnsiteTripCard
+            } else if !viewModel.todayOnsiteUnit.isEmpty && !viewModel.autoDispatchOnsiteKtv && !LiveSlaConfigHolder.current.autoDispatchOnsiteKtv {
                 compactOnsiteReturnBar
             }
             compactOnDutyBar
@@ -606,55 +608,101 @@ public struct AttendanceCheckInView: View {
     // Bật/tắt tab Ca 3 realtime theo cấu hình từ Web Admin (mặc định tắt vì ban đêm dùng lịch OT)
     private var showNightShiftTab: Bool { viewModel.travelConfig.enableNightShiftTab }
 
+    private var shortScheduledOnsiteUnitName: String {
+        let u = viewModel.scheduledOnsiteUnit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if u == "ONSITE_CHUNG" || u == "ONSITE" { return "Điểm bán theo lịch" }
+        return u
+            .replacingOccurrences(of: "^\\d+\\s*-\\s*", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "^Co\\.opmart\\s+", with: "CM ", options: [.regularExpression, .caseInsensitive])
+    }
+
+    @ViewBuilder
     private var compactShiftBar: some View {
-        let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
-        var pills: [(code: String, label: String, color: Color)] = [
-            isSatHalfDay ? ("T7", "Sáng T7", Color(hex: "#EC4899")) : ("HC", "Hành chính", Color(hex: "#059669")),
-            ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
-            ("SHIFT_2", "Ca 2", Color(hex: "#2563EB"))
-        ]
-        let activeShiftUpper = (viewModel.todayRecord?.shiftType ?? "").uppercased()
-        let isActiveNight = viewModel.todayRecord?.isCheckedIn == true &&
-            viewModel.todayRecord?.isCheckedOut != true &&
-            (activeShiftUpper == "NIGHT" || activeShiftUpper == "SHIFT_3")
-        let schedUpper = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let isScheduledNight = ["D", "Đ", "NIGHT", "CA3", "SHIFT_3"].contains(schedUpper)
-        if showNightShiftTab || isActiveNight || isScheduledNight {
-            pills.append(("NIGHT", "Ca 3", Color(hex: "#7C3AED")))
-        }
-        return HStack(spacing: 6) {
-            ForEach(pills, id: \.code) { p in
-                let isSelected = !isOffDayBlocked && (viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY"))
-                let allowed = isShiftAllowed(p.code)
-                let isExtraShift = allowed && scheduledPrimaryShift != nil && p.code != scheduledPrimaryShift
-                Button(action: {
-                    if viewModel.isSubmitting { return }
-                    if allowed {
-                        viewModel.selectedShiftType = p.code
-                    } else {
-                        shiftGuardNotice = shiftBlockedReason(p.code)
-                    }
-                }) {
-                    HStack(spacing: 3) {
-                        if !allowed {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundColor(Color.appTextSecondary)
+        let showOnsiteOnly = viewModel.isScheduledOnsiteToday && !viewModel.scheduledOnsiteUnit.isEmpty && !isOffDayBlocked && !effectiveExtraDutyOn
+        if showOnsiteOnly {
+            let badge = viewModel.scheduledOnsiteShiftLabel.isEmpty
+                ? (viewModel.scheduledShiftCode.uppercased() == "C" ? "C-Onsite" : "S-Onsite")
+                : viewModel.scheduledOnsiteShiftLabel
+            let accent = badge.uppercased().hasPrefix("C") ? Color(hex: "#0284C7") : Color(hex: "#0D9488")
+            let checkedInHub = viewModel.todayRecord?.isCheckedIn == true
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("🛵 \(badge) • \(shortScheduledOnsiteUnitName)")
+                        .font(.system(size: 12.5, weight: .heavy))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(checkedInHub ? "Đã Check-in Hub • Theo dõi km GPS di chuyển Onsite bên dưới" : "Bắt buộc Check-in tại Hub trước • Không được đi thẳng từ nhà")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.white.opacity(0.9))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text("THEO LỊCH")
+                    .font(.system(size: 9.5, weight: .black))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.22))
+                    .cornerRadius(7)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(accent)
+            .cornerRadius(12)
+        } else {
+            let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
+            let pills: [(code: String, label: String, color: Color)] = {
+                var arr: [(code: String, label: String, color: Color)] = [
+                    isSatHalfDay ? ("T7", "Sáng T7", Color(hex: "#EC4899")) : ("HC", "Hành chính", Color(hex: "#059669")),
+                    ("SHIFT_1", "Ca 1", Color(hex: "#D97706")),
+                    ("SHIFT_2", "Ca 2", Color(hex: "#2563EB"))
+                ]
+                let activeShiftUpper = (viewModel.todayRecord?.shiftType ?? "").uppercased()
+                let isActiveNight = viewModel.todayRecord?.isCheckedIn == true &&
+                    viewModel.todayRecord?.isCheckedOut != true &&
+                    (activeShiftUpper == "NIGHT" || activeShiftUpper == "SHIFT_3")
+                let schedUpper = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let isScheduledNight = ["D", "Đ", "NIGHT", "CA3", "SHIFT_3"].contains(schedUpper)
+                if showNightShiftTab || isActiveNight || isScheduledNight {
+                    arr.append(("NIGHT", "Ca 3", Color(hex: "#7C3AED")))
+                }
+                return arr
+            }()
+            HStack(spacing: 6) {
+                ForEach(pills, id: \.code) { p in
+                    let isSelected = !isOffDayBlocked && (viewModel.selectedShiftType == p.code || (p.code == "HC" && viewModel.selectedShiftType == "DAY"))
+                    let allowed = isShiftAllowed(p.code)
+                    let isExtraShift = allowed && scheduledPrimaryShift != nil && p.code != scheduledPrimaryShift
+                    Button(action: {
+                        if viewModel.isSubmitting { return }
+                        if allowed {
+                            viewModel.selectedShiftType = p.code
+                        } else {
+                            shiftGuardNotice = shiftBlockedReason(p.code)
                         }
-                        Text(p.label)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(isSelected ? .white : (allowed ? Color.appTextPrimary : Color.appTextSecondary))
-                            .lineLimit(1)
+                    }) {
+                        HStack(spacing: 3) {
+                            if !allowed {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(Color.appTextSecondary)
+                            }
+                            Text(p.label)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(isSelected ? .white : (allowed ? Color.appTextPrimary : Color.appTextSecondary))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appSurface)
+                        .cornerRadius(10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appCardBorder, lineWidth: 1)
+                        )
+                        .opacity(allowed ? 1.0 : 0.45)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appSurface)
-                    .cornerRadius(10)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(isSelected ? (isExtraShift ? Color(hex: "#EA580C") : p.color) : Color.appCardBorder, lineWidth: 1)
-                    )
-                    .opacity(allowed ? 1.0 : 0.45)
                 }
             }
         }
@@ -790,6 +838,87 @@ public struct AttendanceCheckInView: View {
                 }
             }
         }
+    }
+
+    private var compactOnsiteTripCard: some View {
+        let trip = viewModel.activeOnsiteTrip
+        let status = trip?.tripStatus ?? "READY"
+        let accent: Color = {
+            switch status {
+            case "RETURNED_TO_HUB": return Color(hex: "#10B981")
+            case "ARRIVED_ONSITE": return Color(hex: "#0D9488")
+            case "EN_ROUTE_TO_ONSITE", "RETURNING_TO_HUB": return Color(hex: "#2563EB")
+            default: return Color(hex: "#0F766E")
+            }
+        }()
+        let titleText: String = {
+            switch status {
+            case "EN_ROUTE_TO_ONSITE": return "🛵 Đang đi Onsite: \(shortScheduledOnsiteUnitName)"
+            case "ARRIVED_ONSITE": return String(format: "✅ Đã chốt lượt đi: %.1f km (1 chiều)", trip?.outboundLockedKm ?? 0)
+            case "RETURNING_TO_HUB": return String(format: "🏠 Đang quay về Hub (Đi %.1f km)", trip?.outboundLockedKm ?? 0)
+            case "RETURNED_TO_HUB": return String(format: "✅ Hoàn tất 2 chiều: %.1f km", trip?.distanceKm ?? 0)
+            default: return "🛵 Sẵn sàng đi Onsite: \(shortScheduledOnsiteUnitName)"
+            }
+        }()
+        let subText: String = {
+            switch status {
+            case "EN_ROUTE_TO_ONSITE": return String(format: "Thực đo %.1f km • Chuẩn %.1f km • Tự chốt ≤250m", trip?.outboundRawKm ?? 0, trip?.outboundRoadKm ?? 0)
+            case "ARRIVED_ONSITE":
+                let capPrefix = (trip?.outboundExceededCap == true) ? "⚠️ Trần +20% • " : ""
+                return "\(capPrefix)Bấm 'Về Hub' nếu quay lại Hub (tính 2 chiều)"
+            case "RETURNING_TO_HUB": return String(format: "Chiều về %.1f km • Tự chốt 2 chiều khi vào Hub", trip?.returnRawKm ?? 0)
+            case "RETURNED_TO_HUB": return String(format: "Đi %.1f + Về %.1f km • Đã mở điều phối", trip?.outboundLockedKm ?? 0, trip?.returnLockedKm ?? 0)
+            default: return "Đã Check-in Hub • Bấm bắt đầu để đo km GPS thực tế"
+            }
+        }()
+        let btnText: String = {
+            switch status {
+            case "EN_ROUTE_TO_ONSITE": return "📍 Đã đến"
+            case "ARRIVED_ONSITE": return "🏠 Về Hub"
+            case "RETURNING_TO_HUB": return "✓ Về tới Hub"
+            default: return "▶ Bắt đầu đi"
+            }
+        }()
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                Text(subText)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Color.appTextSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            if status != "RETURNED_TO_HUB" {
+                Button(action: {
+                    switch status {
+                    case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
+                    case "ARRIVED_ONSITE": viewModel.startReturnFromOnsiteToHub()
+                    case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
+                    default: viewModel.startOnsiteTrip()
+                    }
+                }) {
+                    Text(viewModel.isOnsiteTripBusy ? "..." : btnText)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(accent)
+                        .cornerRadius(8)
+                }
+                .disabled(viewModel.isOnsiteTripBusy)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(accent.opacity(0.12))
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(accent, lineWidth: 1)
+        )
     }
 
     private var compactOnsiteReturnBar: some View {

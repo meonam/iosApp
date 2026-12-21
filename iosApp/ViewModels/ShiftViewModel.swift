@@ -51,19 +51,19 @@ public class ShiftViewModel: ObservableObject {
     }
 
     // Phân quyền đồng nhất:
-    // - Admin, HelpDesk, Quản lý và Trưởng Cụm (isClusterLeader hoặc nguoiPhuTrachEmail trên Cụm cha)
-    //   đều có quyền sắp ca toàn bảng như nhau (không bị khóa bởi toggle Admin).
-    // - KTV bình thường giữ nguyên chế độ Chỉ xem, không được sửa.
+    // - Admin, HelpDesk, Quản lý: sửa toàn bảng.
+    // - Trưởng Cụm (isClusterLeader hoặc nguoiPhuTrachEmail trên Cụm cha): CHỈ được sắp ca cho cụm mình quản lý (các cụm khác Chỉ xem).
+    // - KTV bình thường: Chỉ xem.
     public var isClusterLeaderUser: Bool {
         user.isClusterLeader || !managedClusterCodes.isEmpty
     }
 
     public var hasGlobalShiftEdit: Bool {
-        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || isClusterLeaderUser
+        user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager
     }
 
     public var isScopedLeaderEditor: Bool {
-        false
+        !hasGlobalShiftEdit && isClusterLeaderUser && !managedClusterCodes.isEmpty
     }
 
     public var isPastWeekLocked: Bool {
@@ -71,11 +71,22 @@ public class ShiftViewModel: ObservableObject {
     }
 
     public var canEditShift: Bool {
-        hasGlobalShiftEdit && !isPastWeekLocked
+        (hasGlobalShiftEdit || isScopedLeaderEditor) && !isPastWeekLocked
+    }
+
+    public func canEditClusterCode(_ rawCluster: String) -> Bool {
+        guard canEditShift else { return false }
+        if hasGlobalShiftEdit { return true }
+        let clean = rawCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !clean.isEmpty else { return false }
+        let parent = clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
+        return managedClusterCodes.contains(parent)
     }
 
     public func canEditEntry(_ entry: ShiftEntry) -> Bool {
-        canEditShift
+        guard canEditShift else { return false }
+        if hasGlobalShiftEdit { return true }
+        return canEditClusterCode(entry.maKhuVuc)
     }
 
     public var canAccessSchedule: Bool {
@@ -154,6 +165,11 @@ public class ShiftViewModel: ObservableObject {
                                 codes.insert(code)
                             }
                         }
+                    }
+                    if codes.isEmpty && self.user.isClusterLeader {
+                        let rawSelf = self.user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        let selfParent = rawSelf.contains("-") ? String(rawSelf.split(separator: "-").first ?? "") : rawSelf
+                        if !selfParent.isEmpty { codes.insert(selfParent) }
                     }
                     self.parentLeaderByCluster = leaderMap
                     self.managedClusterCodes = Array(codes).sorted()
@@ -470,6 +486,7 @@ public class ShiftViewModel: ObservableObject {
         }
 
         if let idx = currentEntries.firstIndex(where: { $0.employeeId == employeeId }) {
+            guard canEditEntry(currentEntries[idx]) else { return }
             if newCode.isEmpty {
                 currentEntries[idx].days.removeValue(forKey: cleanDayKey)
                 if let mIdx = matchedIdx {

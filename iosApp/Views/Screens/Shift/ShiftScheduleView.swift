@@ -27,6 +27,7 @@ public struct ShiftScheduleView: View {
     @State private var addKtvSearchQuery: String = ""
     @State private var selectedParentCluster: String = "TẤT CẢ"
     @State private var selectedSubCluster: String = "TẤT CẢ"
+    @State private var didInitLeaderCluster: Bool = false
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -124,6 +125,13 @@ public struct ShiftScheduleView: View {
         }
         .onChange(of: viewModel.currentWeekOffset) { _ in
             viewModel.loadApprovedOtBadges()
+        }
+        .onChange(of: viewModel.managedClusterCodes) { codes in
+            if viewModel.isScopedLeaderEditor && !codes.isEmpty && !didInitLeaderCluster {
+                didInitLeaderCluster = true
+                selectedParentCluster = codes[0]
+                selectedSubCluster = "TẤT CẢ"
+            }
         }
         // Sheet duyệt OT nhanh
         .sheet(isPresented: $showingOtApprovalSheet) {

@@ -85,7 +85,9 @@ public struct DeviceListView: View {
     public var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottom) {
-                Color.appBackground.ignoresSafeArea()
+                Color.appBackground
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
                     // 1. TOP BAR TRÀN TAI THỎ VỚI SAFE AREA

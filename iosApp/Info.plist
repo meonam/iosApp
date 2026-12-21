@@ -22,9 +22,9 @@
     <key>CFBundlePackageType</key>
     <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.14</string>
+    <string>1.6.15</string>
     <key>CFBundleVersion</key>
-    <string>265</string>
+    <string>266</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>LSRequiresIPhoneOS</key>
