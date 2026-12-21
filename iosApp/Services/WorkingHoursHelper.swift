@@ -227,7 +227,7 @@ public enum WorkingHoursHelper {
         // Fallback nhận diện theo từ khóa siêu thị/đơn vị chuẩn hiện hành
         let upper = cleanDonVi.uppercased()
         if upper.contains("VĂN PHÒNG LIÊN HIỆP") || upper.contains("VAN PHONG LIEN HIEP") || upper == "VPLH" {
-            return "HO-1"
+            return "HO"
         }
         if upper.contains("HÙNG VƯƠNG") || upper.contains("PHÚ THỌ") || upper.contains("TUY LÝ VƯƠNG") {
             return "HCM1-3"
