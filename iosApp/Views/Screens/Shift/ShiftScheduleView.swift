@@ -667,7 +667,7 @@ public struct ShiftScheduleView: View {
                             let rawKvUp = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                             let parentKv = parentClusterOf(rawKvUp)
                             let emLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                            let isLeaderRow = !rawKvUp.isEmpty && (!rawKvUp.contains("-") || (!emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow))
+                            let isLeaderRow = !rawKvUp.isEmpty && !emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow
                             Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
                                 .font(.system(size: 12, weight: isLeaderRow ? .bold : .medium))
                                 .foregroundColor(Color.appTextPrimary)
