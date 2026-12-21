@@ -1270,7 +1270,7 @@ public struct ModernActionBottomSheetView: View {
 
                             // Đơn vị mượn
                             Menu {
-                                ForEach(viewModel.units, id: \.self) { u in
+                                ForEach(Array(viewModel.units.prefix(50)), id: \.self) { u in
                                     Button(u) {
                                         donViMuon = u
                                         if let autoDept = viewModel.unitToDeptMap[u.lowercased()], !autoDept.isEmpty {

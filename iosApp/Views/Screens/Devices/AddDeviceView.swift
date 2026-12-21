@@ -580,7 +580,7 @@ public struct AddDeviceView: View {
                             .foregroundColor(Color.dynamic(light: "#7E22CE", dark: "#D8B4FE"))
 
                         Menu {
-                            ForEach(viewModel.units, id: \.self) { u in
+                            ForEach(Array(viewModel.units.prefix(50)), id: \.self) { u in
                                 Button(u) {
                                     donViMuon = u
                                     if let autoDept = viewModel.unitToDeptMap[u.lowercased()], !autoDept.isEmpty {

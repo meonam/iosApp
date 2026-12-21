@@ -532,6 +532,8 @@ public struct MainContainerView: View {
                             SseRealtimeClient.shared.stop()
                             incomingCallManager.stopListening()
                             supportViewModel.stopAutoPolling()
+                            homeViewModel.stopRealtimeSync()
+                            IosTripTrackingManager.shared.stop()
                             BackgroundKeepAliveService.shared.stop()
                         }
                     }
@@ -551,6 +553,7 @@ public struct MainContainerView: View {
                     .onChange(of: authViewModel.currentIdToken) { newToken in
                         guard !newToken.isEmpty, authViewModel.isAuthenticated else { return }
                         SseRealtimeClient.shared.start(idToken: newToken)
+                        PresenceHelper.shared.updateToken(newToken)
                         WebRtcCallManager.shared.idToken = newToken
                         homeViewModel.idToken = newToken
                         supportViewModel.idToken = newToken

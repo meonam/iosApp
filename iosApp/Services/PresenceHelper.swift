@@ -16,6 +16,14 @@ public class PresenceHelper {
 
     private init() {}
 
+    // Cập nhật JWT mới khi hệ thống tự làm mới token sau 1 giờ
+    public func updateToken(_ idToken: String) {
+        let clean = idToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty {
+            self.currentIdToken = clean
+        }
+    }
+
     // Bắt đầu nhịp tim hoạt động (mỗi 45s đồng bộ Android)
     public func startHeartbeat(companyId: String, email: String, idToken: String = "") {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -24,17 +32,18 @@ public class PresenceHelper {
 
         self.currentCompanyId = cleanCompId
         self.currentEmail = cleanEmail
-        self.currentIdToken = idToken
+        if !idToken.isEmpty {
+            self.currentIdToken = idToken
+        }
 
         // Báo online ngay lập tức khi đăng nhập hoặc mở app
         setPresence(companyId: cleanCompId, email: cleanEmail, isOnline: true, idToken: idToken)
 
-        // Hủy timer cũ nếu có
-        stopHeartbeat()
-
-        // Tạo timer chạy lặp lại mỗi 45 giây trên Main thread
+        // Hủy timer cũ và tạo timer mới trên Main thread (chống rò rỉ Timer khi gọi liên tiếp)
         DispatchQueue.main.async { [weak self] in
-            self?.heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 45.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.heartbeatTimer?.invalidate()
+            self.heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 45.0, repeats: true) { [weak self] _ in
                 guard let self = self else { return }
                 self.setPresence(companyId: self.currentCompanyId, email: self.currentEmail, isOnline: true, idToken: self.currentIdToken)
             }
@@ -42,8 +51,15 @@ public class PresenceHelper {
     }
 
     public func stopHeartbeat() {
-        heartbeatTimer?.invalidate()
-        heartbeatTimer = nil
+        if Thread.isMainThread {
+            heartbeatTimer?.invalidate()
+            heartbeatTimer = nil
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.heartbeatTimer?.invalidate()
+                self?.heartbeatTimer = nil
+            }
+        }
     }
 
     // Cập nhật Firestore document: companies/{companyId}/users/{email}
@@ -89,7 +105,9 @@ public class PresenceHelper {
         request.httpMethod = "PATCH"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = bodyData
-        let tokenToUse = !idToken.isEmpty ? idToken : self.currentIdToken
+        let tokenToUse = !idToken.isEmpty
+            ? idToken
+            : (!self.currentIdToken.isEmpty ? self.currentIdToken : (UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""))
         if !tokenToUse.isEmpty {
             request.setValue("Bearer \(tokenToUse)", forHTTPHeaderField: "Authorization")
         }

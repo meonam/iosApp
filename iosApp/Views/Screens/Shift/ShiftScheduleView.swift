@@ -1193,7 +1193,7 @@ public struct ShiftScheduleView: View {
 
                         Picker("Nhân viên", selection: $quickAssignTargetId) {
                             Text("Tất cả KTV trong phạm vi (\(editableEntries.count))").tag("ALL")
-                            ForEach(editableEntries, id: \.employeeId) { e in
+                            ForEach(Array(editableEntries.prefix(50)), id: \.employeeId) { e in
                                 Text("\(e.employeeName) (\(e.employeeId))").tag(e.employeeId)
                             }
                         }

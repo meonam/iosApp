@@ -2234,7 +2234,7 @@ public class SupportViewModel: ObservableObject {
                     f["assignedToEmail"] = ["stringValue": user.email]
                     f["assignedToName"] = ["stringValue": user.fullName]
                     f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
-                    f["assignedGroupEmails"] = ["arrayValue": [String: Any]()]
+                    f["assignedGroupEmails"] = ["arrayValue": ["values": []]]
                     f["assignedGroupLeaderEmail"] = ["stringValue": ""]
                     f["assignedGroupLeaderName"] = ["stringValue": ""]
                 }
@@ -2334,16 +2334,22 @@ public class SupportViewModel: ObservableObject {
                 ]
                 if isSwitchingToRemote {
                     maskFields.append(contentsOf: ["tracking.status", "tracking.cancelledAt", "tracking.cancelReason"])
-                    f["tracking.status"] = ["stringValue": "CANCELLED"]
-                    f["tracking.cancelledAt"] = ["integerValue": String(now)]
-                    f["tracking.cancelReason"] = ["stringValue": "Chuyển sang xử lý từ xa"]
+                    f["tracking"] = [
+                        "mapValue": [
+                            "fields": [
+                                "status": ["stringValue": "CANCELLED"],
+                                "cancelledAt": ["integerValue": String(now)],
+                                "cancelReason": ["stringValue": "Chuyển sang xử lý từ xa"]
+                            ]
+                        ]
+                    ]
                 }
                 if isClaiming {
                     f["assignedTo"] = ["stringValue": user.email]
                     f["assignedToEmail"] = ["stringValue": user.email]
                     f["assignedToName"] = ["stringValue": user.fullName]
                     f["assignedRole"] = ["stringValue": (ticket?.isSpecialistAssigned == true || user.isSpecialist) ? "SPECIALIST" : "TECH"]
-                    f["assignedGroupEmails"] = ["arrayValue": [String: Any]()]
+                    f["assignedGroupEmails"] = ["arrayValue": ["values": []]]
                     f["assignedGroupLeaderEmail"] = ["stringValue": ""]
                     f["assignedGroupLeaderName"] = ["stringValue": ""]
                 }

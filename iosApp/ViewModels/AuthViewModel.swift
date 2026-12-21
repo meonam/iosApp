@@ -175,6 +175,7 @@ public class AuthViewModel: ObservableObject {
             )
         }
         PresenceHelper.shared.stopHeartbeat()
+        IosTripTrackingManager.shared.stop()
         IncomingCallManager.shared.stopListening()
         CallKitManager.shared.endAllCalls()
         WebRtcCallManager.shared.endCall()

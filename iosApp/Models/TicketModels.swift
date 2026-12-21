@@ -975,6 +975,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         let st = status.uppercased()
         if ["ASSIGNED", "IN_PROGRESS", "PROCESSING", "RESOLVED", "CLOSED"].contains(st) { return true }
         if !assignedToEmail.isEmpty || !assignedToName.isEmpty || !assignedTo.isEmpty { return true }
+        if !assignedGroupEmails.isEmpty { return true }
         if !assignedCluster.isEmpty || !assignedRegion.isEmpty { return true }
         if assignedAt > 0 { return true }
         if !handlingMethod.isEmpty { return true }
