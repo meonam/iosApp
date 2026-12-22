@@ -45,6 +45,18 @@ public struct AttendanceHistoryView: View {
         return u.departmentName.isEmpty ? (u.donVi.isEmpty ? "Kỹ thuật" : u.donVi) : u.departmentName
     }
 
+    private func formatVnMonth(_ ym: String) -> String {
+        let parts = ym.split(separator: "-")
+        if parts.count == 2 { return "\(parts[1])/\(parts[0])" }
+        return ym
+    }
+
+    private func formatVnDate(_ iso: String) -> String {
+        let parts = iso.split(separator: "-")
+        if parts.count == 3 { return "\(parts[2])/\(parts[1])/\(parts[0])" }
+        return iso
+    }
+
     // Filtered records
     private var filteredRecords: [AttendanceRecord] {
         if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -53,6 +65,7 @@ public struct AttendanceHistoryView: View {
         let q = searchQuery.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         return records.filter { rec in
             rec.date.lowercased().contains(q) ||
+            formatVnDate(rec.date).lowercased().contains(q) ||
             rec.note.lowercased().contains(q) ||
             rec.checkInAddress.lowercased().contains(q) ||
             rec.checkOutAddress.lowercased().contains(q)
@@ -61,8 +74,8 @@ public struct AttendanceHistoryView: View {
 
     // KPI stats
     private var totalRecords: Int { records.count }
-    private var onTimeCount: Int { records.filter { $0.checkInStatus == "ON_TIME" }.count }
-    private var lateCount: Int { records.filter { $0.checkInStatus == "LATE" || $0.checkOutStatus == "EARLY" }.count }
+    private var onTimeCount: Int { records.filter { $0.checkInStatus.uppercased() == "ON_TIME" }.count }
+    private var lateCount: Int { records.filter { $0.checkInStatus.uppercased() == "LATE" }.count }
     private var onTimePercent: Double {
         guard totalRecords > 0 else { return 0 }
         return (Double(onTimeCount) / Double(totalRecords)) * 100.0
@@ -188,7 +201,7 @@ public struct AttendanceHistoryView: View {
                             loadData()
                         }) {
                             HStack {
-                                Text(m)
+                                Text(formatVnMonth(m))
                                 if m == selectedMonth {
                                     Image(systemName: "checkmark")
                                 }
@@ -201,7 +214,7 @@ public struct AttendanceHistoryView: View {
                             .font(.system(size: 14))
                             .foregroundColor(Color(hex: "#2563EB"))
 
-                        Text("Tháng: \(selectedMonth)")
+                        Text("Tháng: \(formatVnMonth(selectedMonth))")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(Color(hex: "#1E40AF"))
 
@@ -229,7 +242,7 @@ public struct AttendanceHistoryView: View {
                     .font(.system(size: 14))
                     .foregroundColor(Color.appTextSecondary)
 
-                TextField("Tìm theo ngày (vd: 2026-08-29), ghi chú...", text: $searchQuery)
+                TextField("Tìm theo ngày (vd: 22/12/2026), ghi chú...", text: $searchQuery)
                     .font(.system(size: 12.5))
                     .foregroundColor(Color.appTextPrimary)
 
@@ -304,7 +317,7 @@ public struct AttendanceHistoryView: View {
         return VStack(spacing: 10) {
             // Hàng 1: Ngày, Nhãn Hôm nay, Trạng thái (không dồn 5 badge trên 1 hàng gây rớt chữ dọc)
             HStack(spacing: 6) {
-                Text(record.date)
+                Text(formatVnDate(record.date))
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.appTextPrimary)
                     .lineLimit(1)
@@ -423,9 +436,9 @@ public struct AttendanceHistoryView: View {
                 }
             }
 
-            // Ghi chú & Địa chỉ nếu có
-            if !record.note.isEmpty || !record.checkInAddress.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
+            // Ghi chú & Địa chỉ vào/ra nếu có (đồng bộ Android AttendanceHistoryScreen)
+            if !record.note.isEmpty || !record.checkInAddress.isEmpty || !record.checkOutAddress.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
                     if !record.note.isEmpty {
                         HStack(spacing: 4) {
                             Text("📝")
@@ -437,7 +450,16 @@ public struct AttendanceHistoryView: View {
                     if !record.checkInAddress.isEmpty {
                         HStack(spacing: 4) {
                             Text("📍")
-                            Text(record.checkInAddress)
+                            Text("Vào: \(record.checkInAddress)")
+                                .font(.system(size: 11))
+                                .foregroundColor(Color.appTextMuted)
+                                .lineLimit(1)
+                        }
+                    }
+                    if !record.checkOutAddress.isEmpty {
+                        HStack(spacing: 4) {
+                            Text("🏁")
+                            Text("Ra: \(record.checkOutAddress)")
                                 .font(.system(size: 11))
                                 .foregroundColor(Color.appTextMuted)
                                 .lineLimit(1)
@@ -463,7 +485,7 @@ public struct AttendanceHistoryView: View {
                 .font(.system(size: 44))
                 .foregroundColor(Color.appTextMuted)
 
-            Text("Không có dữ liệu chấm công cho kỳ \(selectedMonth)")
+            Text("Không có dữ liệu chấm công cho kỳ \(formatVnMonth(selectedMonth))")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color.appTextSecondary)
         }

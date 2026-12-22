@@ -12,9 +12,9 @@ public struct SupportRatingReportView: View {
     @State private var selectedMonth: Date = Date()
     @State private var selectedYear: Int = Calendar.current.component(.year, from: Date())
     @State private var selectedQuarter: Int = ((Calendar.current.component(.month, from: Date()) - 1) / 3) + 1
-    @State private var selectedKtv: String = "Tất cả"
+    @State private var selectedKtv: String = "ALL" // "ALL" | "__HELPDESK__" | email (lowercase)
     @State private var selectedCategory: String = "ALL" // ALL | HARDWARE | SOFTWARE | NETWORK | OTHER
-    @State private var ktvList: [String] = ["Tất cả"]
+    @State private var ktvOptions: [(key: String, label: String)] = [("ALL", "Tất cả")]
 
     private var yearOptions: [Int] {
         let cy = Calendar.current.component(.year, from: Date())
@@ -198,9 +198,9 @@ public struct SupportRatingReportView: View {
                                 Spacer()
                                 if canViewAllReports {
                                     Menu {
-                                        ForEach(Array(ktvList.prefix(50)), id: \.self) { ktv in
-                                            Button(ktv) {
-                                                selectedKtv = ktv
+                                        ForEach(Array(ktvOptions.prefix(50)), id: \.key) { opt in
+                                            Button(opt.label) {
+                                                selectedKtv = opt.key
                                                 calculateStats()
                                             }
                                         }
@@ -208,9 +208,10 @@ public struct SupportRatingReportView: View {
                                         HStack {
                                             Image(systemName: "person.fill")
                                                 .foregroundColor(.appPrimary)
-                                            Text(selectedKtv)
+                                            Text(ktvOptions.first(where: { $0.key == selectedKtv })?.label ?? "Tất cả")
                                                 .font(.system(size: 14, weight: .semibold))
                                                 .foregroundColor(Color.appTextPrimary)
+                                                .lineLimit(1)
                                             Image(systemName: "chevron.down")
                                                 .font(.system(size: 12))
                                                 .foregroundColor(.gray)
@@ -531,18 +532,37 @@ public struct SupportRatingReportView: View {
             if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 {
                 if let results = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                     var loaded: [SupportTicket] = []
-                    var ktvs = Set<String>()
+                    var ktvs: [String: String] = [:]
                     
                     for item in results {
                         guard let doc = item["document"] as? [String: Any],
                               let fields = doc["fields"] as? [String: Any] else { continue }
                         
-                        let assignedEmail = DatabaseHelper.getString(fields["assignedToEmail"] as? [String: Any])
-                        let assignedTo = DatabaseHelper.getString(fields["assignedTo"] as? [String: Any])
-                        let assignedName = DatabaseHelper.getString(fields["assignedToName"] as? [String: Any])
-                        let rawKtvName = !assignedName.isEmpty ? assignedName : (!assignedEmail.isEmpty ? assignedEmail : assignedTo)
-                        let ktvName = rawKtvName.isEmpty ? "Tổng đài HelpDesk" : rawKtvName
-                        if !ktvName.isEmpty { ktvs.insert(ktvName) }
+                        let assignedEmail = DatabaseHelper.getString(fields["assignedToEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let assignedTo = DatabaseHelper.getString(fields["assignedTo"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let assignedName = DatabaseHelper.getString(fields["assignedToName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        var parsedCoTechs: [CoTechnician] = []
+                        if let coArr = (fields["coTechnicians"] as? [String: Any])?["arrayValue"] as? [String: Any],
+                           let coVals = coArr["values"] as? [[String: Any]] {
+                            for v in coVals {
+                                if let mf = (v["mapValue"] as? [String: Any])?["fields"] as? [String: Any] {
+                                    let ce = DatabaseHelper.getString(mf["email"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    if !ce.isEmpty {
+                                        parsedCoTechs.append(CoTechnician(
+                                            email: ce,
+                                            name: DatabaseHelper.getString(mf["name"] as? [String: Any]),
+                                            role: DatabaseHelper.getString(mf["role"] as? [String: Any]),
+                                            addedAt: DatabaseHelper.getInt64(mf["addedAt"] as? [String: Any]),
+                                            addedBy: DatabaseHelper.getString(mf["addedBy"] as? [String: Any])
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                        let rawKey = !assignedEmail.isEmpty ? assignedEmail : (assignedTo.contains("@") ? assignedTo.lowercased() : "")
+                        let ktvKey = rawKey.isEmpty ? "__HELPDESK__" : rawKey
+                        let ktvDisp = !assignedName.isEmpty ? assignedName : (rawKey.isEmpty ? "Tổng đài HelpDesk" : rawKey)
+                        ktvs[ktvKey] = ktvDisp
                         
                         let docName = doc["name"] as? String ?? ""
                         let id = docName.components(separatedBy: "/").last ?? ""
@@ -574,16 +594,25 @@ public struct SupportRatingReportView: View {
                             reopenCount: DatabaseHelper.getInt(fields["reopenCount"] as? [String: Any]),
                             isQualityPassed: DatabaseHelper.getBool(fields["isQualityPassed"] as? [String: Any], defaultValue: true),
                             isInvalid: DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any]),
-                            invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any])
+                            invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any]),
+                            coTechnicians: parsedCoTechs
                         )
                         loaded.append(t)
                     }
                     
+                    // Nếu có 2 KTV trùng họ tên (VD: Võ Hoàng Phúc), hiển thị thêm email trong ngoặc để phân biệt
+                    var nameCounts: [String: Int] = [:]
+                    for (_, nm) in ktvs { nameCounts[nm.lowercased(), default: 0] += 1 }
+                    var opts: [(key: String, label: String)] = [("ALL", "Tất cả")]
+                    let sortedEntries = ktvs.sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }
+                    for (k, nm) in sortedEntries {
+                        let dup = (nameCounts[nm.lowercased()] ?? 0) > 1 && k != "__HELPDESK__"
+                        let lbl = dup ? "\(nm) (\(k.components(separatedBy: "@").first ?? k))" : nm
+                        opts.append((k, lbl))
+                    }
                     await MainActor.run {
                         self.tickets = loaded
-                        var klist = ["Tất cả"]
-                        klist.append(contentsOf: ktvs.sorted())
-                        self.ktvList = klist
+                        self.ktvOptions = opts
                         self.calculateStats()
                         self.isLoading = false
                     }
@@ -640,12 +669,14 @@ public struct SupportRatingReportView: View {
             return true
         }
         
-        // 2. Lọc theo KTV (Admin / HelpDesk)
+        // 2. Lọc theo KTV (Admin / HelpDesk — lọc chuẩn theo email để tránh gộp người trùng họ tên)
         let ktvFiltered = monthTickets.filter { t in
-            if !canViewAllReports || selectedKtv == "Tất cả" { return true }
-            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : (!t.assignedTo.isEmpty ? t.assignedTo : (!t.acknowledgedByName.isEmpty ? t.acknowledgedByName : (!t.acknowledgedBy.isEmpty ? t.acknowledgedBy : (!t.resolvedByName.isEmpty ? t.resolvedByName : t.resolvedBy)))))
-            let name = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
-            return name == selectedKtv
+            if !canViewAllReports || selectedKtv == "ALL" { return true }
+            let em = t.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let to = t.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let key = !em.isEmpty ? em : (to.contains("@") ? to : "__HELPDESK__")
+            if key == selectedKtv { return true }
+            return t.coTechnicians.contains { $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == selectedKtv }
         }
 
         // Tính cơ cấu 4 loại sự cố trên tập ktvFiltered (để người dùng bấm lọc qua lại được)
@@ -683,7 +714,7 @@ public struct SupportRatingReportView: View {
         var slaOnTime = 0
         var slaTotal = 0
         
-        var ktvMap: [String: [SupportTicket]] = [:]
+        var ktvMap: [String: (displayName: String, tickets: [SupportTicket])] = [:]
         
         for t in filtered {
             let rating = t.effectiveRating
@@ -705,9 +736,13 @@ public struct SupportRatingReportView: View {
                 }
             }
             
-            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
-            let key = rawName.isEmpty ? "HelpDesk" : rawName
-            ktvMap[key, default: []].append(t)
+            let em = t.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let to = t.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let key = !em.isEmpty ? em : (to.contains("@") ? to : "__HELPDESK__")
+            let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!em.isEmpty ? em : (!t.assignedTo.isEmpty ? t.assignedTo : "Tổng đài HelpDesk"))
+            var entry = ktvMap[key] ?? (displayName: rawName, tickets: [])
+            entry.tickets.append(t)
+            ktvMap[key] = entry
         }
         
         systemTotalRatings = ratedCount
@@ -715,13 +750,17 @@ public struct SupportRatingReportView: View {
         systemSatisfactionRate = ratedCount > 0 ? (Double(satisfiedCount) / Double(ratedCount)) * 100.0 : 0.0
         systemSlaCompliance = slaTotal > 0 ? (Double(slaOnTime) / Double(slaTotal)) * 100.0 : 100.0
         
+        var nameDupCheck: [String: Int] = [:]
+        for (_, v) in ktvMap { nameDupCheck[v.displayName.lowercased(), default: 0] += 1 }
         var newStats: [KtvStat] = []
-        for (name, kList) in ktvMap {
-            let isHelpdesk = name.lowercased() == "helpdesk"
+        for (key, entry) in ktvMap {
+            let isHelpdesk = key == "__HELPDESK__"
             if isHelpdesk && !enableHelpdeskSla {
                 continue
             }
-            let displayName = isHelpdesk ? "Tổng đài HelpDesk" : name
+            let kList = entry.tickets
+            let isDup = (nameDupCheck[entry.displayName.lowercased()] ?? 0) > 1 && !isHelpdesk
+            let displayName = isHelpdesk ? "Tổng đài HelpDesk" : (isDup ? "\(entry.displayName) (\(key.components(separatedBy: "@").first ?? key))" : entry.displayName)
             var kTotalRating = 0.0
             var kRatedCount = 0
             var kSlaOnTime = 0
@@ -758,7 +797,7 @@ public struct SupportRatingReportView: View {
             let slaR = kSlaTotal > 0 ? (Double(kSlaOnTime) / Double(kSlaTotal)) * 100.0 : 100.0
             
             newStats.append(KtvStat(
-                id: displayName, name: displayName, totalTickets: kList.count, closedTickets: closed, avgRating: avgR, slaRate: slaR
+                id: key, name: displayName, totalTickets: kList.count, closedTickets: closed, avgRating: avgR, slaRate: slaR
             ))
         }
         
@@ -795,16 +834,9 @@ public struct SupportRatingReportView: View {
             if !em.isEmpty, let enc = em.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
                 qs += "&tech=\(enc)"
             }
-        } else if selectedKtv != "Tất cả" {
-            if let matched = tickets.first(where: { t in
-                let rawName = !t.assignedToName.isEmpty ? t.assignedToName : (!t.assignedToEmail.isEmpty ? t.assignedToEmail : t.assignedTo)
-                let label = rawName.isEmpty ? "Tổng đài HelpDesk" : rawName
-                return label == selectedKtv && !t.assignedToEmail.isEmpty
-            }) {
-                let em = matched.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if !em.isEmpty, let enc = em.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-                    qs += "&tech=\(enc)"
-                }
+        } else if selectedKtv != "ALL" && selectedKtv != "__HELPDESK__" {
+            if let enc = selectedKtv.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                qs += "&tech=\(enc)"
             }
         }
         guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/ratings-sla?\(qs)") else { return }
@@ -842,18 +874,27 @@ public struct SupportRatingReportView: View {
                     return CategoryStat(id: id, label: label, icon: icon, count: cnt, percent: pct, slaRate: slaR, avgRating: oldAvg)
                 }
             }
-            if selectedKtv == "Tất cả",
+            if selectedKtv == "ALL",
                let rankings = root["techRankings"] as? [[String: Any]], !rankings.isEmpty {
+                var srvNameCounts: [String: Int] = [:]
+                for row in rankings {
+                    let nm = ((row["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if !nm.isEmpty { srvNameCounts[nm, default: 0] += 1 }
+                }
                 self.stats = rankings.compactMap { row in
-                    let rawName = ((row["name"] as? String) ?? (row["email"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawEmail = ((row["email"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let rawName = ((row["name"] as? String) ?? rawEmail).trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !rawName.isEmpty else { return nil }
-                    let displayName = rawName.lowercased() == "helpdesk" ? "Tổng đài HelpDesk" : rawName
+                    let isHd = rawName.lowercased() == "helpdesk" || rawEmail == "helpdesk"
+                    let isDup = !isHd && !rawEmail.isEmpty && (srvNameCounts[rawName.lowercased()] ?? 0) > 1
+                    let displayName = isHd ? "Tổng đài HelpDesk" : (isDup ? "\(rawName) (\(rawEmail.components(separatedBy: "@").first ?? rawEmail))" : rawName)
+                    let statId = rawEmail.isEmpty ? displayName : rawEmail
                     let totalT = (row["totalTickets"] as? NSNumber)?.intValue ?? 0
                     let closedT = (row["resolvedTickets"] as? NSNumber)?.intValue ?? 0
                     let avgR = (row["adjustedAverageRating"] as? NSNumber)?.doubleValue
                         ?? (row["averageRating"] as? NSNumber)?.doubleValue ?? 0.0
                     let slaR = (row["slaComplianceRate"] as? NSNumber)?.doubleValue ?? 100.0
-                    return KtvStat(id: displayName, name: displayName, totalTickets: totalT, closedTickets: closedT, avgRating: avgR, slaRate: slaR)
+                    return KtvStat(id: statId, name: displayName, totalTickets: totalT, closedTickets: closedT, avgRating: avgR, slaRate: slaR)
                 }
             }
         }

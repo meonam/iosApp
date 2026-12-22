@@ -231,6 +231,9 @@ public struct AttendanceCheckInView: View {
         case "SHIFT_2": return (viewModel.travelConfig.shift2CheckInTime, viewModel.travelConfig.shift2CheckOutTime)
         case "NIGHT", "SHIFT_3": return (viewModel.travelConfig.nightCheckInTime, viewModel.travelConfig.nightCheckOutTime)
         case "T7": return (viewModel.satStartTime, viewModel.satEndTime)
+        case "OT":
+            let st = viewModel.approvedOtStartTimeToday.isEmpty ? "OT" : viewModel.approvedOtStartTimeToday
+            return (st, "Xong OT")
         default: return (viewModel.travelConfig.standardCheckInTime, viewModel.travelConfig.standardCheckOutTime)
         }
     }
@@ -241,6 +244,7 @@ public struct AttendanceCheckInView: View {
         case "SHIFT_2": return "Ca 2 (Chiều)"
         case "NIGHT", "SHIFT_3": return "Ca 3 (Đêm)"
         case "T7": return "Sáng T7"
+        case "OT": return "Tăng cường (OT)"
         default: return "Hành chính"
         }
     }
@@ -283,7 +287,8 @@ public struct AttendanceCheckInView: View {
     }
 
     private var effectiveExtraDutyOn: Bool {
-        viewModel.isOnDuty && viewModel.hasApprovedOtToday && isOtWindowOpenNow
+        let isBusinessTrip = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
+        return !isBusinessTrip && viewModel.isOnDuty && viewModel.hasApprovedOtToday && isOtWindowOpenNow
     }
 
     private var isOffDayBlocked: Bool {
@@ -750,6 +755,11 @@ public struct AttendanceCheckInView: View {
                     } else if isCheckedOut {
                         onNavigateToHistory?()
                     } else if isOnDutyNow {
+                        let isOtActiveShift = viewModel.selectedShiftType.uppercased() == "OT" || (viewModel.todayRecord?.shiftType.uppercased() == "OT")
+                        if isOtActiveShift {
+                            viewModel.performCheckOut()
+                            return
+                        }
                         var vnCal = Calendar(identifier: .gregorian)
                         vnCal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
                         let nowDate = Date()
@@ -852,7 +862,7 @@ public struct AttendanceCheckInView: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(Color(hex: "#2563EB"))
                     .lineLimit(1)
-                Text(String(format: "Chuẩn ~%.1f km • Tự chốt 2 chiều khi vào vùng Hub (≤250m)", trip.roadKm))
+                Text(String(format: "Chuẩn ~%.1f km • Tự chốt 2 chiều khi vào vùng Hub (≤%dm)", trip.roadKm, Int(viewModel.effectiveGeofenceRadius)))
                     .font(.system(size: 9.5))
                     .foregroundColor(Color.appTextSecondary)
                     .lineLimit(1)
@@ -898,7 +908,7 @@ public struct AttendanceCheckInView: View {
         }()
         let subText: String = {
             switch status {
-            case "EN_ROUTE_TO_ONSITE": return String(format: "Thực đo %.1f km • Chuẩn %.1f km • Tự chốt ≤250m", trip?.outboundRawKm ?? 0, trip?.outboundRoadKm ?? 0)
+            case "EN_ROUTE_TO_ONSITE": return String(format: "Thực đo %.1f km • Chuẩn %.1f km • Tự chốt ≤%dm", trip?.outboundRawKm ?? 0, trip?.outboundRoadKm ?? 0, Int(viewModel.travelConfig.arrivalRadiusMeters))
             case "ARRIVED_ONSITE":
                 let capPrefix = (trip?.outboundExceededCap == true) ? "⚠️ Trần +20% • " : ""
                 return "\(capPrefix)Bấm 'Về Hub' nếu quay lại Hub (tính 2 chiều)"

@@ -360,9 +360,9 @@ public struct SupportHubView: View {
         if isHelpDeskOrAdmin || nonZeroCount > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    // Tất cả
+                    // Tất cả (đồng bộ theo tab Trạng thái đang chọn)
                     channelChip(
-                        title: "Tất cả (\(viewModel.allCount))",
+                        title: "Tất cả (\(viewModel.statusScopedCount))",
                         icon: nil,
                         tag: "ALL",
                         activeBg: Color(hex: "#0B2545"),

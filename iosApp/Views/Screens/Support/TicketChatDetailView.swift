@@ -360,7 +360,7 @@ public struct TicketChatDetailView: View {
                     contextualActionBanners
 
                     // ── 6. INPUT BAR (hoặc banner Đã đóng / Đã từ chối) ──────────────
-                    if ticket.isRejected {
+                    if currentTicket.isRejected {
                         ticketRejectedBar
                     } else if isOpen {
                         chatInputBar
@@ -752,8 +752,8 @@ public struct TicketChatDetailView: View {
                     Button(action: {
                         showDispatchScreen = true
                     }) {
-                        let isAssigned = !ticket.assignedToEmail.isEmpty || !ticket.assignedToName.isEmpty || !ticket.assignedCluster.isEmpty
-                        let techDisplay = !ticket.assignedToName.isEmpty ? ticket.assignedToName : (!ticket.assignedToEmail.isEmpty ? ticket.assignedToEmail.components(separatedBy: "@").first ?? "" : "Điều phối")
+                        let isAssigned = !currentTicket.assignedToEmail.isEmpty || !currentTicket.assignedToName.isEmpty || !currentTicket.assignedCluster.isEmpty || !currentTicket.assignedGroupEmails.isEmpty
+                        let techDisplay = !currentTicket.assignedToName.isEmpty ? currentTicket.assignedToName : (!currentTicket.assignedToEmail.isEmpty ? currentTicket.assignedToEmail.components(separatedBy: "@").first ?? "" : "Điều phối")
 
                         HStack(spacing: 3) {
                             Image(systemName: isAssigned ? "checkmark.circle.fill" : "bolt.fill")
@@ -885,8 +885,8 @@ public struct TicketChatDetailView: View {
                 }
 
                 // Điểm đánh giá sao nếu có (+ Điểm đợt 1 nếu Reopen — đồng bộ Android)
-                if ticket.previousRating > 0 && ticket.reopenCount > 0 {
-                    Text("⭐ Đợt 1: \(ticket.previousRating)★")
+                if currentTicket.previousRating > 0 && currentTicket.reopenCount > 0 {
+                    Text("⭐ Đợt 1: \(currentTicket.previousRating)★")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(Color(hex: "#64748B"))
                         .padding(.horizontal, 5)
@@ -894,8 +894,8 @@ public struct TicketChatDetailView: View {
                         .background(Color(hex: "#F1F5F9"))
                         .cornerRadius(4)
                 }
-                if ticket.rating > 0 {
-                    Text("⭐ \(ticket.rating)/5")
+                if currentTicket.effectiveRating > 0 {
+                    Text("⭐ \(currentTicket.effectiveRating)/5")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(Color(hex: "#B45309"))
                         .padding(.horizontal, 5)
@@ -905,11 +905,11 @@ public struct TicketChatDetailView: View {
                 }
 
                 // Miễn trừ KPI (Admin/HelpDesk có thể bấm để bật/tắt giống Web & Android)
-                if ticket.isObjectiveExclusion {
+                if currentTicket.isObjectiveExclusion {
                     Button(action: {
                         if viewModel.user.isAdmin || viewModel.user.isHelpDesk {
-                            objExclEnabled = ticket.isObjectiveExclusion
-                            objExclReason = ticket.objectiveExclusionReason
+                            objExclEnabled = currentTicket.isObjectiveExclusion
+                            objExclReason = currentTicket.objectiveExclusionReason
                             activeSheet = .objectiveExclusion
                         }
                     }) {
@@ -925,7 +925,7 @@ public struct TicketChatDetailView: View {
                 } else if viewModel.user.isAdmin || viewModel.user.isHelpDesk {
                     Button(action: {
                         objExclEnabled = true
-                        objExclReason = ticket.objectiveExclusionReason
+                        objExclReason = currentTicket.objectiveExclusionReason
                         activeSheet = .objectiveExclusion
                     }) {
                         Text("🛡️ KPI")
@@ -1003,8 +1003,8 @@ public struct TicketChatDetailView: View {
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.appCardBorder, lineWidth: 0.5))
                     }
 
-                    if !ticket.assignedDepartmentName.isEmpty {
-                        Text("➡️ \(ticket.assignedDepartmentName)")
+                    if !currentTicket.assignedDepartmentName.isEmpty {
+                        Text("➡️ \(currentTicket.assignedDepartmentName)")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(Color.appTextSecondary)
                             .padding(.horizontal, 6)
@@ -1086,7 +1086,7 @@ public struct TicketChatDetailView: View {
             returnGpsProvider.stop()
             return
         }
-        returnGpsProvider.start(background: false)
+        returnGpsProvider.start(background: true)
         let comp = viewModel.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let tid = currentTicket.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let tok = viewModel.idToken
@@ -1094,7 +1094,10 @@ public struct TicketChatDetailView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard !Task.isCancelled else { break }
-                let coord = await MainActor.run { self.returnGpsProvider.currentCachedCoordinate }
+                let (coord, rawAcc) = await MainActor.run {
+                    (self.returnGpsProvider.currentCachedCoordinate, self.returnGpsProvider.lastCLLocation?.horizontalAccuracy ?? 25.0)
+                }
+                let safeAcc = (rawAcc > 0 && rawAcc < 1000) ? rawAcc : 25.0
                 guard let c = coord, c.latitude != 0, c.longitude != 0,
                       let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/ping") else { continue }
                 var req = URLRequest(url: url)
@@ -1102,7 +1105,7 @@ public struct TicketChatDetailView: View {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 if !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
-                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": c.latitude, "lng": c.longitude, "accuracy": 25.0, "platform": "IOS"])
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": c.latitude, "lng": c.longitude, "accuracy": safeAcc, "platform": "IOS"])
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                    (200...299).contains(resp.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1127,7 +1130,7 @@ public struct TicketChatDetailView: View {
               let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(tid)/return-to-hub/\(action)") else { return }
         isTicketReturnBusy = true
         ticketReturnFeedback = nil
-        returnGpsProvider.start(background: false)
+        returnGpsProvider.start(background: action == "start")
         let coord = returnGpsProvider.currentCachedCoordinate
         Task {
             var req = URLRequest(url: url)
@@ -1189,7 +1192,7 @@ public struct TicketChatDetailView: View {
         let subTxt: String = {
             if let fb = ticketReturnFeedback, !fb.isEmpty { return fb }
             switch ticketReturnStatus {
-            case "RETURNING": return String(format: "Chuẩn ~%.1f km • Tự chốt ≤250m tại Hub (chặn trần +20%%)", ticketReturnRoadKm)
+            case "RETURNING": return String(format: "Chuẩn ~%.1f km • Tự chốt ≤%dm tại Hub (chặn trần +20%%)", ticketReturnRoadKm, Int(LiveSlaConfigHolder.arrivalRadiusMeters))
             case "ARRIVED_HUB": return ticketReturnNote.isEmpty ? "Đã cộng km chiều về vào báo cáo Công tác phí" : ticketReturnNote
             case "HANDOFF_TO_TICKET": return ticketReturnNote.isEmpty ? "Tự động nối km sang phiếu mới không trùng/sót" : ticketReturnNote
             case "CANCELLED_CHECKOUT": return "Không có GPS về vùng Hub trước khi Tan ca"
@@ -1231,14 +1234,18 @@ public struct TicketChatDetailView: View {
         .padding(.horizontal, 12)
         .onAppear { fetchTicketReturnStatus() }
         .onChange(of: currentTicket.status) { _ in fetchTicketReturnStatus() }
-        .onDisappear { ticketReturnPingTask?.cancel(); ticketReturnPingTask = nil }
+        .onDisappear {
+            ticketReturnPingTask?.cancel()
+            ticketReturnPingTask = nil
+            returnGpsProvider.stop()
+        }
     }
 
     // MARK: - CONTEXTUAL ACTION BANNERS
     private var contextualActionBanners: some View {
         VStack(spacing: 6) {
             // ── Banner 0: Phiếu đã bị từ chối ──
-            if ticket.isRejected {
+            if currentTicket.isRejected {
                 HStack(spacing: 8) {
                     Image(systemName: "xmark.octagon.fill")
                         .foregroundColor(Color(hex: "#DC2626"))
@@ -1247,7 +1254,7 @@ public struct TicketChatDetailView: View {
                         Text("Yêu cầu đã bị từ chối / Không phù hợp")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(Color(hex: "#991B1B"))
-                        let rz = ticket.invalidReason.isEmpty ? "Không thuộc phạm vi CNTT hoặc yêu cầu không hợp lệ" : ticket.invalidReason
+                        let rz = currentTicket.invalidReason.isEmpty ? "Không thuộc phạm vi CNTT hoặc yêu cầu không hợp lệ" : currentTicket.invalidReason
                         Text("Lý do: \(rz)")
                             .font(.system(size: 11))
                             .foregroundColor(Color(hex: "#B91C1C"))
@@ -1261,7 +1268,7 @@ public struct TicketChatDetailView: View {
             }
 
             // ── Banner 1: Live Tracking KTV (cho Người tạo ticket khi KTV đang di chuyển / đã đến) ──
-            if isCreator && isOpen && !isResolved, let tr = ticket.tracking, tr.status == "EN_ROUTE" || tr.status == "ARRIVED" {
+            if isCreator && isOpen && !isResolved, let tr = currentTicket.tracking, tr.status == "EN_ROUTE" || tr.status == "ARRIVED" {
                 Button(action: { activeSheet = .liveTracking }) {
                     HStack(spacing: 8) {
                         Image(systemName: tr.status == "ARRIVED" ? "checkmark.circle.fill" : "bicycle")
@@ -1269,7 +1276,7 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(tr.status == "ARRIVED" ? Color(hex: "#2563EB") : Color(hex: "#059669"))
 
                         VStack(alignment: .leading, spacing: 2) {
-                            let techName = ticket.assignedToName.isEmpty ? ticket.assignedToEmail : ticket.assignedToName
+                            let techName = currentTicket.assignedToName.isEmpty ? currentTicket.assignedToEmail : currentTicket.assignedToName
                             Text(tr.status == "ARRIVED" ? "KTV \(techName) đã đến hiện trường" : "KTV \(techName) đang di chuyển tới")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(tr.status == "ARRIVED" ? Color(hex: "#1E40AF") : Color(hex: "#065F46"))
@@ -1538,7 +1545,7 @@ public struct TicketChatDetailView: View {
                         Text("Sự cố chưa được giải quyết triệt để?")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(Color(hex: "#92400E"))
-                        Text("Còn \(ticket.remainingQualityTrackingHours) giờ bảo hành xử lý sự cố.")
+                        Text("Còn \(currentTicket.remainingQualityTrackingHours) giờ bảo hành xử lý sự cố.")
                             .font(.system(size: 10.5))
                             .foregroundColor(Color.gray)
                     }
@@ -1725,25 +1732,25 @@ public struct TicketChatDetailView: View {
                 .padding(12)
             }
             .onAppear {
-                if displayMessages.isEmpty {
+                if visibleDisplayMessages.isEmpty {
                     proxy.scrollTo("topTicketHeader", anchor: .top)
-                } else if let lastId = displayMessages.last?.id {
+                } else if let lastId = visibleDisplayMessages.last?.id {
                     proxy.scrollTo(lastId, anchor: .bottom)
                     hasInitialScrolled = true
                 }
-                prevMessageCount = displayMessages.count
+                prevMessageCount = visibleDisplayMessages.count
             }
-            .onChange(of: displayMessages.count) { newCount in
+            .onChange(of: visibleDisplayMessages.count) { newCount in
                 if newCount == 0 {
                     proxy.scrollTo("topTicketHeader", anchor: .top)
                 } else {
                     if !hasInitialScrolled {
-                        if let lastId = displayMessages.last?.id {
+                        if let lastId = visibleDisplayMessages.last?.id {
                             proxy.scrollTo(lastId, anchor: .bottom)
                             hasInitialScrolled = true
                         }
                     } else if newCount > prevMessageCount {
-                        if let lastId = displayMessages.last?.id {
+                        if let lastId = visibleDisplayMessages.last?.id {
                             withAnimation { proxy.scrollTo(lastId, anchor: .bottom) }
                         }
                     }
@@ -1973,8 +1980,16 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(Color.appTextPrimary)
                     }
 
-                    // Nhóm hình ảnh (thumbnail horizontal scroll)
-                    let imageAtts = allUnifiedAttachments.filter { $0.type.lowercased() == "image" || $0.url.contains("image") }
+                    // Nhóm hình ảnh (thumbnail horizontal scroll — phân loại đúng theo type/đuôi ảnh, không dùng url.contains("image") gây nhận nhầm PDF/Word)
+                    let isImageAtt: (AttachmentItem) -> Bool = { att in
+                        let tLow = att.type.lowercased()
+                        if tLow == "image" || tLow.hasPrefix("image/") { return true }
+                        let pathPart = (att.url.components(separatedBy: "?").first ?? att.url).lowercased()
+                        let nameLow = att.name.lowercased()
+                        let imgExts = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".bmp"]
+                        return imgExts.contains(where: { pathPart.hasSuffix($0) || nameLow.hasSuffix($0) })
+                    }
+                    let imageAtts = allUnifiedAttachments.filter(isImageAtt)
                     if !imageAtts.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -2005,7 +2020,7 @@ public struct TicketChatDetailView: View {
                     }
 
                     // Nhóm tệp tin & tài liệu khác (kèm nhãn trạng thái quét virus đồng bộ 100% Web/Desktop/Android)
-                    let fileAtts = allUnifiedAttachments.filter { $0.type.lowercased() != "image" && !$0.url.contains("image") }
+                    let fileAtts = allUnifiedAttachments.filter { !isImageAtt($0) }
                     if !fileAtts.isEmpty {
                         VStack(spacing: 4) {
                             ForEach(fileAtts) { att in
@@ -2522,6 +2537,10 @@ public struct TicketChatDetailView: View {
             base = "Cụm Miền Đông"
         } else if c == "HCM_BD" || c == "HCM_BINHDUONG" {
             base = "Cụm HCM - Bình Dương"
+        } else if c == "CLUSTER_QUEUE_HO" || c == "HO" {
+            base = "Cụm HO (Văn Phòng Liên Hiệp)"
+        } else if c == "CLUSTER_LEADERS_NETCAM" {
+            base = "3 Trưởng cụm (Network / Camera)"
         } else if c == "HCM_1" || c == "HCM1" {
             base = "Cụm HCM 1"
         } else if c == "HCM_2" || c == "HCM2" {
@@ -2695,30 +2714,41 @@ public struct TicketChatDetailView: View {
         isUploadingAttachments = !pendingAttachments.isEmpty
         var uploadedUrls: [String] = []
 
+        let totalPending = pendingAttachments.count
+        var failedCount = 0
         // Upload từng attachment lên máy chủ nội bộ QLTB Server
-        let compId = ticket.companyId.isEmpty ? viewModel.companyId : ticket.companyId
+        let compId = currentTicket.companyId.isEmpty ? viewModel.companyId : currentTicket.companyId
         for att in pendingAttachments {
             let mime = FirebaseStorageService.resolveMimeType(fileName: att.fileName, customMime: att.type)
             let safeName = att.fileName.isEmpty ? "chat_\(Int(Date().timeIntervalSince1970)).\(att.type == "image" ? "jpg" : "dat")" : att.fileName
             if let url = await FirebaseStorageService.uploadTicketAttachment(
                 data: att.data,
                 companyId: compId,
-                ticketId: ticket.id,
+                ticketId: currentTicket.id,
                 fileName: safeName,
                 mimeType: mime,
                 idToken: viewModel.idToken
             ) {
                 uploadedUrls.append(url)
+            } else {
+                failedCount += 1
             }
         }
 
         isUploadingAttachments = false
+        if totalPending > 0 && uploadedUrls.isEmpty && text.isEmpty {
+            attachmentAlertMessage = "Không thể tải tệp đính kèm lên máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại."
+            return
+        }
+        if failedCount > 0 {
+            attachmentAlertMessage = "Có \(failedCount)/\(totalPending) tệp đính kèm tải lên thất bại."
+        }
         isInternalNote = false
         pendingAttachments = []
 
         // Gửi tin nhắn kèm danh sách URL ảnh đính kèm
         viewModel.sendMessage(
-            ticketId: ticket.id,
+            ticketId: currentTicket.id,
             text: text,
             isInternal: false,
             attachmentUrls: uploadedUrls
@@ -2967,7 +2997,7 @@ public struct TicketChatDetailView: View {
                     .cornerRadius(8)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.appCardBorder, lineWidth: 1))
 
-                if ticket.hasAssignee && !ticket.isResolvedByHandlerForClose {
+                if currentTicket.hasAssignee && !currentTicket.isResolvedByHandlerForClose {
                     Button(action: {
                         rejectReasonText = "KTV / Chuyên viên không tiếp nhận hoặc không bấm Hoàn thành"
                     }) {
@@ -4211,7 +4241,7 @@ private struct LiveSlaCountdownBarView: View {
     let onTapPriority: () -> Void
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+        TimelineView(.periodic(from: .now, by: isPaused ? 60.0 : 1.0)) { context in
             let nowMs = Int64(context.date.timeIntervalSince1970 * 1000)
             let deadlineMs = createdAtMs + Int64(slaTargetMinutes * 60 * 1000)
             let diffMs = deadlineMs - nowMs

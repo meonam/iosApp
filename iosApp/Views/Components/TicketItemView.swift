@@ -96,6 +96,7 @@ public struct TicketItemView: View {
         !ticket.assignedToEmail.isEmpty ||
         !ticket.assignedToName.isEmpty ||
         !ticket.assignedCluster.isEmpty ||
+        !ticket.assignedGroupEmails.isEmpty ||
         (!ticket.assignedDepartmentName.isEmpty && ticket.assignedAt > 0)
     }
 
@@ -253,7 +254,16 @@ public struct TicketItemView: View {
     }
 
     private var totalAttachments: Int {
-        ticket.images.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count + ticket.attachments.count
+        var seenUrls = Set<String>()
+        for img in ticket.images {
+            let trimmed = img.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { seenUrls.insert(trimmed) }
+        }
+        for att in ticket.attachments {
+            let trimmed = att.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { seenUrls.insert(trimmed) }
+        }
+        return seenUrls.count
     }
 
     public var body: some View {
@@ -283,8 +293,8 @@ public struct TicketItemView: View {
                         let ch = channelStyle
                         badgeItem(text: ch.label, bgColor: ch.bg, textColor: ch.fg, borderColor: ch.border)
 
-                        if isClosed && ticket.rating > 0 {
-                            let clamped = min(max(ticket.rating, 1), 5)
+                        if isClosed && ticket.effectiveRating > 0 {
+                            let clamped = min(max(ticket.effectiveRating, 1), 5)
                             HStack(spacing: 0.5) {
                                 ForEach(1...5, id: \.self) { i in
                                     Text(i <= clamped ? "★" : "☆")

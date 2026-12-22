@@ -717,7 +717,11 @@ public class ShiftViewModel: ObservableObject {
                         role.contains("KYTHUAT") || role.contains("KTV") || role.contains("TECHNICIAN")
 
             if isKtv {
-                let id = mnv.isEmpty ? (lookupStandardKtvMnv(email: email, fullName: fullName).isEmpty ? String(fullName.prefix(6)).uppercased() : lookupStandardKtvMnv(email: email, fullName: fullName)) : mnv
+                let docId = (doc["name"] as? String)?.components(separatedBy: "/").last ?? ""
+                let stdMnv = lookupStandardKtvMnv(email: email, fullName: fullName)
+                let emailPrefix = (email.components(separatedBy: "@").first ?? "").filter { $0.isLetter || $0.isNumber }.prefix(8).uppercased()
+                let fallbackId = emailPrefix.isEmpty ? String(docId.prefix(8)).uppercased() : "NV\(emailPrefix)"
+                let id = !mnv.isEmpty ? mnv : (!stdMnv.isEmpty ? stdMnv : fallbackId)
                 fetchedKtvs.append(ShiftEntry(
                     employeeId: id,
                     employeeName: fullName.isEmpty ? id : fullName.uppercased(),
@@ -862,11 +866,18 @@ public class ShiftViewModel: ObservableObject {
                 for idx in 0..<currentEntries.count {
                     if !canEditEntry(currentEntries[idx]) { continue }
                     let cur = currentEntries[idx]
-                    if let pe = prevEntries.first(where: {
-                        (!cur.employeeEmail.isEmpty && $0.employeeEmail == cur.employeeEmail.lowercased()) ||
-                        $0.employeeId.lowercased() == cur.employeeId.lowercased()
-                    }) {
+                    let curEm = cur.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let curId = cur.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let matchedPrev =
+                        (!curEm.isEmpty ? prevEntries.first(where: { $0.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == curEm }) : nil) ??
+                        (!curId.isEmpty ? prevEntries.first(where: {
+                            let peEm = $0.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            if !curEm.isEmpty && !peEm.isEmpty && peEm != curEm { return false }
+                            return $0.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == curId
+                        }) : nil)
+                    if let pe = matchedPrev {
                         currentEntries[idx].days = pe.days
+                        if !pe.onsiteUnits.isEmpty { currentEntries[idx].onsiteUnits = pe.onsiteUnits }
                     }
                 }
                 self.currentWeekSchedule?.entries = currentEntries

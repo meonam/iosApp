@@ -315,6 +315,10 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
     deinit {
         clockTimer?.invalidate()
+        onsitePingTask?.cancel()
+        ticketReturnPingTask?.cancel()
+        locationTimeoutWorkItem?.cancel()
+        locationManager.stopUpdatingLocation()
         if let obs = sseObserver {
             NotificationCenter.default.removeObserver(obs)
         }
@@ -993,7 +997,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     }
 
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
-        let exempt = travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc)
+        let isBusinessTrip = self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
+        let exempt = travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) || isBusinessTrip
         self.isGeofenceExempt = exempt
         let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
         guard !targets.isEmpty else {
@@ -1139,12 +1144,42 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         )
     }
 
+    private var hasAnyActiveTrackingLoop: Bool {
+        let onsiteActive = activeOnsiteTrip?.tripStatus == "EN_ROUTE_TO_ONSITE" ||
+            activeOnsiteTrip?.tripStatus == "ARRIVED_ONSITE" ||
+            activeOnsiteTrip?.tripStatus == "RETURNING_TO_HUB"
+        let ticketReturnActive = activeTicketReturnTrip?.status == "RETURNING" && !(activeTicketReturnTrip?.ticketId.isEmpty ?? true)
+        return onsiteActive || ticketReturnActive
+    }
+
+    private func updateBackgroundLocationMode() {
+        let active = hasAnyActiveTrackingLoop
+        if active {
+            if Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") is [String] {
+                let modes = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]) ?? []
+                if modes.contains("location") {
+                    self.locationManager.allowsBackgroundLocationUpdates = true
+                    self.locationManager.pausesLocationUpdatesAutomatically = false
+                }
+            }
+            self.locationTimeoutWorkItem?.cancel()
+            self.locationManager.startUpdatingLocation()
+        } else {
+            self.locationManager.allowsBackgroundLocationUpdates = false
+            if !self.isLocating {
+                self.locationManager.stopUpdatingLocation()
+            }
+        }
+    }
+
     private func syncOnsitePingLoop() {
         onsitePingTask?.cancel()
         onsitePingTask = nil
-        guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "ARRIVED_ONSITE" || st == "RETURNING_TO_HUB" else { return }
-        self.locationTimeoutWorkItem?.cancel()
-        self.locationManager.startUpdatingLocation()
+        guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "ARRIVED_ONSITE" || st == "RETURNING_TO_HUB" else {
+            updateBackgroundLocationMode()
+            return
+        }
+        updateBackgroundLocationMode()
         let sleepNs: UInt64 = st == "ARRIVED_ONSITE" ? 30_000_000_000 : 15_000_000_000
         onsitePingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -1159,6 +1194,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !cleanComp.isEmpty, let loc = currentLocation, loc.latitude != 0, loc.longitude != 0 else { return }
         guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/attendance/onsite-trip/ping") else { return }
+        let acc = (bestLocationReceived?.horizontalAccuracy ?? 25.0)
+        let safeAcc = (acc > 0 && acc < 1000) ? acc : 25.0
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1167,7 +1204,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         req.httpBody = try? JSONSerialization.data(withJSONObject: [
             "lat": loc.latitude,
             "lng": loc.longitude,
-            "accuracy": 25.0,
+            "accuracy": safeAcc,
             "platform": "IOS"
         ])
         if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
@@ -1233,9 +1270,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     private func syncTicketReturnLoop() {
         ticketReturnPingTask?.cancel()
         ticketReturnPingTask = nil
-        guard let cur = activeTicketReturnTrip, cur.status == "RETURNING", !cur.ticketId.isEmpty else { return }
-        self.locationTimeoutWorkItem?.cancel()
-        self.locationManager.startUpdatingLocation()
+        guard let cur = activeTicketReturnTrip, cur.status == "RETURNING", !cur.ticketId.isEmpty else {
+            updateBackgroundLocationMode()
+            return
+        }
+        updateBackgroundLocationMode()
         ticketReturnPingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -1243,12 +1282,14 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                       let loc = self.currentLocation, loc.latitude != 0, loc.longitude != 0 else { continue }
                 let comp = self.companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(t.ticketId)/return-to-hub/ping") else { continue }
+                let acc = (self.bestLocationReceived?.horizontalAccuracy ?? 25.0)
+                let safeAcc = (acc > 0 && acc < 1000) ? acc : 25.0
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
-                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": loc.latitude, "lng": loc.longitude, "accuracy": 25.0, "platform": "IOS"])
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": loc.latitude, "lng": loc.longitude, "accuracy": safeAcc, "platform": "IOS"])
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                    (200...299).contains(resp.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1986,15 +2027,18 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
                     // Nếu tìm thấy ca ĐANG MỞ (chưa tan ca) -> trả về ngay lập tức; nếu ca đã xong thì giữ làm fallback và tiếp tục tìm ca mở (VD: ca OT sau ca chính)
                     if rec.checkInTime > 0 && rec.checkOutTime == 0 {
+                        let normShift = rec.shiftType == "SHIFT_3" ? "NIGHT" : rec.shiftType
                         await MainActor.run {
                             self.todayRecord = rec
-                            if !rec.shiftType.isEmpty && rec.shiftType != self.selectedShiftType {
-                                self.selectedShiftType = rec.shiftType
+                            if !normShift.isEmpty && normShift != self.selectedShiftType {
+                                self.selectedShiftType = normShift
                             }
                         }
                         return
                     }
-                    if firstCompletedRec == nil {
+                    // Nếu đang kiểm tra ca cụ thể (VD: KTV chọn SHIFT_2 sau khi đã xong ca OT), KHÔNG để bản ghi OT đã hoàn tất khóa ca SHIFT_2
+                    let isOtherShiftCompletedOt = !allowFallbackOtherShifts && docId == otDocId && shift != "OT"
+                    if firstCompletedRec == nil && !isOtherShiftCompletedOt {
                         firstCompletedRec = rec
                     }
                 }
@@ -2350,7 +2394,20 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 if !idToken.isEmpty { srvReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
                 srvReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 let cleanDate = dateStr.replacingOccurrences(of: "-", with: "")
-                let isExplicitOtCheckIn = self.isOnDuty && self.hasApprovedOtToday && isUnscheduled
+                let otWindowOpenNow: Bool = {
+                    guard self.hasApprovedOtToday else { return false }
+                    let parts = self.approvedOtStartTimeToday.split(separator: ":")
+                    if let sh = parts.first.flatMap({ Int($0) }) {
+                        let sm = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+                        let cal = Calendar.current
+                        let nowD = Date()
+                        let nowMin = cal.component(.hour, from: nowD) * 60 + cal.component(.minute, from: nowD)
+                        let unlockMin = max(0, sh * 60 + sm - max(1, self.approvedOtUnlockLeadMinutes))
+                        return nowMin >= unlockMin
+                    }
+                    return self.isOtCheckInWindowOpen
+                }()
+                let isExplicitOtCheckIn = upperScheduled != "CT" && self.isOnDuty && self.hasApprovedOtToday && otWindowOpenNow && (isOff || isDiff)
                 let srvBody: [String: Any] = [
                     "id": isExplicitOtCheckIn ? "att_\(cleanDate)_\(cleanEmail)_OT" : docId,
                     "userName": self.userName,
@@ -2384,7 +2441,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         await MainActor.run {
                             self.isSubmitting = false
                             self.totalMonthDays += 1
-                            let shiftName = ShiftCode.label(srvShift)
+                            let shiftName: String = {
+                                switch srvShift.uppercased() {
+                                case "SHIFT_1", "S": return "Ca 1 (Sáng)"
+                                case "SHIFT_2", "C": return "Ca 2 (Chiều)"
+                                case "NIGHT", "SHIFT_3", "TR": return "Ca 3 (Đêm)"
+                                case "T7": return "Sáng T7"
+                                case "OT": return "Tăng cường (OT)"
+                                case "HC", "DAY": return "Hành chính"
+                                default: return ShiftCode.label(srvShift)
+                                }
+                            }()
                             if srvLate && self.alertLateCheckIn {
                                 self.successMessage = "⚠️ CẢNH BÁO: Bạn đã vào ca (\(shiftName)) trễ so với quy định!"
                             } else {

@@ -99,8 +99,8 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             self.lastTrailLocation = nil
             self.prevLocationTime = Date()
             self.trailPoints = []
-            self.proximity80Alerted = false
         }
+        self.proximity80Alerted = false
         self.hasAutoArrived = false
 
         self.isRunning = true
@@ -122,7 +122,8 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
 
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard isRunning, !activeTicketId.isEmpty, let loc = locations.last else { return }
-        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > 80 { return }
+        let maxAllowedAcc: Double = prevLocation == nil ? 200.0 : 120.0
+        if loc.horizontalAccuracy < 0 || loc.horizontalAccuracy > maxAllowedAcc { return }
         if #available(iOS 15.0, *) {
             if loc.sourceInformation?.isSimulatedBySoftware == true { return }
         }
@@ -173,22 +174,18 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             trailPoints = [[coord.latitude, coord.longitude]]
         }
 
-        // 2. Adaptive push lên máy chủ (5s khi đang chạy, 30s khi đứng yên)
-        let speedKmh: Float = loc.speed >= 0 ? Float(loc.speed * 3.6) : 0
-        let heading: Float = loc.course >= 0 ? Float(loc.course) : 0
-        let interval: TimeInterval = speedKmh > 3.0 ? 5.0 : 30.0
-        guard now.timeIntervalSince(lastPushTime) >= interval else { return }
-        lastPushTime = now
-
+        // 2. Kiểm tra AUTO-ARRIVE TRƯỚC throttle 30s (để vừa tới cửa siêu thị & dừng xe là chốt ngay, không trễ 30s!)
         var remDistKm: Double = 0.0
         var etaMin: Int = 0
+        var dMetersToDest: Double = .greatestFiniteMagnitude
         if destLat != 0 && destLng != 0 {
             let dMeters = loc.distance(from: CLLocation(latitude: destLat, longitude: destLng))
+            dMetersToDest = dMeters
             remDistKm = Double(round((dMeters / 1000.0) * 10.0) / 10.0)
             etaMin = max(1, Int((remDistKm / 25.0) * 60.0))
             // TỰ ĐỘNG CHỐT ĐÃ ĐẾN HIỆN TRƯỜNG khi GPS đi vào bán kính arrivalRadiusMeters (đồng bộ Android & Onsite phân ca)
             let arriveRadiusM = max(30.0, min(2000.0, LiveSlaConfigHolder.arrivalRadiusMeters))
-            if !hasAutoArrived && loc.horizontalAccuracy <= 80.0 && dMeters <= arriveRadiusM {
+            if !hasAutoArrived && loc.horizontalAccuracy <= 100.0 && dMeters <= arriveRadiusM {
                 hasAutoArrived = true
                 proximity80Alerted = true
                 let content = UNMutableNotificationContent()
@@ -234,6 +231,17 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
                 }
                 return
             }
+        }
+
+        // 3. Adaptive push lên máy chủ (5s khi đang chạy, 30s khi đứng yên)
+        let speedKmh: Float = loc.speed >= 0 ? Float(loc.speed * 3.6) : 0
+        let heading: Float = loc.course >= 0 ? Float(loc.course) : 0
+        let interval: TimeInterval = speedKmh > 3.0 ? 5.0 : 30.0
+        guard now.timeIntervalSince(lastPushTime) >= interval else { return }
+        lastPushTime = now
+
+        if destLat != 0 && destLng != 0 {
+            let dMeters = dMetersToDest
             // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (dự phòng)
             if !proximity80Alerted && dMeters <= 80.0 {
                 proximity80Alerted = true
@@ -876,7 +884,7 @@ public class SupportViewModel: ObservableObject {
     public func deleteTicketPermanently(id: String) {
         guard !id.isEmpty, !companyId.isEmpty else { return }
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/tickets/\(id)"
+        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets/\(id)"
         guard let url = URL(string: urlStr) else { return }
 
         var req = URLRequest(url: url)
@@ -885,11 +893,14 @@ public class SupportViewModel: ObservableObject {
             req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
 
-        URLSession.shared.dataTask(with: req) { [weak self] _, _, _ in
-            DispatchQueue.main.async {
-                self?.rawTickets.removeAll { $0.id == id }
+        Task { [weak self] in
+            _ = await DatabaseHelper.executeSafeRequest(req)
+            await MainActor.run {
+                guard let self = self else { return }
+                self.rawTickets.removeAll { $0.id == id }
+                self.ticketsRevision &+= 1
             }
-        }.resume()
+        }
     }
 
     // MARK: - SCOPED TICKETS FILTERING (ĐỒNG BỘ 1:1 VỚI isTicketVisible TRONG ADMINSUPPORTVIEWMODEL.KT)
@@ -1101,6 +1112,7 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - TAB COUNTS (3 TABS: ALL, OPEN, CLOSED)
     public var allCount: Int { resolveDerivedCache().allCount }
+    public var statusScopedCount: Int { resolveDerivedCache().statusScoped.count }
     public var openCount: Int { resolveDerivedCache().openCount }
     public var closedCount: Int { resolveDerivedCache().closedCount }
 
@@ -3107,11 +3119,9 @@ public class SupportViewModel: ObservableObject {
                 "dispatchNote", "lastMessage", "lastMessageAt",
                 "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
                 "handlingMethod", "handlingMethodUpdatedAt",
-                "tracking", "collaboratorTrackings", "coTechnicians", "assignedTechnicianEmails"
+                "tracking", "collaboratorTrackings", "coTechnicians", "assignedTechnicianEmails",
+                "assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"
             ]
-            if !isSpecialist {
-                maskFields.append(contentsOf: ["assignedGroupEmails", "assignedGroupLeaderEmail", "assignedGroupLeaderName"])
-            }
             let cleanNewPriority = (newPriority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             if !cleanNewPriority.isEmpty {
                 maskFields.append("priority")
@@ -4103,6 +4113,11 @@ public class SupportViewModel: ObservableObject {
                         let onl = (item["isOnline"] as? Bool ?? false) || duty
                         let shift = (item["onDutyShift"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let viol = (item["offlineViolationsCount"] as? NSNumber)?.intValue ?? 0
+                        let isLeader = (item["isClusterLeader"] as? Bool) ?? false
+                        let isBlacklisted = (item["isBlacklisted"] as? Bool) ?? false
+                        let avatar = (item["avatarUrl"] as? String ?? item["profileImageUrl"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let todayShift = (item["todayShiftCode"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                        let isOffShift = ["OFF", "NC", "P", "NM", "NL", "LE"].contains(todayShift)
                         fastUsers.append(User(
                             maNhanVien: mnv,
                             email: em,
@@ -4112,7 +4127,9 @@ public class SupportViewModel: ObservableObject {
                             donVi: dv,
                             companyId: comp,
                             departmentId: dept,
+                            avatarUrl: avatar,
                             maKhuVuc: kv,
+                            isClusterLeader: isLeader,
                             toNghiepVu: tnv,
                             lastActiveAt: la,
                             isOnline: onl,
@@ -4150,9 +4167,13 @@ public class SupportViewModel: ObservableObject {
                                 departmentId: dept,
                                 departmentName: deptName,
                                 isSpecialist: isSpec,
+                                todayShiftCode: todayShift,
+                                isScheduledOff: isOffShift,
                                 violationsThisMonth: viol,
+                                isBlacklisted: isBlacklisted,
                                 isOnDuty: duty,
-                                onDutyShift: shift
+                                onDutyShift: shift,
+                                isClusterLeader: isLeader
                             ))
                         }
                     }
@@ -4177,6 +4198,65 @@ public class SupportViewModel: ObservableObject {
                             fastTeams.append(SpecialistTeamInfo(teamId: tid, teamName: tname, applications: apps, appGroups: groups, description: desc))
                         }
                     }
+                    // Nạp thêm lịch phân ca tuần hiện tại (nhẹ ~15KB) để OnlineKtvMonitor lọc đúng Ca Sáng / Ca Chiều / Nghỉ OFF
+                    var cal = Calendar(identifier: .gregorian)
+                    cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+                    cal.firstWeekday = 2
+                    let today = Date()
+                    let wComps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today)
+                    let curWeekId = String(format: "%04d-W%02d", wComps.yearForWeekOfYear ?? 2026, wComps.weekOfYear ?? 1)
+                    let dfIso = DateFormatter()
+                    dfIso.timeZone = cal.timeZone
+                    dfIso.dateFormat = "yyyy-MM-dd"
+                    let todayIso = dfIso.string(from: today)
+                    let dfDdMm = DateFormatter()
+                    dfDdMm.timeZone = cal.timeZone
+                    dfDdMm.dateFormat = "dd/MM/yyyy"
+                    let todayDdMm = dfDdMm.string(from: today)
+                    let shortDays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+                    let todayShort = shortDays[(cal.component(.weekday, from: today) - 2 + 7) % 7]
+                    if let schedUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/shift_schedules/\(curWeekId)") {
+                        var sReq = URLRequest(url: schedUrl)
+                        if !tok.isEmpty { sReq.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+                        if let (sData, sResp) = await DatabaseHelper.executeSafeRequest(sReq),
+                           sResp.statusCode == 200,
+                           let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                           let sFields = sJson["fields"] as? [String: Any],
+                           let rawEntries = (sFields["entries"] as? [String: Any])?["arrayValue"] as? [String: Any],
+                           let valList = rawEntries["values"] as? [[String: Any]] {
+                            var shiftByEmail: [String: String] = [:]
+                            var shiftById: [String: String] = [:]
+                            var shiftByNameNoId: [String: String] = [:]
+                            for v in valList {
+                                guard let mf = (v["mapValue"] as? [String: Any])?["fields"] as? [String: Any],
+                                      let dMap = (mf["days"] as? [String: Any])?["mapValue"] as? [String: Any],
+                                      let df = dMap["fields"] as? [String: Any] else { continue }
+                                let code = [todayIso, todayShort, todayDdMm].lazy
+                                    .map { DatabaseHelper.getString(df[$0] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+                                    .first(where: { !$0.isEmpty }) ?? ""
+                                guard !code.isEmpty else { continue }
+                                let eRaw = DatabaseHelper.getString(mf["employeeEmail"] as? [String: Any])
+                                let eEm = (eRaw.isEmpty ? DatabaseHelper.getString(mf["email"] as? [String: Any]) : eRaw).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let eId = DatabaseHelper.getString(mf["employeeId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let eName = DatabaseHelper.getString(mf["employeeName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                if !eEm.isEmpty { shiftByEmail[eEm] = code }
+                                if !eId.isEmpty { shiftById[eId] = code }
+                                if eEm.isEmpty && eId.isEmpty && !eName.isEmpty { shiftByNameNoId[eName] = code }
+                            }
+                            let offCodes: Set<String> = ["OFF", "NC", "P", "NM", "NL", "LE"]
+                            for i in 0..<fastKtvs.count {
+                                let kEm = fastKtvs[i].email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let kId = fastKtvs[i].maNhanVien.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let kName = fastKtvs[i].name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let code = shiftByEmail[kEm] ?? (kId.isEmpty ? nil : shiftById[kId]) ?? shiftByNameNoId[kName] ?? fastKtvs[i].todayShiftCode
+                                if !code.isEmpty {
+                                    fastKtvs[i].todayShiftCode = code
+                                    fastKtvs[i].isScheduledOff = offCodes.contains(code.uppercased())
+                                }
+                            }
+                        }
+                    }
+
                     await MainActor.run { [weak self] in
                         guard let self = self else { return }
                         if !fastUsers.isEmpty { self.allStaffList = fastUsers }

@@ -82,11 +82,25 @@ public struct EmployeeKpiReportView: View {
         return (0..<4).map { cy - $0 }
     }
 
+    private func formatVnMonth(_ ym: String) -> String {
+        let parts = ym.split(separator: "-")
+        if parts.count == 2 { return "\(parts[1])/\(parts[0])" }
+        return ym
+    }
+
     private var kpiPeriodDisplayLabel: String {
         switch periodType {
         case "QUARTER": return "Quý \(selectedQuarter)/\(selectedYear)"
         case "YEAR": return "Năm \(selectedYear)"
-        default: return "Tháng \(selectedMonth)"
+        default: return "Tháng \(formatVnMonth(selectedMonth))"
+        }
+    }
+
+    private var kpiPeriodFileToken: String {
+        switch periodType {
+        case "QUARTER": return "\(selectedYear)-Q\(selectedQuarter)"
+        case "YEAR": return "\(selectedYear)"
+        default: return selectedMonth
         }
     }
 
@@ -209,7 +223,7 @@ public struct EmployeeKpiReportView: View {
                                 Section("Chọn kỳ chi tiết") {
                                     if periodType == "MONTH" {
                                         ForEach(monthOptions, id: \.self) { m in
-                                            Button("Tháng \(m)") {
+                                            Button("Tháng \(formatVnMonth(m))") {
                                                 selectedMonth = m
                                                 Task { await loadMonthlyKpi() }
                                             }
@@ -297,7 +311,7 @@ public struct EmployeeKpiReportView: View {
                         }
                     } else if isLoading {
                         Spacer()
-                        ProgressView("Đang tổng hợp 21 chỉ số KPI kỳ \(selectedMonth)...")
+                        ProgressView("Đang tổng hợp 21 chỉ số KPI kỳ \(kpiPeriodDisplayLabel)...")
                             .progressViewStyle(CircularProgressViewStyle(tint: Color.appPrimaryPink))
                         Spacer()
                     } else {
@@ -309,8 +323,8 @@ public struct EmployeeKpiReportView: View {
                                         .font(.system(size: 14, weight: .bold))
                                         .foregroundColor(isLockedSnapshot ? Color(hex: "#047857") : Color(hex: "#1D4ED8"))
                                     Text(isLockedSnapshot
-                                         ? "Bản ghi ĐÃ CHỐT SỔ kỳ \(selectedMonth) (\(lockedByName))"
-                                         : "Dữ liệu Live kỳ \(selectedMonth) • P1 15% + P2 35% + CSAT 25% + Công 15% + Cơ động 10%")
+                                         ? "Bản ghi ĐÃ CHỐT SỔ kỳ \(kpiPeriodDisplayLabel) (\(lockedByName))"
+                                         : "Dữ liệu Live kỳ \(kpiPeriodDisplayLabel) • P1 20% + P2 40% + CSAT 20% + P3 10% + P4 10%")
                                         .font(.system(size: 11.5, weight: .medium))
                                         .foregroundColor(isLockedSnapshot ? Color(hex: "#065F46") : Color(hex: "#1E40AF"))
                                     Spacer()
@@ -387,7 +401,7 @@ public struct EmployeeKpiReportView: View {
                                         Image(systemName: "chart.bar.doc.horizontal")
                                             .font(.system(size: 36))
                                             .foregroundColor(.gray)
-                                        Text("Chưa có dữ liệu KPI kỳ \(selectedMonth)")
+                                        Text("Chưa có dữ liệu KPI kỳ \(kpiPeriodDisplayLabel)")
                                             .font(.system(size: 14, weight: .semibold))
                                             .foregroundColor(Color.appSecondaryDarkBlue)
                                         Text("Vui lòng chọn tháng khác hoặc kiểm tra dữ liệu nhân sự.")
@@ -1270,7 +1284,7 @@ public struct EmployeeKpiReportView: View {
                 esc(it.ratingRank)
             ].joined(separator: ",") + "\n"
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("BaoCao_KPI_21ChiSo_\(selectedMonth).csv")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("BaoCao_KPI_21ChiSo_\(kpiPeriodFileToken).csv")
         do {
             try csv.write(to: url, atomically: true, encoding: .utf8)
             let av = UIActivityViewController(activityItems: [url], applicationActivities: nil)

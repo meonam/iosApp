@@ -1509,7 +1509,7 @@ public struct LiveTrackingMapView: View {
                 // Xác nhận Đã đến nơi (đo thẳng bằng mét từ GPS thực tới đích, KHÔNG dùng đường chạy xe OSRM làm tròn)
                 Button(action: {
                     guard let myLoc = locationProvider.lastCLLocation else {
-                        showDistanceWarningDialog = true
+                        showGpsAcquiringAlert = true
                         return
                     }
                     let destLoc = CLLocation(latitude: destCoordinate.latitude, longitude: destCoordinate.longitude)

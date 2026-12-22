@@ -136,9 +136,7 @@ public class IncomingCallManager: NSObject, ObservableObject {
 
         if !callerEmail.isEmpty && callerEmail == currentUserEmail { return }
 
-        let isTargetToMe = (targetEmail == currentUserEmail) ||
-                           (!targetEmail.isEmpty && currentUserEmail.contains(targetEmail)) ||
-                           (!currentUserEmail.isEmpty && targetEmail.contains(currentUserEmail))
+        let isTargetToMe = !targetEmail.isEmpty && !currentUserEmail.isEmpty && targetEmail == currentUserEmail
         let isAdminQueueCall = isUserAdmin && (targetEmail == "admin" || targetRole == "ADMIN")
         let isHelpdeskCall = (isUserHelpDesk || isUserAdmin) && (
             ["helpdesk", "hotline", "support", ""].contains(targetEmail) ||
@@ -247,10 +245,8 @@ public class IncomingCallManager: NSObject, ObservableObject {
                 if callerEmail == self.currentUserEmail { continue }
                 if self.handledCallIds.contains(callId) { continue }
 
-                // Kiểm tra xem cuộc gọi có gửi cho tài khoản này không
-                let isTargetToMe = (targetEmail == self.currentUserEmail) ||
-                                   (!targetEmail.isEmpty && self.currentUserEmail.contains(targetEmail)) ||
-                                   (!self.currentUserEmail.isEmpty && targetEmail.contains(self.currentUserEmail))
+                // Kiểm tra xem cuộc gọi có gửi cho tài khoản này không (so khớp chính xác email, không dùng contains)
+                let isTargetToMe = !targetEmail.isEmpty && !self.currentUserEmail.isEmpty && targetEmail == self.currentUserEmail
                 let isAdminQueueCall = self.isUserAdmin && (targetEmail == "admin" || targetRole == "ADMIN")
                 let isHelpdeskCall = (self.isUserHelpDesk || self.isUserAdmin) && (
                     ["helpdesk", "hotline", "support", ""].contains(targetEmail) ||
