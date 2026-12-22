@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-ios:
     name: Build, Sign & Upload iOS (.ipa -> TestFlight)
-    runs-on: macos-26
+    runs-on: macos-15
 
     steps:
       - name: 1. Tải mã nguồn dự án (Checkout Code)
