@@ -106,12 +106,15 @@ public class HomeViewModel: ObservableObject {
             guard isRelevant else { return }
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                let now = Date()
                 if isMyUserDoc {
+                    // Tránh vòng lặp tự kích hoạt từ nhịp tim PresenceHelper 45s của chính thiết bị này
+                    if now.timeIntervalSince(self.lastSseRefreshAt) < 25.0 { return }
+                    self.lastSseRefreshAt = now
                     await self.fetchUserProfileRealtime()
                     return
                 }
-                let now = Date()
-                if now.timeIntervalSince(self.lastSseRefreshAt) < 0.4 { return }
+                if now.timeIntervalSince(self.lastSseRefreshAt) < 1.5 { return }
                 self.lastSseRefreshAt = now
                 if lower.contains("support_tickets") {
                     await self.fetchOpenTickets()
@@ -323,25 +326,27 @@ public class HomeViewModel: ObservableObject {
                 continue
             }
 
+            // Gộp mọi thay đổi vào bản sao cục bộ rồi chỉ gán 1 lần duy nhất nếu thực sự thay đổi (tránh 12 lần re-render gốc!)
+            var updated = self.user
+
             let newName = DatabaseHelper.getFirstNonEmptyString(fields, keys: ["fullName", "name", "hoTen"])
-            if !newName.isEmpty { self.user.fullName = newName }
+            if !newName.isEmpty { updated.fullName = newName }
 
             let resolvedPhone = DatabaseHelper.resolvePhone(fields)
-            if !resolvedPhone.isEmpty { self.user.phone = resolvedPhone }
+            if !resolvedPhone.isEmpty { updated.phone = resolvedPhone }
 
             let newRole = DatabaseHelper.getString(fields["role"] as? [String: Any])
-            if !newRole.isEmpty { self.user.role = newRole }
+            if !newRole.isEmpty { updated.role = newRole }
 
             let newDept = DatabaseHelper.getString(fields["departmentId"] as? [String: Any])
             let altDept = DatabaseHelper.getString(fields["phongBan"] as? [String: Any])
-            if !newDept.isEmpty { self.user.departmentId = newDept }
-            else if !altDept.isEmpty { self.user.departmentId = altDept }
+            if !newDept.isEmpty { updated.departmentId = newDept }
+            else if !altDept.isEmpty { updated.departmentId = altDept }
 
             let newDonVi = DatabaseHelper.getString(fields["donVi"] as? [String: Any])
             let altDonVi = DatabaseHelper.getString(fields["tenDonVi"] as? [String: Any])
             let unitId = DatabaseHelper.getString(fields["unitId"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
             var donViVal = (!newDonVi.isEmpty ? newDonVi : altDonVi).trimmingCharacters(in: .whitespacesAndNewlines)
-            // Loại bỏ tiền tố thừa "Tất cả đơn vị (SGCOOP) - " nếu bị lưu dính vào chuỗi đơn vị
             for prefix in ["Tất cả đơn vị (SGCOOP) - ", "Tất cả đơn vị(SGCOOP) - ", "Tất cả đơn vị - ", "ALL - ", "SGCOOP - "] {
                 if donViVal.lowercased().hasPrefix(prefix.lowercased()) {
                     donViVal = String(donViVal.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -352,36 +357,40 @@ public class HomeViewModel: ObservableObject {
             if !isGenericUnitId && donViVal.isEmpty {
                 donViVal = unitId
             }
-            if !donViVal.isEmpty { self.user.donVi = donViVal }
+            if !donViVal.isEmpty { updated.donVi = donViVal }
             let newMaKhuVuc = DatabaseHelper.getString(fields["maKhuVuc"] as? [String: Any])
-            if !newMaKhuVuc.isEmpty { self.user.maKhuVuc = newMaKhuVuc }
+            if !newMaKhuVuc.isEmpty { updated.maKhuVuc = newMaKhuVuc }
 
             let newAvatar = DatabaseHelper.getFirstNonEmptyString(fields, keys: ["profileImageUrl", "avatarUrl", "photoUrl"])
-            if !newAvatar.isEmpty { self.user.avatarUrl = newAvatar }
+            if !newAvatar.isEmpty { updated.avatarUrl = newAvatar }
 
             let newToNghiepVu = DatabaseHelper.getString(fields["toNghiepVu"] as? [String: Any])
-            if !newToNghiepVu.isEmpty { self.user.toNghiepVu = newToNghiepVu }
+            if !newToNghiepVu.isEmpty { updated.toNghiepVu = newToNghiepVu }
 
             if let isLeaderDict = fields["isClusterLeader"] as? [String: Any] {
-                self.user.isClusterLeader = DatabaseHelper.getBool(isLeaderDict, defaultValue: false)
+                updated.isClusterLeader = DatabaseHelper.getBool(isLeaderDict, defaultValue: false)
             }
 
             if let permsArr = (fields["permissions"] as? [String: Any])?["arrayValue"] as? [String: Any],
                let values = permsArr["values"] as? [[String: Any]] {
-                self.user.permissions = values.compactMap { $0["stringValue"] as? String }
+                updated.permissions = values.compactMap { $0["stringValue"] as? String }
             }
 
             let newStatus = DatabaseHelper.getString(fields["status"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
             if !newStatus.isEmpty {
-                self.user.status = newStatus.uppercased()
+                updated.status = newStatus.uppercased()
             }
             let dReason = DatabaseHelper.getString(fields["disabledReason"] as? [String: Any])
-            self.user.disabledReason = dReason
+            updated.disabledReason = dReason
 
-            let statusUpper = self.user.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            if !self.user.isSuperAdmin && (statusUpper == "DISABLED" || statusUpper == "LOCKED") {
-                self.disabledReasonMessage = dReason
-                self.isAccountDisabled = true
+            if updated != self.user {
+                self.user = updated
+            }
+
+            let statusUpper = updated.status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if !updated.isSuperAdmin && (statusUpper == "DISABLED" || statusUpper == "LOCKED") {
+                if self.disabledReasonMessage != dReason { self.disabledReasonMessage = dReason }
+                if !self.isAccountDisabled { self.isAccountDisabled = true }
             }
 
             break

@@ -43,7 +43,6 @@ public struct TicketChatDetailView: View {
     var onBack: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var inputText: String = ""
     @State private var showCloseTicketAlert: Bool = false
     @State private var showEmailHtmlSheet: Bool = false
     @State private var showSelfResolvedAlert: Bool = false
@@ -2107,17 +2106,19 @@ public struct TicketChatDetailView: View {
         } else {
             let isMine = msg.senderEmail.lowercased() == myEmail
             let senderEmailLow = msg.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let senderUser = viewModel.allStaffList.first { u in
-                let ue = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                return ue == senderEmailLow || (!senderEmailLow.isEmpty && ue.components(separatedBy: "@").first == senderEmailLow.components(separatedBy: "@").first)
-            }
+            let senderUser = viewModel.lookupStaff(email: senderEmailLow)
             let senderRoleUpper = (senderUser?.role ?? (isMine ? viewModel.user.role : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let senderDeptUpper = (senderUser?.departmentId ?? (isMine ? viewModel.user.departmentId : "")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
             let senderNameLow = msg.senderName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let rawCleanName = msg.senderName
-                .replacingOccurrences(of: "\\s*\\((Ban Quản trị|Admin|HelpDesk|KTV|Kỹ thuật viên|Chuyên viên|Chuyên viên qua Email|KTV qua Email|HelpDesk qua Email|Admin qua Email|Tiếp nhận qua Email|Xác nhận qua Email|Phản hồi qua Email|Đánh giá qua Email|Email)\\)", with: "", options: [.regularExpression, .caseInsensitive])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawCleanName: String = {
+                if let re = EmailSplitterRegexCache.roleSuffixRegex {
+                    let ns = msg.senderName as NSString
+                    return re.stringByReplacingMatches(in: msg.senderName, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                return msg.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            }()
 
             let genericAdminSet: Set<String> = ["admin", "admin sgcoop", "ban quản trị", "quản trị viên", "quản trị hệ thống", "administrator"]
             let isGenericName: (String?) -> Bool = { val in
@@ -2660,64 +2661,17 @@ public struct TicketChatDetailView: View {
                 .padding(.bottom, 4)
             }
 
-            // Thanh nhập liệu chính
-            HStack(spacing: 8) {
-                // Nút đính kèm — mở menu ảnh hoặc tài liệu
-                Menu {
-                    Button(action: { activeSheet = .imagePicker }) {
-                        Label("Chọn ảnh từ thư viện", systemImage: "photo.on.rectangle")
-                    }
-                    Button(action: { activeSheet = .documentPicker }) {
-                        Label("Chọn tài liệu", systemImage: "doc.badge.plus")
-                    }
-                } label: {
-                    Image(systemName: "paperclip")
-                        .font(.system(size: 18))
-                        .foregroundColor(pendingAttachments.count >= 5 ? Color.gray : Color.appPrimaryPink)
-                        .frame(width: 36, height: 36)
-                        .background(Color.appSurfaceVariant)
-                        .clipShape(Circle())
+            // Thanh nhập liệu chính (tách thành View con độc lập để gõ chữ KHÔNG bao giờ re-render toàn bộ danh sách tin nhắn!)
+            IsolatedChatInputRowView(
+                hasPendingAttachments: !pendingAttachments.isEmpty,
+                isAttachmentFull: pendingAttachments.count >= 5,
+                isSending: viewModel.isSendingMessage || isUploadingAttachments,
+                onPickImage: { activeSheet = .imagePicker },
+                onPickDocument: { activeSheet = .documentPicker },
+                onSend: { textToSend in
+                    Task { await sendMessageWithAttachments(text: textToSend) }
                 }
-                .disabled(pendingAttachments.count >= 5)
-
-                TextField("Nhập nội dung...", text: $inputText)
-                    .font(.system(size: 13.5))
-                    .foregroundColor(Color.appTextPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.appSurfaceVariant)
-                    .cornerRadius(20)
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.appCardBorder, lineWidth: 1))
-
-                // Nút gửi — xử lý upload attachment rồi gửi text
-                Button(action: {
-                    Task { await sendMessageWithAttachments() }
-                }) {
-                    ZStack {
-                        if isUploadingAttachments || viewModel.isSendingMessage {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                .frame(width: 36, height: 36)
-                                .background(Color.appPrimaryPink.opacity(0.7))
-                                .clipShape(Circle())
-                        } else {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 14))
-                                .foregroundColor(.white)
-                                .frame(width: 36, height: 36)
-                                .background(Color.appPrimaryPink)
-                                .clipShape(Circle())
-                        }
-                    }
-                }
-                .disabled(
-                    (inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty) ||
-                    viewModel.isSendingMessage || isUploadingAttachments
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
+            )
         }
         .background(Color.appSurface)
         .overlay(Rectangle().frame(height: 1).foregroundColor(Color.appCardBorder), alignment: .top)
@@ -2734,8 +2688,8 @@ public struct TicketChatDetailView: View {
     }
 
     // MARK: - GỬI TIN NHẮN KÈM FILE (ĐỒNG BỘ Android AdminSupportChatScreen.kt sendMessageWithAttachments)
-    private func sendMessageWithAttachments() async {
-        let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func sendMessageWithAttachments(text rawText: String) async {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pendingAttachments.isEmpty else { return }
 
         isUploadingAttachments = !pendingAttachments.isEmpty
@@ -2759,7 +2713,6 @@ public struct TicketChatDetailView: View {
         }
 
         isUploadingAttachments = false
-        inputText = ""
         isInternalNote = false
         pendingAttachments = []
 
@@ -3510,12 +3463,16 @@ public struct TicketChatDetailView: View {
         }
     }
 
+    private static let cachedShortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM HH:mm"
+        return f
+    }()
+
     private func formatDate(_ ms: Int64) -> String {
         guard ms > 0 else { return "" }
         let d = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let f = DateFormatter()
-        f.dateFormat = "dd/MM HH:mm"
-        return f.string(from: d)
+        return Self.cachedShortDateFormatter.string(from: d)
     }
 
     private func documentIconName(_ type: String) -> String {
@@ -3528,8 +3485,26 @@ public struct TicketChatDetailView: View {
     }
 }
 
-// MARK: - EMAIL QUOTE & SIGNATURE SPLITTER + MESSAGE BUBBLE VIEW
+// MARK: - EMAIL QUOTE & SIGNATURE SPLITTER + MESSAGE BUBBLE VIEW + ISOLATED CHAT INPUT
+fileprivate final class SplitEmailBox: NSObject {
+    let reply: String
+    let quote: String
+    init(reply: String, quote: String) {
+        self.reply = reply
+        self.quote = quote
+    }
+}
+
 fileprivate enum EmailSplitterRegexCache {
+    static let roleSuffixRegex = try? NSRegularExpression(
+        pattern: #"\s*\((Ban Quản trị|Admin|HelpDesk|KTV|Kỹ thuật viên|Chuyên viên|Chuyên viên qua Email|KTV qua Email|HelpDesk qua Email|Admin qua Email|Tiếp nhận qua Email|Xác nhận qua Email|Phản hồi qua Email|Đánh giá qua Email|Email)\)"#,
+        options: [.caseInsensitive]
+    )
+    static let resultCache: NSCache<NSString, SplitEmailBox> = {
+        let c = NSCache<NSString, SplitEmailBox>()
+        c.countLimit = 400
+        return c
+    }()
     static let cidRegex = try? NSRegularExpression(pattern: #"\[cid:[^\]]+\]"#, options: [.caseInsensitive])
     static let trailingSpaceRegex = try? NSRegularExpression(pattern: #"[ \t]+\n"#, options: [])
     static let multiNewlineRegex = try? NSRegularExpression(pattern: #"\n{3,}"#, options: [])
@@ -3554,6 +3529,10 @@ fileprivate enum EmailSplitterRegexCache {
 }
 
 fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: String) {
+    let cacheKey = raw as NSString
+    if let cached = EmailSplitterRegexCache.resultCache.object(forKey: cacheKey) {
+        return (cached.reply, cached.quote)
+    }
     let nfc = raw.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\r\n", with: "\n")
     var mutable = nfc
     if let r = EmailSplitterRegexCache.cidRegex {
@@ -3589,7 +3568,80 @@ fileprivate func splitEmailMessage(_ raw: String) -> (reply: String, quote: Stri
             if !cand.isEmpty { text = cand }
         }
     }
-    return (text.trimmingCharacters(in: .whitespacesAndNewlines), quoted)
+    let finalReply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    EmailSplitterRegexCache.resultCache.setObject(SplitEmailBox(reply: finalReply, quote: quoted), forKey: cacheKey)
+    return (finalReply, quoted)
+}
+
+fileprivate struct IsolatedChatInputRowView: View {
+    let hasPendingAttachments: Bool
+    let isAttachmentFull: Bool
+    let isSending: Bool
+    let onPickImage: () -> Void
+    let onPickDocument: () -> Void
+    let onSend: (String) -> Void
+
+    @State private var draftText: String = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button(action: onPickImage) {
+                    Label("Chọn ảnh từ thư viện", systemImage: "photo.on.rectangle")
+                }
+                Button(action: onPickDocument) {
+                    Label("Chọn tài liệu", systemImage: "doc.badge.plus")
+                }
+            } label: {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 18))
+                    .foregroundColor(isAttachmentFull ? Color.gray : Color.appPrimaryPink)
+                    .frame(width: 36, height: 36)
+                    .background(Color.appSurfaceVariant)
+                    .clipShape(Circle())
+            }
+            .disabled(isAttachmentFull)
+
+            TextField("Nhập nội dung...", text: $draftText)
+                .font(.system(size: 13.5))
+                .foregroundColor(Color.appTextPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.appSurfaceVariant)
+                .cornerRadius(20)
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.appCardBorder, lineWidth: 1))
+
+            Button(action: {
+                let toSend = draftText
+                draftText = ""
+                onSend(toSend)
+            }) {
+                ZStack {
+                    if isSending {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .frame(width: 36, height: 36)
+                            .background(Color.appPrimaryPink.opacity(0.7))
+                            .clipShape(Circle())
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.appPrimaryPink)
+                            .clipShape(Circle())
+                    }
+                }
+            }
+            .disabled(
+                (draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasPendingAttachments) ||
+                isSending
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+    }
 }
 
 fileprivate struct TicketMessageBubbleContentView: View {

@@ -487,7 +487,9 @@ public struct MainContainerView: View {
                         adminViewModel.currentUser = user
                         adminViewModel.companyId = compId
                         adminViewModel.idToken = token
-                        adminViewModel.fetchAllDataIfNeeded()
+                        if user.isAdmin || user.isManager || user.isHelpDesk || user.isClusterLeader {
+                            adminViewModel.fetchAllDataIfNeeded()
+                        }
 
                         deviceViewModel.user = user
                         deviceViewModel.companyId = compId.isEmpty || compId == "DEFAULT" ? "SGCOOP" : compId
@@ -519,7 +521,9 @@ public struct MainContainerView: View {
                             adminViewModel.currentUser = u
                             adminViewModel.companyId = cid
                             adminViewModel.idToken = tok
-                            adminViewModel.fetchAllDataIfNeeded()
+                            if u.isAdmin || u.isManager || u.isHelpDesk || u.isClusterLeader {
+                                adminViewModel.fetchAllDataIfNeeded()
+                            }
 
                             deviceViewModel.user = u
                             deviceViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
@@ -581,20 +585,24 @@ public struct MainContainerView: View {
                         case .active:
                             // Foreground: Nối lại SSE realtime, cập nhật trạng thái online và nạp lại vé mới nhất
                             SseRealtimeClient.shared.start(idToken: authViewModel.currentIdToken)
-                            PresenceHelper.shared.setPresence(
+                            homeViewModel.startRealtimeSync()
+                            incomingCallManager.startListening(user: user, companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
+                            PresenceHelper.shared.startHeartbeat(
                                 companyId: authViewModel.currentCompanyId,
                                 email: user.email,
-                                isOnline: true,
                                 idToken: authViewModel.currentIdToken
                             )
                             supportViewModel.refreshAllConfigs()
                             otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
-                            supportViewModel.fetchTickets()
+                            supportViewModel.fetchTicketsSilent()
                             supportViewModel.startAutoPolling(interval: 60.0)
                         case .background:
-                            // Background: Dừng hoàn toàn SSE, polling và Keep-Alive âm thanh để tối ưu pin
-                            // Việc nhận lệnh khi app đóng/nền được đảm nhiệm 100% bởi Apple Push Notification (APNs/FCM)
+                            // Background: Dừng hoàn toàn SSE, polling, heartbeat và Keep-Alive âm thanh để tối ưu pin & chống nóng máy
+                            // Việc nhận lệnh & cuộc gọi khi app đóng/nền được đảm nhiệm 100% bởi Apple Push Notification (APNs/PushKit)
                             SseRealtimeClient.shared.stop()
+                            homeViewModel.stopRealtimeSync()
+                            PresenceHelper.shared.stopHeartbeat()
+                            incomingCallManager.stopListening()
                             supportViewModel.keepPollingInBackground()
                         case .inactive:
                             break
@@ -617,10 +625,10 @@ public struct MainContainerView: View {
                             supportViewModel.fetchTickets()
                         }
                     }
-                    // Theo dõi danh sách ticket: nếu đang pending điều hướng từ notification thì mở ngay khi có
-                    .onChange(of: supportViewModel.tickets) { newTickets in
+                    // Theo dõi biến đếm phiên bản danh sách ticket (Int — O(1), tránh so sánh sâu mảng 1.500 struct trên Main Thread)
+                    .onChange(of: supportViewModel.ticketsRevision) { _ in
                         if let tid = pendingNavTicketId,
-                           let found = newTickets.first(where: { $0.id == tid }) {
+                           let found = supportViewModel.tickets.first(where: { $0.id == tid }) {
                             pendingNavTicketId = nil
                             selectedTicketForChat = found
                         }

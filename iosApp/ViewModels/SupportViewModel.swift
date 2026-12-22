@@ -331,34 +331,66 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
 // MARK: - SUPPORT VIEW MODEL (ĐỒNG BỘ 1:1 VỚI ADMINSUPPORTVIEWMODEL.KT TRÊN ANDROID)
 @MainActor
 public class SupportViewModel: ObservableObject {
-    public var user: User
+    public var user: User {
+        didSet { invalidateTicketDerivedCache() }
+    }
     public var companyId: String
     public var idToken: String
 
-    @Published public var rawTickets: [SupportTicket] = []
+    @Published public var rawTickets: [SupportTicket] = [] {
+        didSet { invalidateTicketDerivedCache() }
+    }
     public var tickets: [SupportTicket] {
         get { rawTickets }
         set { rawTickets = newValue }
     }
-    @Published public var filterStatus: String = "ALL" // "ALL", "OPEN", "CLOSED"
+    @Published public var filterStatus: String = "ALL" { // "ALL", "OPEN", "CLOSED"
+        didSet { invalidateTicketDerivedCache() }
+    }
     public var filterTab: String {
         get { filterStatus }
         set { filterStatus = newValue }
     }
-    @Published public var filterSource: String = "ALL" // "ALL", "APP", "ZALO", "EMAIL", "DEPARTMENT"
+    @Published public var filterSource: String = "ALL" { // "ALL", "APP", "ZALO", "EMAIL", "DEPARTMENT"
+        didSet { invalidateTicketDerivedCache() }
+    }
     @Published public var selectedMonthKey: String = SupportViewModel.currentVnMonthString() {
         didSet {
+            invalidateTicketDerivedCache()
             if oldValue != selectedMonthKey {
                 fetchTicketsSilent()
             }
         }
     }
-    @Published public var searchQuery: String = ""
+    @Published public var searchQuery: String = "" {
+        didSet { invalidateTicketDerivedCache() }
+    }
 
-    public static func currentVnMonthString() -> String {
+    private struct DerivedTicketCache {
+        let monthScoped: [SupportTicket]
+        let statusScoped: [SupportTicket]
+        let filtered: [SupportTicket]
+        let allCount: Int
+        let openCount: Int
+        let closedCount: Int
+        let appCount: Int
+        let emailCount: Int
+        let zaloCount: Int
+        let deptCount: Int
+        let returnedCount: Int
+    }
+
+    private var derivedCache: DerivedTicketCache? = nil
+    private func invalidateTicketDerivedCache() { derivedCache = nil }
+
+    private static let vnCalendar: Calendar = {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
-        let comps = cal.dateComponents([.year, .month], from: Date())
+        return cal
+    }()
+
+    public static func currentVnMonthString() -> String {
+        let comps = vnCalendar.dateComponents([.year, .month], from: Date())
         return String(format: "%04d-%02d", comps.year ?? 2026, comps.month ?? 1)
     }
 
@@ -416,7 +448,58 @@ public class SupportViewModel: ObservableObject {
     ]
 
     // Staff & Specialist Teams (đồng bộ Android AndroidDispatchDialog)
-    @Published public var allStaffList: [User] = []
+    @Published public var allStaffList: [User] = [] {
+        didSet { rebuildStaffLookupIndex() }
+    }
+    @Published public var ticketsRevision: Int = 0
+    private var staffByEmailMap: [String: User] = [:]
+    private var staffByPrefixMap: [String: User] = [:]
+    private var sseTicketsDebounceTask: Task<Void, Never>? = nil
+    private var sseConfigDebounceTask: Task<Void, Never>? = nil
+    private var sseObservers: [NSObjectProtocol] = []
+
+    private static let vnDayFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "dd/MM/yyyy"
+        df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
+        return df
+    }()
+
+    private func rebuildStaffLookupIndex() {
+        var byEmail: [String: User] = [:]
+        var byPrefix: [String: User] = [:]
+        byEmail.reserveCapacity(allStaffList.count)
+        byPrefix.reserveCapacity(allStaffList.count)
+        for u in allStaffList {
+            let e = u.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !e.isEmpty else { continue }
+            byEmail[e] = u
+            if let atIdx = e.firstIndex(of: "@") {
+                let p = String(e[..<atIdx])
+                if byPrefix[p] == nil { byPrefix[p] = u }
+            }
+        }
+        self.staffByEmailMap = byEmail
+        self.staffByPrefixMap = byPrefix
+    }
+
+    public func lookupStaff(email: String) -> User? {
+        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return nil }
+        if let exact = staffByEmailMap[clean] { return exact }
+        if let atIdx = clean.firstIndex(of: "@") {
+            return staffByPrefixMap[String(clean[..<atIdx])]
+        }
+        return staffByPrefixMap[clean]
+    }
+
+    deinit {
+        sseTicketsDebounceTask?.cancel()
+        sseConfigDebounceTask?.cancel()
+        for obs in sseObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
     @Published public var specialistTeams: [SpecialistTeamInfo] = SpecialistTeamDefaults.TEAMS
     @Published public var isLoadingStaff: Bool = false
     @Published public var notifyDispatchEmailTech: Bool = false
@@ -499,16 +582,17 @@ public class SupportViewModel: ObservableObject {
         self.idToken = idToken
 
         // Lắng nghe tín hiệu background fetch / silent push từ AppDelegate → fetch ngay lập tức
-        NotificationCenter.default.addObserver(
+        let bgObs = NotificationCenter.default.addObserver(
             forName: Notification.Name("QLTB_BackgroundFetch"),
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.fetchTicketsSilent()
         }
+        sseObservers.append(bgObs)
 
-        // Lắng nghe sự kiện SSE Realtime từ Server → cập nhật cấu hình & phiếu hỗ trợ tức thì (< 0.5s)
-        NotificationCenter.default.addObserver(
+        // Lắng nghe sự kiện SSE Realtime từ Server (có debounce chống bão khi nhiều KTV đẩy GPS 5s/lần)
+        let sseObs = NotificationCenter.default.addObserver(
             forName: SseRealtimeClient.didReceiveChangeNotification,
             object: nil,
             queue: .main
@@ -518,9 +602,14 @@ public class SupportViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 if lower.contains("system_config") || lower.hasSuffix("/config") || lower == "config" {
-                    self.refreshAllConfigs()
+                    self.sseConfigDebounceTask?.cancel()
+                    self.sseConfigDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.refreshAllConfigs()
+                        VoiceNotificationHelper.shared.syncAdminConfig(companyId: self.companyId, idToken: self.idToken)
+                    }
                 } else if lower.contains("support_tickets") {
-                    self.fetchTicketsSilent()
                     if lower.contains("/messages") {
                         let parts = col.components(separatedBy: "/")
                         if let idx = parts.firstIndex(where: { $0.lowercased() == "support_tickets" }), idx + 1 < parts.count {
@@ -530,15 +619,24 @@ public class SupportViewModel: ObservableObject {
                             }
                         }
                     }
+                    self.sseTicketsDebounceTask?.cancel()
+                    self.sseTicketsDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.fetchTicketsSilent()
+                    }
                 }
             }
         }
+        sseObservers.append(sseObs)
 
-        fetchSystemToggleConfig()
-        fetchTravelExpenseConfig()
-        fetchSlaConfig()
-        fetchCompanyUnits()
-        fetchKtvTechnicians()
+        if !idToken.isEmpty {
+            fetchSystemToggleConfig()
+            fetchTravelExpenseConfig()
+            fetchSlaConfig()
+            fetchCompanyUnits()
+            fetchKtvTechnicians()
+        }
     }
 
     // MARK: - SYSTEM TOGGLE CONFIG (ĐỒNG BỘ CẤU HÌNH ADMIN / REOPEN TICKET)
@@ -577,23 +675,23 @@ public class SupportViewModel: ObservableObject {
                 let notifyTech = (fields["notifyDispatchEmailTech"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 let notifySpec = (fields["notifyDispatchEmailSpecialist"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 await MainActor.run {
-                    self.isTicketReopenEnabled = allowReopen
-                    self.enableKtvViolationTracking = enableViolations
-                    self.ktvOfflineViolationMinutes = offlineMinutes
-                    self.ktvKpiWarningThreshold = kpiWarnThresh
-                    self.ktvBlacklistThreshold = blThresh
-                    self.ktvKpiDeductionPercent = kpiDeduct
-                    self.notifyDispatchEmailTech = notifyTech
-                    self.notifyDispatchEmailSpecialist = notifySpec
+                    if self.isTicketReopenEnabled != allowReopen { self.isTicketReopenEnabled = allowReopen }
+                    if self.enableKtvViolationTracking != enableViolations { self.enableKtvViolationTracking = enableViolations }
+                    if self.ktvOfflineViolationMinutes != offlineMinutes { self.ktvOfflineViolationMinutes = offlineMinutes }
+                    if self.ktvKpiWarningThreshold != kpiWarnThresh { self.ktvKpiWarningThreshold = kpiWarnThresh }
+                    if self.ktvBlacklistThreshold != blThresh { self.ktvBlacklistThreshold = blThresh }
+                    if self.ktvKpiDeductionPercent != kpiDeduct { self.ktvKpiDeductionPercent = kpiDeduct }
+                    if self.notifyDispatchEmailTech != notifyTech { self.notifyDispatchEmailTech = notifyTech }
+                    if self.notifyDispatchEmailSpecialist != notifySpec { self.notifyDispatchEmailSpecialist = notifySpec }
                 }
             } else {
                 await MainActor.run {
-                    self.isTicketReopenEnabled = false
-                    self.enableKtvViolationTracking = true
-                    self.ktvOfflineViolationMinutes = 15
-                    self.ktvKpiWarningThreshold = 3
-                    self.ktvBlacklistThreshold = 5
-                    self.ktvKpiDeductionPercent = 10
+                    if self.isTicketReopenEnabled != false { self.isTicketReopenEnabled = false }
+                    if self.enableKtvViolationTracking != true { self.enableKtvViolationTracking = true }
+                    if self.ktvOfflineViolationMinutes != 15 { self.ktvOfflineViolationMinutes = 15 }
+                    if self.ktvKpiWarningThreshold != 3 { self.ktvKpiWarningThreshold = 3 }
+                    if self.ktvBlacklistThreshold != 5 { self.ktvBlacklistThreshold = 5 }
+                    if self.ktvKpiDeductionPercent != 10 { self.ktvKpiDeductionPercent = 10 }
                 }
             }
         }
@@ -885,50 +983,126 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    // MARK: - MONTH-SCOPED TICKETS (Mặc định: Tháng hiện tại + luôn giữ toàn bộ phiếu Đang mở tồn từ tháng trước)
-    public var monthScopedTickets: [SupportTicket] {
-        if selectedMonthKey == "ALL" { return scopedTickets }
-        let parts = selectedMonthKey.split(separator: "-")
-        let yr = Int(parts.first ?? "") ?? 2026
-        let mo = Int(parts.last ?? "") ?? 1
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? TimeZone(secondsFromGMT: 7 * 3600)!
-        var dc = DateComponents()
-        dc.year = yr; dc.month = mo; dc.day = 1; dc.hour = 0; dc.minute = 0; dc.second = 0
-        guard let start = cal.date(from: dc), let end = cal.date(byAdding: .month, value: 1, to: start) else {
-            return scopedTickets
-        }
-        let startMs = Int64(start.timeIntervalSince1970 * 1000)
-        let endMs = Int64(end.timeIntervalSince1970 * 1000)
-        let includeOpen = (selectedMonthKey == currentVnMonthKey)
-        return scopedTickets.filter { t in
-            let ts = t.createdAt > 0 ? t.createdAt : t.lastMessageAt
-            return (ts >= startMs && ts < endMs) || (includeOpen && t.isOpen)
-        }
-    }
+    // MARK: - 1-PASS DERIVED TICKET CACHE (Giảm từ 24 lần lọc/frame xuống 1 lần duy nhất khi dữ liệu/bộ lọc đổi)
+    private func resolveDerivedCache() -> DerivedTicketCache {
+        if let c = derivedCache { return c }
 
-    private var statusScopedTickets: [SupportTicket] {
-        monthScopedTickets.filter { t in
-            switch filterStatus {
-            case "OPEN": return t.isOpen
-            case "CLOSED": return t.isClosed
-            default: return true
+        let scoped = scopedTickets
+        let monthList: [SupportTicket]
+        if selectedMonthKey == "ALL" {
+            monthList = scoped
+        } else {
+            let parts = selectedMonthKey.split(separator: "-")
+            let yr = Int(parts.first ?? "") ?? 2026
+            let mo = Int(parts.last ?? "") ?? 1
+            var dc = DateComponents()
+            dc.year = yr; dc.month = mo; dc.day = 1; dc.hour = 0; dc.minute = 0; dc.second = 0
+            if let start = Self.vnCalendar.date(from: dc), let end = Self.vnCalendar.date(byAdding: .month, value: 1, to: start) {
+                let startMs = Int64(start.timeIntervalSince1970 * 1000)
+                let endMs = Int64(end.timeIntervalSince1970 * 1000)
+                let includeOpen = (selectedMonthKey == currentVnMonthKey)
+                monthList = scoped.filter { t in
+                    let ts = t.createdAt > 0 ? t.createdAt : t.lastMessageAt
+                    return (ts >= startMs && ts < endMs) || (includeOpen && t.isOpen)
+                }
+            } else {
+                monthList = scoped
             }
         }
+
+        var openCnt = 0
+        var closedCnt = 0
+        var statusList: [SupportTicket] = []
+        statusList.reserveCapacity(monthList.count)
+        for t in monthList {
+            if t.isOpen { openCnt += 1 }
+            if t.isClosed { closedCnt += 1 }
+            switch filterStatus {
+            case "OPEN":
+                if t.isOpen { statusList.append(t) }
+            case "CLOSED":
+                if t.isClosed { statusList.append(t) }
+            default:
+                statusList.append(t)
+            }
+        }
+
+        var appCnt = 0
+        var emailCnt = 0
+        var zaloCnt = 0
+        var deptCnt = 0
+        var retCnt = 0
+        var channelList: [SupportTicket] = []
+        channelList.reserveCapacity(statusList.count)
+
+        for t in statusList {
+            let isEm = isEmailTicket(t)
+            let isZa = isZaloTicket(t)
+            let isDep = !isEm && !isZa && isDeptTicket(t)
+            let isAp = !isEm && !isZa && !isDep
+
+            if isAp { appCnt += 1 }
+            if isEm { emailCnt += 1 }
+            if isZa { zaloCnt += 1 }
+            if isDep { deptCnt += 1 }
+            if t.isReturnedToHelpdesk { retCnt += 1 }
+
+            let keep: Bool
+            switch filterSource {
+            case "RETURNED": keep = t.isReturnedToHelpdesk
+            case "APP": keep = isAp
+            case "ZALO": keep = isZa
+            case "EMAIL": keep = isEm
+            case "DEPARTMENT": keep = isDep
+            default: keep = true
+            }
+            if keep { channelList.append(t) }
+        }
+
+        let trimmedQ = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searched: [SupportTicket]
+        if trimmedQ.isEmpty {
+            searched = channelList
+        } else {
+            let q = trimmedQ.lowercased()
+            searched = channelList.filter { t in
+                t.subject.lowercased().contains(q) ||
+                t.id.lowercased().contains(q) ||
+                t.creatorName.lowercased().contains(q) ||
+                t.creatorEmail.lowercased().contains(q) ||
+                t.donVi.lowercased().contains(q) ||
+                t.assignedToName.lowercased().contains(q) ||
+                t.assetName.lowercased().contains(q)
+            }
+        }
+        let sortedFiltered = searched.sorted { $0.effectiveSortTime > $1.effectiveSortTime }
+
+        let built = DerivedTicketCache(
+            monthScoped: monthList,
+            statusScoped: statusList,
+            filtered: sortedFiltered,
+            allCount: monthList.count,
+            openCount: openCnt,
+            closedCount: closedCnt,
+            appCount: appCnt,
+            emailCount: emailCnt,
+            zaloCount: zaloCnt,
+            deptCount: deptCnt,
+            returnedCount: retCnt
+        )
+        derivedCache = built
+        return built
     }
+
+    // MARK: - MONTH-SCOPED TICKETS (Mặc định: Tháng hiện tại + luôn giữ toàn bộ phiếu Đang mở tồn từ tháng trước)
+    public var monthScopedTickets: [SupportTicket] { resolveDerivedCache().monthScoped }
+
+    private var statusScopedTickets: [SupportTicket] { resolveDerivedCache().statusScoped }
 
     // MARK: - TAB COUNTS (3 TABS: ALL, OPEN, CLOSED)
-    public var allCount: Int {
-        monthScopedTickets.count
-    }
-
-    public var openCount: Int {
-        monthScopedTickets.filter { $0.isOpen }.count
-    }
-
-    public var closedCount: Int {
-        monthScopedTickets.filter { $0.isClosed }.count
-    }
+    public var allCount: Int { resolveDerivedCache().allCount }
+    public var openCount: Int { resolveDerivedCache().openCount }
+    public var closedCount: Int { resolveDerivedCache().closedCount }
 
     public func isEmailTicket(_ t: SupportTicket) -> Bool {
         t.source.uppercased() == "EMAIL" || t.externalSenderId.contains("@")
@@ -950,80 +1124,20 @@ public class SupportViewModel: ObservableObject {
             t.subject.localizedCaseInsensitiveContains("kênh phòng ban")
     }
 
-    public var appCount: Int {
-        statusScopedTickets.filter { t in
-            !isEmailTicket(t) && !isZaloTicket(t) && !isDeptTicket(t)
-        }.count
-    }
-
-    public var emailCount: Int {
-        statusScopedTickets.filter { t in
-            isEmailTicket(t)
-        }.count
-    }
-
-    public var zaloCount: Int {
-        statusScopedTickets.filter { t in
-            isZaloTicket(t)
-        }.count
-    }
-
-    public var deptCount: Int {
-        statusScopedTickets.filter { t in
-            !isEmailTicket(t) && !isZaloTicket(t) && isDeptTicket(t)
-        }.count
-    }
-
-    public var returnedCount: Int {
-        statusScopedTickets.filter { $0.isReturnedToHelpdesk }.count
-    }
+    public var appCount: Int { resolveDerivedCache().appCount }
+    public var emailCount: Int { resolveDerivedCache().emailCount }
+    public var zaloCount: Int { resolveDerivedCache().zaloCount }
+    public var deptCount: Int { resolveDerivedCache().deptCount }
+    public var returnedCount: Int { resolveDerivedCache().returnedCount }
 
     // MARK: - FILTERED TICKETS BY STATUS, CHANNEL & SEARCH
-    public var filteredTickets: [SupportTicket] {
-        let statusFiltered = statusScopedTickets
-
-        let channelFiltered = statusFiltered.filter { t in
-            let isEm = isEmailTicket(t)
-            let isZa = isZaloTicket(t)
-            let isDep = !isEm && !isZa && isDeptTicket(t)
-            let isAp = !isEm && !isZa && !isDep
-
-            switch filterSource {
-            case "RETURNED": return t.isReturnedToHelpdesk
-            case "APP": return isAp
-            case "ZALO": return isZa
-            case "EMAIL": return isEm
-            case "DEPARTMENT": return isDep
-            default: return true // "ALL"
-            }
-        }
-
-        let result: [SupportTicket]
-        if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result = channelFiltered
-        } else {
-            let q = searchQuery.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            result = channelFiltered.filter { t in
-                t.subject.lowercased().contains(q) ||
-                t.id.lowercased().contains(q) ||
-                t.creatorName.lowercased().contains(q) ||
-                t.creatorEmail.lowercased().contains(q) ||
-                t.donVi.lowercased().contains(q) ||
-                t.assignedToName.lowercased().contains(q) ||
-                t.assetName.lowercased().contains(q)
-            }
-        }
-        return result.sorted { $0.effectiveSortTime > $1.effectiveSortTime }
-    }
+    public var filteredTickets: [SupportTicket] { resolveDerivedCache().filtered }
 
     // MARK: - DATE GROUPING HELPER (ĐỒNG BỘ GROUPED BY "Hôm nay", "Hôm qua", "dd/MM/yyyy")
     public func groupedTicketsByDate() -> [(dateGroup: String, tickets: [SupportTicket])] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "dd/MM/yyyy"
 
         let grouped = Dictionary(grouping: filteredTickets) { ticket -> String in
             let tDate = Date(timeIntervalSince1970: Double(ticket.effectiveSortTime) / 1000.0)
@@ -1034,19 +1148,19 @@ public class SupportViewModel: ObservableObject {
             } else if startOfTDate == yesterday {
                 return "Hôm qua"
             } else {
-                return dateFormatter.string(from: tDate)
+                return Self.vnDayFormatter.string(from: tDate)
             }
         }
 
-        // Sort keys: "Hôm nay" first, "Hôm qua" second, then by date descending (newest date first)
+        // Sort keys by newest ticket timestamp in each group (tránh gọi DateFormatter.date(from:) trong comparator)
         let sortedKeys = grouped.keys.sorted { k1, k2 in
             if k1 == "Hôm nay" { return true }
             if k2 == "Hôm nay" { return false }
             if k1 == "Hôm qua" { return true }
             if k2 == "Hôm qua" { return false }
-            let d1 = dateFormatter.date(from: k1) ?? Date.distantPast
-            let d2 = dateFormatter.date(from: k2) ?? Date.distantPast
-            return d1 > d2
+            let t1 = grouped[k1]?.first?.effectiveSortTime ?? 0
+            let t2 = grouped[k2]?.first?.effectiveSortTime ?? 0
+            return t1 > t2
         }
 
         return sortedKeys.map { key in
@@ -1131,12 +1245,9 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    /// Tải vé ngầm tự động (không hiện vòng quay loading spinner, không gián đoạn cuộn trang)
+    /// Tải vé ngầm tự động (dùng chung khóa isFetchingSilent chống chồng chéo)
     public func fetchTicketsSilently() {
-        guard !companyId.isEmpty else { return }
-        Task {
-            await self.executeFetchTickets(showSpinner: false)
-        }
+        fetchTicketsSilent()
     }
 
 
@@ -1183,74 +1294,61 @@ public class SupportViewModel: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = bodyData
 
-        var responseData: Data? = nil
-        var isSuccess = false
+        let activeMonth = self.selectedMonthKey
+        let incParam = (activeMonth == Self.currentVnMonthString()) ? "1" : "0"
+        let currentToken = self.idToken
+        let existingTicketsSnap = showSpinner ? [] : self.rawTickets
 
-        // Ưu tiên truy vấn SQL trực tiếp theo tháng (month=YYYY-MM&includeOpen=1|0) giống 100% Web/Desktop/Android (< 200ms, không bị sót phiếu tháng cũ)
-        let activeMonth = await MainActor.run { self.selectedMonthKey }
-        if activeMonth != "ALL", activeMonth.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
-            let incParam = (activeMonth == Self.currentVnMonthString()) ? "1" : "0"
-            let monthUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=1500&month=\(activeMonth)&includeOpen=\(incParam)"
-            if let monthUrl = URL(string: monthUrlStr) {
-                var monthReq = URLRequest(url: monthUrl)
-                if !idToken.isEmpty {
-                    monthReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-                }
-                if let (mData, mHttp) = await DatabaseHelper.executeSafeRequest(monthReq),
-                   mHttp.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
-                   let docs = json["documents"] as? [[String: Any]] {
-                    let wrappedDocs = docs.map { ["document": $0] }
-                    if let wrappedData = try? JSONSerialization.data(withJSONObject: wrappedDocs) {
-                        responseData = wrappedData
-                        isSuccess = true
+        // Đẩy toàn bộ HTTP decode + JSON parsing + dựng SupportTicket + sort ra luồng nền (không bao giờ block Main Thread)
+        let fetchOutcome: (ok: Bool, mergedTickets: [SupportTicket]) = await Task.detached(priority: .userInitiated) {
+            var docList: [[String: Any]]? = nil
+
+            // Ưu tiên truy vấn SQL trực tiếp theo tháng (month=YYYY-MM&includeOpen=1|0) — parse trực tiếp 1 lần duy nhất
+            if activeMonth != "ALL", activeMonth.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
+                let monthUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=1500&month=\(activeMonth)&includeOpen=\(incParam)"
+                if let monthUrl = URL(string: monthUrlStr) {
+                    var monthReq = URLRequest(url: monthUrl)
+                    if !currentToken.isEmpty {
+                        monthReq.setValue("Bearer \(currentToken)", forHTTPHeaderField: "Authorization")
                     }
-                }
-            }
-        }
-
-        if !isSuccess, let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
-           httpResponse.statusCode == 200 {
-            responseData = data
-            isSuccess = true
-        }
-
-        // Fallback: Nếu runQuery bị lỗi hoặc không có dữ liệu, dùng trực tiếp document listing
-        if !isSuccess || responseData == nil {
-            let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=500"
-            if let listUrl = URL(string: listUrlStr) {
-                var listReq = URLRequest(url: listUrl)
-                if !idToken.isEmpty {
-                    listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-                }
-                if let (lData, lHttp) = await DatabaseHelper.executeSafeRequest(listReq),
-                   lHttp.statusCode == 200 {
-                    if let json = try? JSONSerialization.jsonObject(with: lData) as? [String: Any],
+                    if let (mData, mHttp) = await DatabaseHelper.executeSafeRequest(monthReq),
+                       mHttp.statusCode == 200,
+                       let json = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
                        let docs = json["documents"] as? [[String: Any]] {
-                        let wrappedDocs = docs.map { ["document": $0] }
-                        if let wrappedData = try? JSONSerialization.data(withJSONObject: wrappedDocs) {
-                            responseData = wrappedData
-                            isSuccess = true
-                        }
+                        docList = docs
                     }
                 }
             }
-        }
 
-        guard isSuccess, let data = responseData,
-              let results = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            await MainActor.run {
-                if showSpinner {
-                    self.isLoading = false
-                    self.errorMessage = "Không thể tải danh sách phiếu hỗ trợ"
+            if docList == nil, let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
+               httpResponse.statusCode == 200,
+               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                docList = arr.compactMap { $0["document"] as? [String: Any] }
+            }
+
+            // Fallback: document listing
+            if docList == nil {
+                let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/support_tickets?pageSize=500"
+                if let listUrl = URL(string: listUrlStr) {
+                    var listReq = URLRequest(url: listUrl)
+                    if !currentToken.isEmpty {
+                        listReq.setValue("Bearer \(currentToken)", forHTTPHeaderField: "Authorization")
+                    }
+                    if let (lData, lHttp) = await DatabaseHelper.executeSafeRequest(listReq),
+                       lHttp.statusCode == 200,
+                       let json = try? JSONSerialization.jsonObject(with: lData) as? [String: Any],
+                       let docs = json["documents"] as? [[String: Any]] {
+                        docList = docs
+                    }
                 }
             }
-            return
-        }
 
-            let parsed: [SupportTicket] = results.compactMap { item in
-                guard let doc = item["document"] as? [String: Any],
-                      let name = doc["name"] as? String,
+            guard let documents = docList else {
+                return (false, [])
+            }
+
+            let parsed: [SupportTicket] = documents.compactMap { doc in
+                guard let name = doc["name"] as? String,
                       let fields = doc["fields"] as? [String: Any] else { return nil }
                 let id = name.components(separatedBy: "/").last ?? ""
 
@@ -1623,46 +1721,53 @@ public class SupportViewModel: ObservableObject {
                 )
             }
 
-            let sortedTickets = parsed.sorted { $0.lastMessageAt.coerceAtLeast($0.createdAt) > $1.lastMessageAt.coerceAtLeast($1.createdAt) }
-            await MainActor.run {
-                if showSpinner {
-                    self.rawTickets = sortedTickets
-                } else {
-                    var ticketMap = [String: SupportTicket]()
-                    for t in self.rawTickets {
-                        ticketMap[t.id] = t
-                    }
-                    for t in sortedTickets {
-                        ticketMap[t.id] = t
-                    }
-                    self.rawTickets = Array(ticketMap.values).sorted {
-                        $0.lastMessageAt.coerceAtLeast($0.createdAt) > $1.lastMessageAt.coerceAtLeast($1.createdAt)
-                    }
+            let finalSorted: [SupportTicket]
+            if showSpinner || existingTicketsSnap.isEmpty {
+                finalSorted = parsed.sorted { $0.lastMessageAt.coerceAtLeast($0.createdAt) > $1.lastMessageAt.coerceAtLeast($1.createdAt) }
+            } else {
+                var ticketMap = [String: SupportTicket](minimumCapacity: existingTicketsSnap.count + parsed.count)
+                for t in existingTicketsSnap { ticketMap[t.id] = t }
+                for t in parsed { ticketMap[t.id] = t }
+                finalSorted = Array(ticketMap.values).sorted {
+                    $0.lastMessageAt.coerceAtLeast($0.createdAt) > $1.lastMessageAt.coerceAtLeast($1.createdAt)
                 }
-                if showSpinner {
-                    self.isLoading = false
-                }
-                VoiceNotificationHelper.shared.processTicketUpdates(tickets: self.rawTickets, currentUser: self.user)
-                VoiceNotificationHelper.shared.syncAdminConfig(companyId: self.companyId, idToken: self.idToken)
+            }
+            return (true, finalSorted)
+        }.value
 
-                // Tự động dừng chạy ngầm GPS trên iOS nếu ticket đang đi bị hủy/đóng/hoàn thành/chuyển từ xa/chuyển KTV
-                let activeId = IosTripTrackingManager.shared.activeTicketId
-                if !activeId.isEmpty,
-                   let tkNow = self.rawTickets.first(where: { $0.id == activeId }) {
-                    let stUp = tkNow.status.uppercased()
-                    let methodUp = tkNow.handlingMethod.uppercased()
-                    let sanitizedKey = self.user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
-                    let isCo = tkNow.coTechnicians.contains { $0.email.lowercased() == self.user.email.lowercased() }
-                    let trSt = (isCo ? (tkNow.collaboratorTrackings[sanitizedKey]?.status ?? "IDLE") : (tkNow.tracking?.status ?? "IDLE")).uppercased()
-                    let isAssignedAway = !isCo && !tkNow.assignedToEmail.isEmpty && tkNow.assignedToEmail.lowercased() != self.user.email.lowercased()
-                    if ["CLOSED", "RESOLVED", "CANCELLED", "CANCELED"].contains(stUp) || (!isCo && methodUp == "REMOTE") || isAssignedAway || ["IDLE", "ARRIVED", "COMPLETED"].contains(trSt) || trSt.contains("CANCEL") {
-                        IosTripTrackingManager.shared.stop()
-                    }
-                }
+        guard fetchOutcome.ok else {
+            if showSpinner {
+                self.isLoading = false
+                self.errorMessage = "Không thể tải danh sách phiếu hỗ trợ"
+            }
+            return
+        }
 
-                // Đánh giá 5★ tự động sau 24h do Server tập trung xử lý (không chạy phía client để tránh ghi đè / spam chat)
+        let finalTickets = fetchOutcome.mergedTickets
+        if self.rawTickets != finalTickets {
+            self.rawTickets = finalTickets
+            self.ticketsRevision &+= 1
+        }
+        if showSpinner {
+            self.isLoading = false
+        }
+        VoiceNotificationHelper.shared.processTicketUpdates(tickets: self.rawTickets, currentUser: self.user)
+
+        // Tự động dừng chạy ngầm GPS trên iOS nếu ticket đang đi bị hủy/đóng/hoàn thành/chuyển từ xa/chuyển KTV
+        let activeId = IosTripTrackingManager.shared.activeTicketId
+        if !activeId.isEmpty,
+           let tkNow = self.rawTickets.first(where: { $0.id == activeId }) {
+            let stUp = tkNow.status.uppercased()
+            let methodUp = tkNow.handlingMethod.uppercased()
+            let sanitizedKey = self.user.email.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+            let isCo = tkNow.coTechnicians.contains { $0.email.lowercased() == self.user.email.lowercased() }
+            let trSt = (isCo ? (tkNow.collaboratorTrackings[sanitizedKey]?.status ?? "IDLE") : (tkNow.tracking?.status ?? "IDLE")).uppercased()
+            let isAssignedAway = !isCo && !tkNow.assignedToEmail.isEmpty && tkNow.assignedToEmail.lowercased() != self.user.email.lowercased()
+            if ["CLOSED", "RESOLVED", "CANCELLED", "CANCELED"].contains(stUp) || (!isCo && methodUp == "REMOTE") || isAssignedAway || ["IDLE", "ARRIVED", "COMPLETED"].contains(trSt) || trSt.contains("CANCEL") {
+                IosTripTrackingManager.shared.stop()
             }
         }
+    }
 
     // MARK: - CREATE TICKET
     public func createTicket(
@@ -2005,7 +2110,9 @@ public class SupportViewModel: ObservableObject {
             }
 
             await MainActor.run {
-                self.messages = sortedMsgs
+                if self.messages != sortedMsgs {
+                    self.messages = sortedMsgs
+                }
             }
         }
     }

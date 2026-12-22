@@ -407,7 +407,6 @@ public struct TicketItemView: View {
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(isOpen ? Color.appCardBorder : Color.appDivider, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(isOpen ? 0.04 : 0.01), radius: 2, y: 1)
         }
         .buttonStyle(PlainButtonStyle())
     }

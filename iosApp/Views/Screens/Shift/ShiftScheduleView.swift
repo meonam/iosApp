@@ -625,7 +625,7 @@ public struct ShiftScheduleView: View {
         let labels = viewModel.shortDateLabels
 
         return ScrollView([.horizontal, .vertical]) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 // HEADER ROW
                 HStack(spacing: 0) {
                     headerCell("MNV", width: 72)

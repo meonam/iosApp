@@ -17,7 +17,14 @@ public struct StaffSupportView: View {
     @State private var selectedTrackingTicket: SupportTicket? = nil
 
     @Environment(\.scenePhase) private var scenePhase
-    private let autoRefreshTimer = Timer.publish(every: 6.0, on: .main, in: .common).autoconnect()
+    // Chỉ dùng timer dự phòng 30s khi SSE tạm ngắt (tránh bão tải mỗi 6s gây lag)
+    private let autoRefreshTimer = Timer.publish(every: 30.0, on: .main, in: .common).autoconnect()
+
+    private static let cachedDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM/yyyy"
+        return f
+    }()
 
     public init(
         authViewModel: AuthViewModel,
@@ -101,16 +108,15 @@ public struct StaffSupportView: View {
         }
     }
 
-    // Date grouping (Ngày mới nhất hiển thị phía trên)
+    // Date grouping (Ngày mới nhất hiển thị phía trên — tái sử dụng static DateFormatter & không parse ngày trong .sorted)
     private var groupedTickets: [(String, [SupportTicket])] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
 
         let sorted = visibleTickets.sorted { $0.createdAt > $1.createdAt }
         var dict: [String: [SupportTicket]] = [:]
+        var keyOrder: [String] = []
 
         for ticket in sorted {
             let tDate = Date(timeIntervalSince1970: TimeInterval(ticket.createdAt) / 1000)
@@ -122,30 +128,18 @@ public struct StaffSupportView: View {
             } else if start == yesterday {
                 groupKey = "Hôm qua"
             } else {
-                groupKey = formatter.string(from: tDate)
+                groupKey = Self.cachedDayFormatter.string(from: tDate)
             }
 
             if dict[groupKey] == nil {
                 dict[groupKey] = []
+                keyOrder.append(groupKey)
             }
             dict[groupKey]?.append(ticket)
         }
 
-        // Sắp xếp nhóm: Hôm nay -> Hôm qua -> dd/MM/yyyy mới nhất đến cũ hơn
-        let sortedKeys = dict.keys.sorted { k1, k2 in
-            if k1 == "Hôm nay" { return true }
-            if k2 == "Hôm nay" { return false }
-            if k1 == "Hôm qua" { return true }
-            if k2 == "Hôm qua" { return false }
-            let d1 = formatter.date(from: k1) ?? Date.distantPast
-            let d2 = formatter.date(from: k2) ?? Date.distantPast
-            return d1 > d2
-        }
-
-        return sortedKeys.map { key in
-            let sortedTickets = (dict[key] ?? []).sorted { $0.createdAt > $1.createdAt }
-            return (key, sortedTickets)
-        }
+        // Vì `sorted` đã sắp giảm dần theo createdAt nên `keyOrder` đã đúng thứ tự từ mới nhất đến cũ nhất
+        return keyOrder.map { key in (key, dict[key] ?? []) }
     }
 
     public var body: some View {
@@ -188,7 +182,7 @@ public struct StaffSupportView: View {
             supportVM.fetchTickets()
         }
         .onReceive(autoRefreshTimer) { _ in
-            if scenePhase == .active {
+            if scenePhase == .active && !SseRealtimeClient.shared.isConnected {
                 supportVM.fetchTicketsSilently()
             }
         }

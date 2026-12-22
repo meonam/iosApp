@@ -323,9 +323,11 @@ public struct DeviceListView: View {
                                         deviceItemCard(dev, index: index)
                                     }
                                 case .deptThenUnit:
-                                    // PHÒNG BAN ➔ ĐƠN VỊ
-                                    ForEach(Array(viewModel.groupedDeptThenUnit.keys.sorted()), id: \.self) { dept in
-                                        let unitMap = viewModel.groupedDeptThenUnit[dept] ?? [:]
+                                    // PHÒNG BAN ➔ ĐƠN VỊ (tính 1 lần duy nhất ngoài ForEach — tránh O(D * N log N) gây đơ khi tìm kiếm)
+                                    let deptGroups = viewModel.groupedDeptThenUnit
+                                    let sortedDepts = deptGroups.keys.sorted()
+                                    ForEach(sortedDepts, id: \.self) { dept in
+                                        let unitMap = deptGroups[dept] ?? [:]
                                         let totalInDept = unitMap.values.reduce(0) { $0 + $1.count }
                                         let isL1Expanded = viewModel.searchQuery.isEmpty ? viewModel.expandedLevel1.contains(dept) : true
 
@@ -376,9 +378,11 @@ public struct DeviceListView: View {
                                         }
                                     }
                                 case .unitThenDept:
-                                    // ĐƠN VỊ ➔ PHÒNG BAN
-                                    ForEach(Array(viewModel.groupedUnitThenDept.keys.sorted()), id: \.self) { unit in
-                                        let deptMap = viewModel.groupedUnitThenDept[unit] ?? [:]
+                                    // ĐƠN VỊ ➔ PHÒNG BAN (tính 1 lần duy nhất ngoài ForEach)
+                                    let unitGroups = viewModel.groupedUnitThenDept
+                                    let sortedUnits = unitGroups.keys.sorted()
+                                    ForEach(sortedUnits, id: \.self) { unit in
+                                        let deptMap = unitGroups[unit] ?? [:]
                                         let totalInUnit = deptMap.values.reduce(0) { $0 + $1.count }
                                         let isL1Expanded = viewModel.searchQuery.isEmpty ? viewModel.expandedLevel1.contains(unit) : true
 

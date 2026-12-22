@@ -90,7 +90,7 @@ public class IncomingCallManager: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] notif in
             guard let self = self, self.isListening else { return }
-            let col = (notif.userInfo?["collection"] as? String ?? "").lowercased()
+            let col = ((notif.userInfo?["collectionPath"] as? String) ?? (notif.userInfo?["collection"] as? String) ?? "").lowercased()
             if col.contains("calls") {
                 self.lastPollTimestamp = Date().timeIntervalSince1970
                 self.pollIncomingCalls()

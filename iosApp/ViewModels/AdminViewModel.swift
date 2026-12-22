@@ -82,38 +82,43 @@ public class AdminViewModel: ObservableObject {
         Task {
             let comp = (self.companyId.isEmpty ? "SGCOOP" : self.companyId).uppercased()
             let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            var loadedItems: [[String: Any]] = []
-            var page = 1
-            var totalPages = 1
-            var apiSucceeded = false
+            let tok = self.idToken
 
-            repeat {
-                let apiUrlStr = "\(base)/api/companies/\(comp)/org/users?page=\(page)&limit=200"
-                guard let apiUrl = URL(string: apiUrlStr) else { break }
-                var apiReq = URLRequest(url: apiUrl)
-                apiReq.httpMethod = "GET"
-                apiReq.addValue("application/json", forHTTPHeaderField: "Accept")
-                if !idToken.isEmpty {
-                    apiReq.addValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-                }
-                if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
-                   resp.statusCode == 200,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   (json["success"] as? Bool) == true,
-                   let usersArr = json["users"] as? [[String: Any]] {
-                    apiSucceeded = true
-                    loadedItems.append(contentsOf: usersArr)
-                    totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
-                    if usersArr.isEmpty { break }
-                    page += 1
-                } else {
-                    break
-                }
-            } while page <= totalPages && page <= 20
+            // Đẩy toàn bộ vòng lặp tải 20 trang + JSONSerialization ra luồng nền (không bao giờ chặn Main Thread)
+            let (apiSucceeded, loadedItems): (Bool, [[String: Any]]) = await Task.detached(priority: .userInitiated) {
+                var items: [[String: Any]] = []
+                var page = 1
+                var totalPages = 1
+                var ok = false
+                repeat {
+                    let apiUrlStr = "\(base)/api/companies/\(comp)/org/users?page=\(page)&limit=200"
+                    guard let apiUrl = URL(string: apiUrlStr) else { break }
+                    var apiReq = URLRequest(url: apiUrl)
+                    apiReq.httpMethod = "GET"
+                    apiReq.addValue("application/json", forHTTPHeaderField: "Accept")
+                    if !tok.isEmpty {
+                        apiReq.addValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+                    }
+                    if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+                       resp.statusCode == 200,
+                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       (json["success"] as? Bool) == true,
+                       let usersArr = json["users"] as? [[String: Any]] {
+                        ok = true
+                        items.append(contentsOf: usersArr)
+                        totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
+                        if usersArr.isEmpty { break }
+                        page += 1
+                    } else {
+                        break
+                    }
+                } while page <= totalPages && page <= 20
+                return (ok, items)
+            }.value
 
             if apiSucceeded {
                 let parsed = parseOrgUsers(from: loadedItems)
-                if !parsed.isEmpty || self.allUsers.isEmpty {
+                if (!parsed.isEmpty || self.allUsers.isEmpty) && self.allUsers != parsed {
                     self.allUsers = parsed
                 }
                 self.isLoading = false

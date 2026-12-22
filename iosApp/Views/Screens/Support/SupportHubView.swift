@@ -24,7 +24,8 @@ public struct SupportHubView: View {
     var onOpenRatingReport: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
-    private let autoRefreshTimer = Timer.publish(every: 6.0, on: .main, in: .common).autoconnect()
+    // Chỉ dùng timer dự phòng 30s khi SSE tạm ngắt (khi SSE ổn định server đẩy realtime <0.3s, tránh tải 1.500 phiếu mỗi 6s gây lag)
+    private let autoRefreshTimer = Timer.publish(every: 30.0, on: .main, in: .common).autoconnect()
 
     // Dialog & Sheet States
     @State private var activeSheet: SupportHubActiveSheet? = nil
@@ -69,7 +70,7 @@ public struct SupportHubView: View {
     }
 
     private var groupedTickets: [(key: String, tickets: [SupportTicket])] {
-        let filtered = viewModel.filteredTickets.sorted { $0.effectiveSortTime > $1.effectiveSortTime }
+        let filtered = viewModel.filteredTickets
         var groups: [String: [SupportTicket]] = [:]
         var keyOrder: [String] = []
         for t in filtered {
@@ -137,7 +138,7 @@ public struct SupportHubView: View {
             }
         }
         .onReceive(autoRefreshTimer) { _ in
-            if scenePhase == .active {
+            if scenePhase == .active && !SseRealtimeClient.shared.isConnected {
                 viewModel.fetchTicketsSilently()
             }
         }

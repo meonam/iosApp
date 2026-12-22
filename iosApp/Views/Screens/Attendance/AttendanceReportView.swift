@@ -141,22 +141,30 @@ public struct AttendanceReportView: View {
         )
     }
 
-    private func formatCurrency(_ value: Double) -> String {
+    private static let currencyFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.groupingSeparator = "."
-        let numStr = f.string(from: NSNumber(value: value)) ?? "\(Int(value))"
-        return "\(numStr) VNĐ"
-    }
+        return f
+    }()
 
-    private func formatDistanceKm(_ km: Double) -> String {
+    private static let distanceFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.minimumFractionDigits = 1
         f.maximumFractionDigits = 1
         f.decimalSeparator = ","
         f.groupingSeparator = "."
-        let s = f.string(from: NSNumber(value: km)) ?? String(format: "%.1f", km)
+        return f
+    }()
+
+    private func formatCurrency(_ value: Double) -> String {
+        let numStr = Self.currencyFormatter.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+        return "\(numStr) VNĐ"
+    }
+
+    private func formatDistanceKm(_ km: Double) -> String {
+        let s = Self.distanceFormatter.string(from: NSNumber(value: km)) ?? String(format: "%.1f", km)
         return "\(s) km"
     }
 
@@ -398,7 +406,7 @@ public struct AttendanceReportView: View {
     // MARK: - 3. TAB 1: BÁO CÁO CHẤM CÔNG (ĐỒNG BỘ 1:1 SCREENSHOT media_1790506882715.png)
     private var attendanceTabView: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            LazyVStack(spacing: 12) {
                 // Personal Mode Banner if not manager
                 if !canViewAllReports {
                     HStack(spacing: 8) {
@@ -693,7 +701,7 @@ public struct AttendanceReportView: View {
     // MARK: - 4. TAB 2: QUYẾT TOÁN CÔNG TÁC PHÍ (ĐỒNG BỘ 1:1 ANDROID LINES 932-1375)
     private var expenseTabView: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            LazyVStack(spacing: 12) {
                 // Personal Mode Banner if regular staff
                 if !canViewAllReports {
                     HStack(spacing: 8) {

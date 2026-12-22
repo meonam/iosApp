@@ -984,7 +984,9 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         // Lần đầu mở app: Ghi nhận tất cả các vé hiện có để tránh đọc dồn lịch sử xa xưa
         if isFirstFetch && !tickets.isEmpty {
             isFirstFetch = false
-            for t in tickets {
+            let notifyNewTicketEnabled = UserDefaults.standard.object(forKey: "key_notify_new_support_ticket") as? Bool ?? true
+
+        for t in tickets {
                 seenTicketIds.insert(t.id)
                 let effAssign = t.assignedAt > 0 ? (t.assignedAt < 10_000_000_000 ? t.assignedAt * 1000 : t.assignedAt) : t.createdAt
                 if effAssign > 0 {
@@ -1001,6 +1003,8 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             }
             return
         }
+
+        let notifyNewTicketEnabled = UserDefaults.standard.object(forKey: "key_notify_new_support_ticket") as? Bool ?? true
 
         for t in tickets {
             // Không xử lý ticket bị hủy hoặc bị từ chối
@@ -1023,8 +1027,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
             if !seenTicketIds.contains(t.id) {
                 seenTicketIds.insert(t.id)
-                let notifyEnabled = UserDefaults.standard.object(forKey: "key_notify_new_support_ticket") as? Bool ?? true
-                if !isDispatched && !t.isDispatchedOrHandled() && isCreatedAfterStart && isNotSelf && (currentUser.isHelpDesk || currentUser.isAdmin) && t.status.uppercased() == "OPEN" && !t.isClosed && !t.isResolved && notifyEnabled {
+                if !isDispatched && !t.isDispatchedOrHandled() && isCreatedAfterStart && isNotSelf && (currentUser.isHelpDesk || currentUser.isAdmin) && t.status.uppercased() == "OPEN" && !t.isClosed && !t.isResolved && notifyNewTicketEnabled {
                     notifyNewSupportRequest(ticketId: t.id, donViName: effectiveDonVi, subject: t.subject, source: t.source)
                 }
             }

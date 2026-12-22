@@ -302,7 +302,7 @@ public struct EmployeeKpiReportView: View {
                         Spacer()
                     } else {
                         ScrollView {
-                            VStack(spacing: 10) {
+                            LazyVStack(spacing: 10) {
                                 // Snapshot / Live Banner
                                 HStack(spacing: 8) {
                                     Image(systemName: isLockedSnapshot ? "lock.fill" : "chart.line.uptrend.xyaxis")
@@ -589,11 +589,24 @@ public struct EmployeeKpiReportView: View {
         }
     }
 
-    private func formatCurrency(_ value: Double) -> String {
+    private static let kpiCurrencyFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.groupingSeparator = "."
-        return "\(f.string(from: NSNumber(value: Int64(value.rounded()))) ?? "\(Int64(value))") đ"
+        return f
+    }()
+
+    private static let vnMonthFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+        f.dateFormat = "yyyy-MM"
+        return f
+    }()
+
+    private func formatCurrency(_ value: Double) -> String {
+        return "\(Self.kpiCurrencyFormatter.string(from: NSNumber(value: Int64(value.rounded()))) ?? "\(Int64(value))") đ"
     }
 
     // MARK: - DATA LOADER (SNAPSHOT FIRST -> LIVE 21-INDICATOR CALCULATION)
@@ -613,12 +626,7 @@ public struct EmployeeKpiReportView: View {
     }
 
     private func formatVnMonth(_ ms: Int64) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
-        f.dateFormat = "yyyy-MM"
-        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
+        return Self.vnMonthFormatter.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
     }
 
     private func isStaffRole(_ role: String) -> Bool {
