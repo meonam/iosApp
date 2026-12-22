@@ -551,9 +551,10 @@ public struct SupportRatingReportView: View {
                                         parsedCoTechs.append(CoTechnician(
                                             email: ce,
                                             name: DatabaseHelper.getString(mf["name"] as? [String: Any]),
+                                            phone: DatabaseHelper.getString(mf["phone"] as? [String: Any]),
                                             role: DatabaseHelper.getString(mf["role"] as? [String: Any]),
-                                            addedAt: DatabaseHelper.getInt64(mf["addedAt"] as? [String: Any]),
-                                            addedBy: DatabaseHelper.getString(mf["addedBy"] as? [String: Any])
+                                            assignedAt: DatabaseHelper.getInt64(mf["assignedAt"] as? [String: Any]),
+                                            assignedBy: DatabaseHelper.getString(mf["assignedBy"] as? [String: Any])
                                         ))
                                     }
                                 }
@@ -580,6 +581,7 @@ public struct SupportRatingReportView: View {
                             assignedToEmail: assignedEmail,
                             assignedToName: assignedName,
                             assignedAt: DatabaseHelper.getInt64(fields["assignedAt"] as? [String: Any]),
+                            coTechnicians: parsedCoTechs,
                             isAcknowledged: DatabaseHelper.getBool(fields["isAcknowledged"] as? [String: Any]),
                             acknowledgedAt: DatabaseHelper.getInt64(fields["acknowledgedAt"] as? [String: Any]),
                             helpdeskAcknowledgedAt: DatabaseHelper.getInt64(fields["helpdeskAcknowledgedAt"] as? [String: Any]),
@@ -594,8 +596,7 @@ public struct SupportRatingReportView: View {
                             reopenCount: DatabaseHelper.getInt(fields["reopenCount"] as? [String: Any]),
                             isQualityPassed: DatabaseHelper.getBool(fields["isQualityPassed"] as? [String: Any], defaultValue: true),
                             isInvalid: DatabaseHelper.getBool(fields["isInvalid"] as? [String: Any]),
-                            invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any]),
-                            coTechnicians: parsedCoTechs
+                            invalidReason: DatabaseHelper.getString(fields["invalidReason"] as? [String: Any])
                         )
                         loaded.append(t)
                     }
