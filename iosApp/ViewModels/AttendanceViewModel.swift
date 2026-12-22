@@ -1886,13 +1886,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     if !foundCode.isEmpty {
                         self.scheduledShiftLabel = ShiftCode.label(foundCode)
                         switch foundCode {
-                        case ShiftCode.SANG:
+                        case ShiftCode.SANG, ShiftCode.SANG_LE, "S-LE", "S-LỄ":
                             self.selectedShiftType = "SHIFT_1"
                             self.isScheduledOffDay = false
-                        case ShiftCode.CHIEU:
+                        case ShiftCode.CHIEU, ShiftCode.CHIEU_LE, "C-LE", "C-LỄ":
                             self.selectedShiftType = "SHIFT_2"
                             self.isScheduledOffDay = false
-                        case ShiftCode.HANH_CHANH, ShiftCode.CONG_TAC, ShiftCode.HOP:
+                        case ShiftCode.HANH_CHANH, ShiftCode.HANH_CHANH_LE, "HC-LE", "HC-LỄ", ShiftCode.CONG_TAC, ShiftCode.HOP:
                             self.selectedShiftType = "HC"
                             self.isScheduledOffDay = false
                             if foundCode == ShiftCode.CONG_TAC {
@@ -2349,11 +2349,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         // Tự động nhận diện làm ngoài lịch / tăng ca
         let isDiff: Bool = {
             switch selectedShiftType {
-            case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "CA1"].contains(upperScheduled)
-            case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CA2"].contains(upperScheduled)
+            case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "SL", "S-LE", "S-LỄ", "CA1"].contains(upperScheduled)
+            case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CL", "C-LE", "C-LỄ", "CA2"].contains(upperScheduled)
             case "NIGHT", "SHIFT_3": return !upperScheduled.isEmpty && !["TR", "T", "CA3"].contains(upperScheduled)
             case "T7": return !upperScheduled.isEmpty && !["T7", "SANG_T7", "SAT"].contains(upperScheduled)
-            case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "CT", "H", "HOP"].contains(upperScheduled)
+            case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "HCL", "HC-LE", "HC-LỄ", "CT", "H", "HOP"].contains(upperScheduled)
             default: return false
             }
         }()

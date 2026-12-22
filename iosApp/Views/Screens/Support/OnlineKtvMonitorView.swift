@@ -500,9 +500,9 @@ public struct OnlineKtvMonitorView: View {
             case "ON_SHIFT":
                 matchStatus = !t.isScheduledOff && !t.todayShiftCode.isEmpty
             case "SHIFT_S":
-                matchStatus = t.todayShiftCode.uppercased() == "S"
+                matchStatus = ["S", "SL", "S-LE", "S-LỄ"].contains(t.todayShiftCode.uppercased())
             case "SHIFT_C":
-                matchStatus = t.todayShiftCode.uppercased() == "C"
+                matchStatus = ["C", "CL", "C-LE", "C-LỄ"].contains(t.todayShiftCode.uppercased())
             case "OFF_DUTY":
                 matchStatus = t.isScheduledOff
             case "VIOLATION":
@@ -1372,6 +1372,9 @@ public struct OnlineKtvMonitorView: View {
         case "S": return ("Ca 1 (\(s1.inTime)-\(s1.outTime))", Color(hex: "#FEF3C7"), Color(hex: "#B45309"))
         case "C": return ("Ca 2 (\(s2.inTime)-\(s2.outTime))", Color(hex: "#E0F2FE"), Color(hex: "#0284C7"))
         case "HC": return ("Hành chính (\(hc.inTime)-\(hc.outTime))", Color(hex: "#F3E8FF"), Color(hex: "#7E22CE"))
+        case "SL", "S-LE", "S-LỄ": return ("S-Lễ (\(s1.inTime)-\(s1.outTime))", Color(hex: "#FFE4E6"), Color(hex: "#BE123C"))
+        case "CL", "C-LE", "C-LỄ": return ("C-Lễ (\(s2.inTime)-\(s2.outTime))", Color(hex: "#EDE9FE"), Color(hex: "#6D28D9"))
+        case "HCL", "HC-LE", "HC-LỄ": return ("HC-Lễ (\(hc.inTime)-\(hc.outTime))", Color(hex: "#CCFBF1"), Color(hex: "#0F766E"))
         case "TR": return ("Ca Trực (\(night.inTime)-\(night.outTime))", Color(hex: "#FFEDD5"), Color(hex: "#C2410C"))
         case "CT": return ("Công tác", Color(hex: "#E0E7FF"), Color(hex: "#4338CA"))
         case "OFF", "NC": return ("Nghỉ Ca", Color(hex: "#F1F5F9"), Color(hex: "#64748B"))
@@ -1604,6 +1607,9 @@ struct AssignShiftSheet: View {
                         ("S", "Ca Sáng (\(s1.inTime) - \(s1.outTime))", Color(hex: "#FEF3C7"), Color(hex: "#B45309")),
                         ("C", "Ca Chiều (\(s2.inTime) - \(s2.outTime))", Color(hex: "#E0F2FE"), Color(hex: "#0284C7")),
                         ("HC", "Ca Hành Chính (\(hc.inTime) - \(hc.outTime))", Color(hex: "#F3E8FF"), Color(hex: "#7E22CE")),
+                        ("SL", "🎉 S-Lễ (\(s1.inTime) - \(s1.outTime))", Color(hex: "#FFE4E6"), Color(hex: "#BE123C")),
+                        ("CL", "🎉 C-Lễ (\(s2.inTime) - \(s2.outTime))", Color(hex: "#EDE9FE"), Color(hex: "#6D28D9")),
+                        ("HCL", "🎉 HC-Lễ (\(hc.inTime) - \(hc.outTime))", Color(hex: "#CCFBF1"), Color(hex: "#0F766E")),
                         ("TR", "Ca Trực đêm (\(night.inTime) - \(night.outTime))", Color(hex: "#FFEDD5"), Color(hex: "#C2410C")),
                         ("CT", "Ca Công Tác (CT)", Color(hex: "#E0E7FF"), Color(hex: "#4338CA")),
                         ("NC", "Nghỉ Ca (NC)", Color(hex: "#F1F5F9"), Color(hex: "#64748B")),

@@ -56,15 +56,18 @@ public struct ShiftScheduleView: View {
 
     // Màu mã ca làm việc chuẩn 1:1 theo Android
     private func shiftColor(for code: String) -> Color {
-        switch code.uppercased() {
+        switch code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
         case "S": return Color(hex: "#1565C0")        // Sáng - Blue
         case "C": return Color(hex: "#E65100")        // Chiều - Orange
         case "HC": return Color(hex: "#00695C")       // Hành chính - Teal
+        case "SL", "S-LE", "S-LỄ", "S_LE": return Color(hex: "#BE123C")  // S-Lễ - Crimson
+        case "CL", "C-LE", "C-LỄ", "C_LE": return Color(hex: "#6D28D9")  // C-Lễ - Violet
+        case "HCL", "HC-LE", "HC-LỄ", "HC_LE": return Color(hex: "#0F766E") // HC-Lễ - Dark Teal
         case "T7": return Color(hex: "#EC4899")       // Sáng T7 - Hồng cánh sen
         case "TR": return Color(hex: "#C62828")       // Trực - Red
         case "NC": return Color(hex: "#757575")       // Nghỉ ca - Gray
         case "P": return Color(hex: "#2E7D32")        // Phép - Green
-        case "NL": return Color(hex: "#AD1457")       // Nghỉ lễ - Deep Pink
+        case "NL", "LE": return Color(hex: "#AD1457") // Nghỉ lễ - Deep Pink
         case "NM": return Color(hex: "#00838F")       // Nghỉ mát - Cyan
         case "CT": return Color(hex: "#6A1B9A")       // Công tác - Purple
         case "H": return Color(hex: "#F9A825")        // Họp - Amber
@@ -804,10 +807,11 @@ public struct ShiftScheduleView: View {
                             .foregroundColor(Color(hex: "#94A3B8"))
                     }
                 } else {
-                    Text(code)
-                        .font(.system(size: otHours > 0 ? 10 : 12, weight: .black))
+                    Text(ShiftCode.shortLabel(code))
+                        .font(.system(size: (otHours > 0 || ShiftCode.isHolidayWork(code)) ? 9.5 : 12, weight: .black))
                         .foregroundColor(.white)
-                        .padding(.horizontal, 6)
+                        .lineLimit(1)
+                        .padding(.horizontal, 5)
                         .padding(.vertical, otHours > 0 ? 1.5 : 3)
                         .background(shiftColor(for: code))
                         .cornerRadius(6)
@@ -966,7 +970,12 @@ public struct ShiftScheduleView: View {
                 // Danh sách ca Onsite (bắt buộc chọn siêu thị cụ thể) + các mã ca chuẩn
                 ScrollView {
                     VStack(spacing: 8) {
-                        ForEach([("S", "S-Onsite (Sáng tại Siêu thị)"), ("C", "C-Onsite (Chiều tại Siêu thị)")], id: \.0) { item in
+                        ForEach([
+                            ("S", "S-Onsite (Sáng tại Siêu thị)"),
+                            ("C", "C-Onsite (Chiều tại Siêu thị)"),
+                            ("SL", "S-Lễ Onsite (Sáng Lễ tại Siêu thị)"),
+                            ("CL", "C-Lễ Onsite (Chiều Lễ tại Siêu thị)")
+                        ], id: \.0) { item in
                             let baseCode = item.0
                             let titleTxt = item.1
                             let isSelOnsite = (cell.currentCode == baseCode && !currentOnsiteUnit.isEmpty)
@@ -975,11 +984,11 @@ public struct ShiftScheduleView: View {
                                 pendingOnsiteBaseCode = baseCode
                             }) {
                                 HStack(spacing: 12) {
-                                    Text("\(baseCode)-OS")
-                                        .font(.system(size: 11.5, weight: .black))
+                                    Text("\(ShiftCode.shortLabel(baseCode))-OS")
+                                        .font(.system(size: 10.5, weight: .black))
                                         .foregroundColor(.white)
-                                        .frame(width: 44, height: 32)
-                                        .background(Color(hex: "#0D9488"))
+                                        .frame(width: 52, height: 32)
+                                        .background(ShiftCode.isHolidayWork(baseCode) ? shiftColor(for: baseCode) : Color(hex: "#0D9488"))
                                         .cornerRadius(6)
 
                                     VStack(alignment: .leading, spacing: 2) {
@@ -1015,10 +1024,11 @@ public struct ShiftScheduleView: View {
                                 showingEditSheet = false
                             }) {
                                 HStack(spacing: 12) {
-                                    Text(code)
-                                        .font(.system(size: 13, weight: .black))
+                                    Text(ShiftCode.shortLabel(code))
+                                        .font(.system(size: 11.5, weight: .black))
                                         .foregroundColor(.white)
-                                        .frame(width: 38, height: 32)
+                                        .frame(minWidth: 46, minHeight: 32)
+                                        .padding(.horizontal, 4)
                                         .background(shiftColor(for: code))
                                         .cornerRadius(6)
 
