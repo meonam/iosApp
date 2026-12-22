@@ -678,7 +678,7 @@ public struct MainContainerView: View {
 
             if canShowAttendanceTab {
                 bottomNavItem(
-                    title: "Chấm công",
+                    title: "Điểm danh",
                     icon: "clock.fill",
                     isSelected: currentDestination == .attendance
                 ) {
