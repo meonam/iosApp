@@ -257,12 +257,12 @@ public struct AttendanceCheckInView: View {
 
     private var scheduledPrimaryShift: String? {
         switch viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-        case "HC", "HCL", "HC-LE", "HC-LỄ", "H", "HOP": return "HC"
+        case "HC", "H", "HOP": return "HC"
         case "T7": return "T7"
-        case "S", "SL", "S-LE", "S-LỄ": return "SHIFT_1"
-        case "C", "CL", "C-LE", "C-LỄ": return "SHIFT_2"
+        case "S": return "SHIFT_1"
+        case "C": return "SHIFT_2"
         case "TR": return "NIGHT"
-        // Ngày Công tác (CT): trả nil để KTV check-in tự do bất kỳ ca nào
+        // Ngày Công tác (CT) hoặc ca Lễ OT (SL/CL/HCL): trả nil (SL/CL/HCL khóa chấm công giống NC, chỉ mở khi duyệt OT)
         default: return nil
         }
     }
@@ -336,10 +336,16 @@ public struct AttendanceCheckInView: View {
         let isOnDutyNow = viewModel.todayRecord?.isCheckedIn == true && viewModel.todayRecord?.isCheckedOut != true
         if isOnDutyNow { return "Bạn đang trong ca \(viewModel.selectedShiftType), vui lòng Tan ca trước." }
         if viewModel.isScheduledOffDay && !effectiveExtraDutyOn {
+            let isHol = ShiftCode.isHolidayWork(viewModel.scheduledShiftCode)
+            let shortCode = ShiftCode.shortLabel(viewModel.scheduledShiftCode)
             if viewModel.hasApprovedOtToday {
-                return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) và bạn đã có lịch OT được duyệt (+\(viewModel.approvedOtHoursToday)h). Hãy gạt bật 'Trực tăng cường' để Check-in!"
+                return isHol
+                    ? "Hôm nay lịch Trực Lễ (\(shortCode)) và bạn đã có Phiếu OT Lễ được duyệt (+\(viewModel.approvedOtHoursToday)h). Hãy gạt bật 'Trực tăng cường' để Check-in!"
+                    : "Hôm nay lịch NGHỈ (\(shortCode)) và bạn đã có lịch OT được duyệt (+\(viewModel.approvedOtHoursToday)h). Hãy gạt bật 'Trực tăng cường' để Check-in!"
             }
-            return "Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) và chưa có lịch OT được Lãnh đạo duyệt. Liên hệ Trưởng cụm lập đề xuất OT!"
+            return isHol
+                ? "Hôm nay lịch Trực Lễ (\(shortCode)) nhưng chưa có Phiếu OT Lễ được Lãnh đạo duyệt. Liên hệ Trưởng cụm lập & duyệt phiếu OT Lễ!"
+                : "Hôm nay lịch NGHỈ (\(shortCode)) và chưa có lịch OT được Lãnh đạo duyệt. Liên hệ Trưởng cụm lập đề xuất OT!"
         }
         let primaryName: String = {
             switch scheduledPrimaryShift {
@@ -428,16 +434,18 @@ public struct AttendanceCheckInView: View {
     }
 
     private var offDayWarningBanner: some View {
-        HStack(spacing: 6) {
+        let isHol = ShiftCode.isHolidayWork(viewModel.scheduledShiftCode)
+        let shortCode = ShiftCode.shortLabel(viewModel.scheduledShiftCode)
+        return HStack(spacing: 6) {
             Image(systemName: effectiveExtraDutyOn ? "bolt.fill" : "calendar.badge.exclamationmark")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(effectiveExtraDutyOn ? Color(hex: "#EA580C") : Color(hex: "#D97706"))
             Text(
                 effectiveExtraDutyOn
-                    ? "⚡ Tăng cường ngày nghỉ (\(viewModel.scheduledShiftCode)) — Chọn ca & bấm Vào ca"
+                    ? (isHol ? "🎉 OT Lễ (\(shortCode) • ×3.0) — Bấm Vào ca để chấm công" : "⚡ Tăng cường ngày nghỉ (\(shortCode)) — Chọn ca & bấm Vào ca")
                     : (viewModel.hasApprovedOtToday
-                        ? "⚡ Lịch NGHỈ (\(viewModel.scheduledShiftCode)) • Có OT duyệt (+\(viewModel.approvedOtHoursToday)h) — Gạt 'Trực tăng cường' để Check-in"
-                        : "🔒 Hôm nay lịch NGHỈ (\(viewModel.scheduledShiftCode)) — Chưa có lịch OT được duyệt")
+                        ? (isHol ? "🎉 Trực Lễ (\(shortCode)) • Có OT duyệt (+\(viewModel.approvedOtHoursToday)h) — Gạt 'Trực tăng cường'" : "⚡ Lịch NGHỈ (\(shortCode)) • Có OT duyệt (+\(viewModel.approvedOtHoursToday)h) — Gạt 'Trực tăng cường' để Check-in")
+                        : (isHol ? "🔒 Lịch Trực Lễ (\(shortCode)) — Chưa có phiếu OT Lễ được duyệt" : "🔒 Hôm nay lịch NGHỈ (\(shortCode)) — Chưa có lịch OT được duyệt"))
             )
             .font(.system(size: 11, weight: .bold))
             .foregroundColor(Color(hex: "#92400E"))

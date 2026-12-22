@@ -4173,7 +4173,7 @@ public class SupportViewModel: ObservableObject {
                         let isBlacklisted = (item["isBlacklisted"] as? Bool) ?? false
                         let avatar = (item["avatarUrl"] as? String ?? item["profileImageUrl"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let todayShift = (item["todayShiftCode"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                        let isOffShift = ["OFF", "NC", "P", "NM", "NL", "LE"].contains(todayShift)
+                        let isOffShift = ["OFF", "NC", "P", "NM", "NL", "LE", "SL", "S-LE", "S-LỄ", "CL", "C-LE", "C-LỄ", "HCL", "HC-LE", "HC-LỄ"].contains(todayShift)
                         fastUsers.append(User(
                             maNhanVien: mnv,
                             email: em,
@@ -4299,7 +4299,7 @@ public class SupportViewModel: ObservableObject {
                                 if !eId.isEmpty { shiftById[eId] = code }
                                 if eEm.isEmpty && eId.isEmpty && !eName.isEmpty { shiftByNameNoId[eName] = code }
                             }
-                            let offCodes: Set<String> = ["OFF", "NC", "P", "NM", "NL", "LE"]
+                            let offCodes: Set<String> = ["OFF", "NC", "P", "NM", "NL", "LE", "SL", "S-LE", "S-LỄ", "CL", "C-LE", "C-LỄ", "HCL", "HC-LE", "HC-LỄ"]
                             for i in 0..<fastKtvs.count {
                                 let kEm = fastKtvs[i].email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                                 let kId = fastKtvs[i].maNhanVien.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

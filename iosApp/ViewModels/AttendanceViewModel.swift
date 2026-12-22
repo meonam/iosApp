@@ -1886,13 +1886,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     if !foundCode.isEmpty {
                         self.scheduledShiftLabel = ShiftCode.label(foundCode)
                         switch foundCode {
-                        case ShiftCode.SANG, ShiftCode.SANG_LE, "S-LE", "S-LỄ":
+                        case ShiftCode.SANG:
                             self.selectedShiftType = "SHIFT_1"
                             self.isScheduledOffDay = false
-                        case ShiftCode.CHIEU, ShiftCode.CHIEU_LE, "C-LE", "C-LỄ":
+                        case ShiftCode.CHIEU:
                             self.selectedShiftType = "SHIFT_2"
                             self.isScheduledOffDay = false
-                        case ShiftCode.HANH_CHANH, ShiftCode.HANH_CHANH_LE, "HC-LE", "HC-LỄ", ShiftCode.CONG_TAC, ShiftCode.HOP:
+                        case ShiftCode.HANH_CHANH, ShiftCode.CONG_TAC, ShiftCode.HOP:
                             self.selectedShiftType = "HC"
                             self.isScheduledOffDay = false
                             if foundCode == ShiftCode.CONG_TAC {
@@ -1904,6 +1904,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         case ShiftCode.TRUC:
                             self.selectedShiftType = "NIGHT"
                             self.isScheduledOffDay = false
+                        case ShiftCode.SANG_LE, "S-LE", "S-LỄ":
+                            self.selectedShiftType = "SHIFT_1"
+                            self.isScheduledOffDay = true
+                        case ShiftCode.CHIEU_LE, "C-LE", "C-LỄ":
+                            self.selectedShiftType = "SHIFT_2"
+                            self.isScheduledOffDay = true
+                        case ShiftCode.HANH_CHANH_LE, "HC-LE", "HC-LỄ":
+                            self.selectedShiftType = "HC"
+                            self.isScheduledOffDay = true
                         case ShiftCode.NGHI_CA, ShiftCode.PHEP, ShiftCode.NGHI_LE, ShiftCode.NGHI_MAT:
                             self.isScheduledOffDay = true
                         default:
@@ -2303,7 +2312,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let weekday = cal.component(.weekday, from: Date())
         let isWeekend = (weekday == 1 || weekday == 7)
         let upperScheduled = scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let isOff = ["OFF", "NC", "P", "NL", "NM", "LE"].contains(upperScheduled)
+        let isOff = ["OFF", "NC", "P", "NL", "NM", "LE", "SL", "S-LE", "S-LỄ", "CL", "C-LE", "C-LỄ", "HCL", "HC-LE", "HC-LỄ"].contains(upperScheduled)
         if isWeekend && !allowWeekendOvertimeCheckIn && (upperScheduled.isEmpty || isOff) {
             errorMessage = "⛔ Quản trị viên đã tắt tính năng vào ca Tăng ca/Ngoài giờ cuối tuần!"
             return
@@ -2349,11 +2358,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         // Tự động nhận diện làm ngoài lịch / tăng ca
         let isDiff: Bool = {
             switch selectedShiftType {
-            case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "SL", "S-LE", "S-LỄ", "CA1"].contains(upperScheduled)
-            case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CL", "C-LE", "C-LỄ", "CA2"].contains(upperScheduled)
+            case "SHIFT_1": return !upperScheduled.isEmpty && !["S", "CA1"].contains(upperScheduled)
+            case "SHIFT_2": return !upperScheduled.isEmpty && !["C", "CA2"].contains(upperScheduled)
             case "NIGHT", "SHIFT_3": return !upperScheduled.isEmpty && !["TR", "T", "CA3"].contains(upperScheduled)
             case "T7": return !upperScheduled.isEmpty && !["T7", "SANG_T7", "SAT"].contains(upperScheduled)
-            case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "HCL", "HC-LE", "HC-LỄ", "CT", "H", "HOP"].contains(upperScheduled)
+            case "HC", "DAY": return !upperScheduled.isEmpty && !["HC", "CT", "H", "HOP"].contains(upperScheduled)
             default: return false
             }
         }()
