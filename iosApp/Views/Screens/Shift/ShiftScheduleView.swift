@@ -972,9 +972,7 @@ public struct ShiftScheduleView: View {
                     VStack(spacing: 8) {
                         ForEach([
                             ("S", "S-Onsite (Sáng tại Siêu thị)"),
-                            ("C", "C-Onsite (Chiều tại Siêu thị)"),
-                            ("SL", "S-Lễ Onsite (Sáng Lễ tại Siêu thị)"),
-                            ("CL", "C-Lễ Onsite (Chiều Lễ tại Siêu thị)")
+                            ("C", "C-Onsite (Chiều tại Siêu thị)")
                         ], id: \.0) { item in
                             let baseCode = item.0
                             let titleTxt = item.1
@@ -984,11 +982,11 @@ public struct ShiftScheduleView: View {
                                 pendingOnsiteBaseCode = baseCode
                             }) {
                                 HStack(spacing: 12) {
-                                    Text("\(ShiftCode.shortLabel(baseCode))-OS")
-                                        .font(.system(size: 10.5, weight: .black))
+                                    Text("\(baseCode)-OS")
+                                        .font(.system(size: 11.5, weight: .black))
                                         .foregroundColor(.white)
-                                        .frame(width: 52, height: 32)
-                                        .background(ShiftCode.isHolidayWork(baseCode) ? shiftColor(for: baseCode) : Color(hex: "#0D9488"))
+                                        .frame(width: 44, height: 32)
+                                        .background(Color(hex: "#0D9488"))
                                         .cornerRadius(6)
 
                                     VStack(alignment: .leading, spacing: 2) {
