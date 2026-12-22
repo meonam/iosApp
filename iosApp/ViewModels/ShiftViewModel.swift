@@ -742,11 +742,23 @@ public class ShiftViewModel: ObservableObject {
             let existingEntries = self.currentWeekSchedule?.entries ?? []
             var merged: [ShiftEntry] = []
             for ktv in fetchedKtvs {
-                let existing = existingEntries.first { e in
-                    (!ktv.employeeEmail.isEmpty && !e.employeeEmail.isEmpty && e.employeeEmail.lowercased() == ktv.employeeEmail.lowercased()) ||
-                    (!ktv.employeeId.isEmpty && e.employeeId.lowercased() == ktv.employeeId.lowercased()) ||
-                    (!ktv.employeeName.isEmpty && e.employeeName.lowercased() == ktv.employeeName.lowercased())
-                }
+                let kEmail = ktv.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let kId = ktv.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let kName = ktv.employeeName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let existing =
+                    (!kEmail.isEmpty ? existingEntries.first { $0.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == kEmail } : nil) ??
+                    (!kId.isEmpty ? existingEntries.first { e in
+                        let eEm = e.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !kEmail.isEmpty && !eEm.isEmpty && eEm != kEmail { return false }
+                        return e.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == kId
+                    } : nil) ??
+                    (!kName.isEmpty ? existingEntries.first { e in
+                        let eEm = e.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let eId = e.employeeId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !kEmail.isEmpty && !eEm.isEmpty && eEm != kEmail { return false }
+                        if !kId.isEmpty && !eId.isEmpty && eId != kId { return false }
+                        return e.employeeName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == kName
+                    } : nil)
                 merged.append(ShiftEntry(
                     employeeId: ktv.employeeId,
                     employeeName: ktv.employeeName,

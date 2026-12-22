@@ -495,61 +495,119 @@ public struct AttendanceHistoryView: View {
         await MainActor.run { self.isLoading = true }
 
         var list: [AttendanceRecord] = []
-        let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/attendances?pageSize=500"
-        if let listUrl = URL(string: listUrlStr) {
-            var listReq = URLRequest(url: listUrl)
-            if !token.isEmpty { listReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            if let (data, http) = await DatabaseHelper.executeSafeRequest(listReq),
-               http.statusCode == 200,
+        var fetchedFromReportApi = false
+
+        // Ưu tiên 1: Gọi Server Report API (/api/companies/{comp}/reports/attendance?month=...&email=...)
+        // Đồng bộ 100% với Android AttendanceHistoryScreen: lọc tuyệt đối theo email trên Server (chống trùng họ tên) và không bị cắt 500 bản ghi.
+        if !email.isEmpty,
+           let encMonth = selectedMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let encEmail = email.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let apiUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/reports/attendance?month=\(encMonth)&email=\(encEmail)") {
+            var apiReq = URLRequest(url: apiUrl)
+            apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !token.isEmpty { apiReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(apiReq),
+               (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let docs = json["documents"] as? [[String: Any]] {
+               (json["success"] as? Bool) == true,
+               let recs = json["records"] as? [[String: Any]] {
+                fetchedFromReportApi = true
+                for o in recs {
+                    let recEmail = ((o["userEmail"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    // Bảo vệ 2 lớp: chỉ nhận bản ghi đúng email cá nhân (hoặc bản ghi legacy không có email)
+                    if !recEmail.isEmpty && recEmail != email { continue }
+                    let rec = AttendanceRecord(
+                        id: (o["id"] as? String) ?? "",
+                        userEmail: recEmail.isEmpty ? email : recEmail,
+                        userName: (o["userName"] as? String) ?? "",
+                        userPhone: (o["userPhone"] as? String) ?? "",
+                        maNhanVien: (o["maNhanVien"] as? String) ?? (o["employeeId"] as? String) ?? "",
+                        employeeId: (o["employeeId"] as? String) ?? (o["maNhanVien"] as? String) ?? "",
+                        departmentId: (o["departmentId"] as? String) ?? "",
+                        departmentName: (o["departmentName"] as? String) ?? "",
+                        donVi: (o["donVi"] as? String) ?? "",
+                        date: (o["date"] as? String) ?? "",
+                        checkInTime: (o["checkInTime"] as? NSNumber)?.int64Value ?? 0,
+                        checkInLat: (o["checkInLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkInLng: (o["checkInLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkInAddress: (o["checkInAddress"] as? String) ?? "",
+                        checkInStatus: (o["checkInStatus"] as? String) ?? "ON_TIME",
+                        checkOutTime: (o["checkOutTime"] as? NSNumber)?.int64Value ?? 0,
+                        checkOutLat: (o["checkOutLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkOutLng: (o["checkOutLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                        checkOutAddress: (o["checkOutAddress"] as? String) ?? "",
+                        checkOutStatus: (o["checkOutStatus"] as? String) ?? "NORMAL",
+                        totalWorkMinutes: (o["totalWorkMinutes"] as? NSNumber)?.intValue ?? 0,
+                        note: (o["note"] as? String) ?? "",
+                        companyId: (o["companyId"] as? String) ?? comp,
+                        shiftType: (o["shiftType"] as? String) ?? "HC",
+                        scheduledShiftCode: (o["scheduledShiftCode"] as? String) ?? "",
+                        isUnscheduled: (o["isUnscheduled"] as? Bool) ?? false
+                    )
+                    list.append(rec)
+                }
+            }
+        }
 
-                let df = DateFormatter()
-                df.dateFormat = "yyyy-MM-dd"
+        // Fallback (chỉ khi Server Report API không phản hồi): lọc tuyệt đối theo email, CHỈ fallback theo tên khi bản ghi không lưu userEmail
+        if !fetchedFromReportApi {
+            let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/attendances?pageSize=500"
+            if let listUrl = URL(string: listUrlStr) {
+                var listReq = URLRequest(url: listUrl)
+                if !token.isEmpty { listReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                if let (data, http) = await DatabaseHelper.executeSafeRequest(listReq),
+                   http.statusCode == 200,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let docs = json["documents"] as? [[String: Any]] {
 
-                for doc in docs {
-                    if let f = doc["fields"] as? [String: Any],
-                       let docName = doc["name"] as? String {
-                        let docEmail = DatabaseHelper.getString(f["userEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        let docNameStr = DatabaseHelper.getString(f["userName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
-                        var d = DatabaseHelper.getString(f["date"] as? [String: Any])
-                        let checkInTs = DatabaseHelper.getInt64(f["checkInTime"] as? [String: Any])
-                        if d.isEmpty && checkInTs > 0 {
-                            d = df.string(from: Date(timeIntervalSince1970: TimeInterval(checkInTs) / 1000.0))
-                        }
-                        let emailMatch = !email.isEmpty && (docEmail.caseInsensitiveCompare(email) == .orderedSame || docNameStr.caseInsensitiveCompare(email) == .orderedSame)
-                        let nameMatch = !myName.isEmpty && !docNameStr.isEmpty && docNameStr.lowercased() == myName
-                        if (emailMatch || nameMatch) && d.hasPrefix(selectedMonth) {
-                            let docId = docName.components(separatedBy: "/").last ?? ""
-                            let rec = AttendanceRecord(
-                                id: docId,
-                                userEmail: docEmail.isEmpty ? email : docEmail,
-                                userName: docNameStr,
-                                userPhone: DatabaseHelper.getString(f["userPhone"] as? [String: Any]),
-                                maNhanVien: DatabaseHelper.getString(f["maNhanVien"] as? [String: Any]),
-                                employeeId: DatabaseHelper.getString(f["employeeId"] as? [String: Any]),
-                                departmentId: DatabaseHelper.getString(f["departmentId"] as? [String: Any]),
-                                departmentName: DatabaseHelper.getString(f["departmentName"] as? [String: Any]),
-                                donVi: DatabaseHelper.getString(f["donVi"] as? [String: Any]),
-                                date: d,
-                                checkInTime: checkInTs,
-                                checkInLat: DatabaseHelper.getDouble(f["checkInLat"] as? [String: Any]),
-                                checkInLng: DatabaseHelper.getDouble(f["checkInLng"] as? [String: Any]),
-                                checkInAddress: DatabaseHelper.getString(f["checkInAddress"] as? [String: Any]),
-                                checkInStatus: DatabaseHelper.getString(f["checkInStatus"] as? [String: Any]),
-                                checkOutTime: DatabaseHelper.getInt64(f["checkOutTime"] as? [String: Any]),
-                                checkOutLat: DatabaseHelper.getDouble(f["checkOutLat"] as? [String: Any]),
-                                checkOutLng: DatabaseHelper.getDouble(f["checkOutLng"] as? [String: Any]),
-                                checkOutAddress: DatabaseHelper.getString(f["checkOutAddress"] as? [String: Any]),
-                                checkOutStatus: DatabaseHelper.getString(f["checkOutStatus"] as? [String: Any]),
-                                totalWorkMinutes: DatabaseHelper.getInt(f["totalWorkMinutes"] as? [String: Any]),
-                                note: DatabaseHelper.getString(f["note"] as? [String: Any]),
-                                companyId: comp,
-                                shiftType: DatabaseHelper.getString(f["shiftType"] as? [String: Any]),
-                                scheduledShiftCode: DatabaseHelper.getString(f["scheduledShiftCode"] as? [String: Any]),
-                                isUnscheduled: (f["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
-                            )
-                            list.append(rec)
+                    let df = DateFormatter()
+                    df.dateFormat = "yyyy-MM-dd"
+
+                    for doc in docs {
+                        if let f = doc["fields"] as? [String: Any],
+                           let docName = doc["name"] as? String {
+                            let docEmail = DatabaseHelper.getString(f["userEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            let docNameStr = DatabaseHelper.getString(f["userName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            var d = DatabaseHelper.getString(f["date"] as? [String: Any])
+                            let checkInTs = DatabaseHelper.getInt64(f["checkInTime"] as? [String: Any])
+                            if d.isEmpty && checkInTs > 0 {
+                                d = df.string(from: Date(timeIntervalSince1970: TimeInterval(checkInTs) / 1000.0))
+                            }
+                            let emailMatch = !email.isEmpty && docEmail == email
+                            // CHỈ fallback theo tên khi bản ghi không có userEmail (tránh lộ chấm công của người trùng họ tên!)
+                            let nameMatch = docEmail.isEmpty && !myName.isEmpty && !docNameStr.isEmpty && docNameStr.lowercased() == myName
+                            if (emailMatch || nameMatch) && d.hasPrefix(selectedMonth) {
+                                let docId = docName.components(separatedBy: "/").last ?? ""
+                                let rec = AttendanceRecord(
+                                    id: docId,
+                                    userEmail: docEmail.isEmpty ? email : docEmail,
+                                    userName: docNameStr,
+                                    userPhone: DatabaseHelper.getString(f["userPhone"] as? [String: Any]),
+                                    maNhanVien: DatabaseHelper.getString(f["maNhanVien"] as? [String: Any]),
+                                    employeeId: DatabaseHelper.getString(f["employeeId"] as? [String: Any]),
+                                    departmentId: DatabaseHelper.getString(f["departmentId"] as? [String: Any]),
+                                    departmentName: DatabaseHelper.getString(f["departmentName"] as? [String: Any]),
+                                    donVi: DatabaseHelper.getString(f["donVi"] as? [String: Any]),
+                                    date: d,
+                                    checkInTime: checkInTs,
+                                    checkInLat: DatabaseHelper.getDouble(f["checkInLat"] as? [String: Any]),
+                                    checkInLng: DatabaseHelper.getDouble(f["checkInLng"] as? [String: Any]),
+                                    checkInAddress: DatabaseHelper.getString(f["checkInAddress"] as? [String: Any]),
+                                    checkInStatus: DatabaseHelper.getString(f["checkInStatus"] as? [String: Any]),
+                                    checkOutTime: DatabaseHelper.getInt64(f["checkOutTime"] as? [String: Any]),
+                                    checkOutLat: DatabaseHelper.getDouble(f["checkOutLat"] as? [String: Any]),
+                                    checkOutLng: DatabaseHelper.getDouble(f["checkOutLng"] as? [String: Any]),
+                                    checkOutAddress: DatabaseHelper.getString(f["checkOutAddress"] as? [String: Any]),
+                                    checkOutStatus: DatabaseHelper.getString(f["checkOutStatus"] as? [String: Any]),
+                                    totalWorkMinutes: DatabaseHelper.getInt(f["totalWorkMinutes"] as? [String: Any]),
+                                    note: DatabaseHelper.getString(f["note"] as? [String: Any]),
+                                    companyId: comp,
+                                    shiftType: DatabaseHelper.getString(f["shiftType"] as? [String: Any]),
+                                    scheduledShiftCode: DatabaseHelper.getString(f["scheduledShiftCode"] as? [String: Any]),
+                                    isUnscheduled: (f["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                                )
+                                list.append(rec)
+                            }
                         }
                     }
                 }

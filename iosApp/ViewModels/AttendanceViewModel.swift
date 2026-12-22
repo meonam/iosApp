@@ -2838,58 +2838,111 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
             var records: [AttendanceRecord] = []
-            let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/attendances?pageSize=500"
-            if let listUrl = URL(string: listUrlStr) {
-                var listReq = URLRequest(url: listUrl)
-                if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
-                if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
-                if let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(listReq),
-                   httpResponse.statusCode == 200,
+            var fetchedFromApi = false
+
+            // Ưu tiên 1: Server Report API lọc tuyệt đối theo email (tránh trùng họ tên & tránh giới hạn 500 dòng)
+            if !cleanEmail.isEmpty,
+               let encMonth = monthStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let encEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let apiUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/reports/attendance?month=\(encMonth)&email=\(encEmail)") {
+                var apiReq = URLRequest(url: apiUrl)
+                apiReq.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !idToken.isEmpty { apiReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if let (data, resp) = await DatabaseHelper.executeSafeRequest(apiReq),
+                   (200...299).contains(resp.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let docs = json["documents"] as? [[String: Any]] {
-                    for doc in docs {
-                        if let fields = doc["fields"] as? [String: Any],
-                           let docName = doc["name"] as? String {
-                            let docEmail = DatabaseHelper.getString(fields["userEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                            let docUserName = DatabaseHelper.getString(fields["userName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            var dateVal = DatabaseHelper.getString(fields["date"] as? [String: Any])
-                            let checkInTs = DatabaseHelper.getInt64(fields["checkInTime"] as? [String: Any])
-                            if dateVal.isEmpty && checkInTs > 0 {
-                                dateVal = dayFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(checkInTs) / 1000.0))
-                            }
-                            let emailMatch = !cleanEmail.isEmpty && (docEmail.caseInsensitiveCompare(cleanEmail) == .orderedSame || docUserName.caseInsensitiveCompare(cleanEmail) == .orderedSame)
-                            let nameMatch = !cleanName.isEmpty && !docUserName.isEmpty && docUserName.lowercased() == cleanName
-                            if (emailMatch || nameMatch) && dateVal.hasPrefix(monthStr) {
-                                let docId = docName.components(separatedBy: "/").last ?? ""
-                                let record = AttendanceRecord(
-                                    id: docId,
-                                    userEmail: docEmail.isEmpty ? cleanEmail : docEmail,
-                                    userName: docUserName,
-                                    userPhone: DatabaseHelper.getString(fields["userPhone"] as? [String: Any]),
-                                    maNhanVien: DatabaseHelper.getString(fields["maNhanVien"] as? [String: Any]),
-                                    employeeId: DatabaseHelper.getString(fields["employeeId"] as? [String: Any]),
-                                    departmentId: DatabaseHelper.getString(fields["departmentId"] as? [String: Any]),
-                                    departmentName: DatabaseHelper.getString(fields["departmentName"] as? [String: Any]),
-                                    donVi: DatabaseHelper.getString(fields["donVi"] as? [String: Any]),
-                                    date: dateVal,
-                                    checkInTime: checkInTs,
-                                    checkInLat: DatabaseHelper.getDouble(fields["checkInLat"] as? [String: Any]),
-                                    checkInLng: DatabaseHelper.getDouble(fields["checkInLng"] as? [String: Any]),
-                                    checkInAddress: DatabaseHelper.getString(fields["checkInAddress"] as? [String: Any]),
-                                    checkInStatus: DatabaseHelper.getString(fields["checkInStatus"] as? [String: Any]),
-                                    checkOutTime: DatabaseHelper.getInt64(fields["checkOutTime"] as? [String: Any]),
-                                    checkOutLat: DatabaseHelper.getDouble(fields["checkOutLat"] as? [String: Any]),
-                                    checkOutLng: DatabaseHelper.getDouble(fields["checkOutLng"] as? [String: Any]),
-                                    checkOutAddress: DatabaseHelper.getString(fields["checkOutAddress"] as? [String: Any]),
-                                    checkOutStatus: DatabaseHelper.getString(fields["checkOutStatus"] as? [String: Any]),
-                                    totalWorkMinutes: DatabaseHelper.getInt(fields["totalWorkMinutes"] as? [String: Any]),
-                                    note: DatabaseHelper.getString(fields["note"] as? [String: Any]),
-                                    companyId: cleanComp,
-                                    shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
-                                    scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
-                                    isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
-                                )
-                                records.append(record)
+                   (json["success"] as? Bool) == true,
+                   let recs = json["records"] as? [[String: Any]] {
+                    fetchedFromApi = true
+                    for o in recs {
+                        let recEmail = ((o["userEmail"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !recEmail.isEmpty && recEmail != cleanEmail { continue }
+                        records.append(AttendanceRecord(
+                            id: (o["id"] as? String) ?? "",
+                            userEmail: recEmail.isEmpty ? cleanEmail : recEmail,
+                            userName: (o["userName"] as? String) ?? "",
+                            userPhone: (o["userPhone"] as? String) ?? "",
+                            maNhanVien: (o["maNhanVien"] as? String) ?? (o["employeeId"] as? String) ?? "",
+                            employeeId: (o["employeeId"] as? String) ?? (o["maNhanVien"] as? String) ?? "",
+                            departmentId: (o["departmentId"] as? String) ?? "",
+                            departmentName: (o["departmentName"] as? String) ?? "",
+                            donVi: (o["donVi"] as? String) ?? "",
+                            date: (o["date"] as? String) ?? "",
+                            checkInTime: (o["checkInTime"] as? NSNumber)?.int64Value ?? 0,
+                            checkInLat: (o["checkInLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                            checkInLng: (o["checkInLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                            checkInAddress: (o["checkInAddress"] as? String) ?? "",
+                            checkInStatus: (o["checkInStatus"] as? String) ?? "ON_TIME",
+                            checkOutTime: (o["checkOutTime"] as? NSNumber)?.int64Value ?? 0,
+                            checkOutLat: (o["checkOutLat"] as? NSNumber)?.doubleValue ?? 0.0,
+                            checkOutLng: (o["checkOutLng"] as? NSNumber)?.doubleValue ?? 0.0,
+                            checkOutAddress: (o["checkOutAddress"] as? String) ?? "",
+                            checkOutStatus: (o["checkOutStatus"] as? String) ?? "NORMAL",
+                            totalWorkMinutes: (o["totalWorkMinutes"] as? NSNumber)?.intValue ?? 0,
+                            note: (o["note"] as? String) ?? "",
+                            companyId: (o["companyId"] as? String) ?? cleanComp,
+                            shiftType: (o["shiftType"] as? String) ?? "HC",
+                            scheduledShiftCode: (o["scheduledShiftCode"] as? String) ?? "",
+                            isUnscheduled: (o["isUnscheduled"] as? Bool) ?? false
+                        ))
+                    }
+                }
+            }
+
+            if !fetchedFromApi {
+                let listUrlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/attendances?pageSize=500"
+                if let listUrl = URL(string: listUrlStr) {
+                    var listReq = URLRequest(url: listUrl)
+                    if !idToken.isEmpty { listReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                    if let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(listReq),
+                       httpResponse.statusCode == 200,
+                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let docs = json["documents"] as? [[String: Any]] {
+                        for doc in docs {
+                            if let fields = doc["fields"] as? [String: Any],
+                               let docName = doc["name"] as? String {
+                                let docEmail = DatabaseHelper.getString(fields["userEmail"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let docUserName = DatabaseHelper.getString(fields["userName"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines)
+                                var dateVal = DatabaseHelper.getString(fields["date"] as? [String: Any])
+                                let checkInTs = DatabaseHelper.getInt64(fields["checkInTime"] as? [String: Any])
+                                if dateVal.isEmpty && checkInTs > 0 {
+                                    dateVal = dayFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(checkInTs) / 1000.0))
+                                }
+                                let emailMatch = !cleanEmail.isEmpty && docEmail == cleanEmail
+                                // CHỈ fallback theo tên khi bản ghi không có userEmail (chống trùng họ tên)
+                                let nameMatch = docEmail.isEmpty && !cleanName.isEmpty && !docUserName.isEmpty && docUserName.lowercased() == cleanName
+                                if (emailMatch || nameMatch) && dateVal.hasPrefix(monthStr) {
+                                    let docId = docName.components(separatedBy: "/").last ?? ""
+                                    let record = AttendanceRecord(
+                                        id: docId,
+                                        userEmail: docEmail.isEmpty ? cleanEmail : docEmail,
+                                        userName: docUserName,
+                                        userPhone: DatabaseHelper.getString(fields["userPhone"] as? [String: Any]),
+                                        maNhanVien: DatabaseHelper.getString(fields["maNhanVien"] as? [String: Any]),
+                                        employeeId: DatabaseHelper.getString(fields["employeeId"] as? [String: Any]),
+                                        departmentId: DatabaseHelper.getString(fields["departmentId"] as? [String: Any]),
+                                        departmentName: DatabaseHelper.getString(fields["departmentName"] as? [String: Any]),
+                                        donVi: DatabaseHelper.getString(fields["donVi"] as? [String: Any]),
+                                        date: dateVal,
+                                        checkInTime: checkInTs,
+                                        checkInLat: DatabaseHelper.getDouble(fields["checkInLat"] as? [String: Any]),
+                                        checkInLng: DatabaseHelper.getDouble(fields["checkInLng"] as? [String: Any]),
+                                        checkInAddress: DatabaseHelper.getString(fields["checkInAddress"] as? [String: Any]),
+                                        checkInStatus: DatabaseHelper.getString(fields["checkInStatus"] as? [String: Any]),
+                                        checkOutTime: DatabaseHelper.getInt64(fields["checkOutTime"] as? [String: Any]),
+                                        checkOutLat: DatabaseHelper.getDouble(fields["checkOutLat"] as? [String: Any]),
+                                        checkOutLng: DatabaseHelper.getDouble(fields["checkOutLng"] as? [String: Any]),
+                                        checkOutAddress: DatabaseHelper.getString(fields["checkOutAddress"] as? [String: Any]),
+                                        checkOutStatus: DatabaseHelper.getString(fields["checkOutStatus"] as? [String: Any]),
+                                        totalWorkMinutes: DatabaseHelper.getInt(fields["totalWorkMinutes"] as? [String: Any]),
+                                        note: DatabaseHelper.getString(fields["note"] as? [String: Any]),
+                                        companyId: cleanComp,
+                                        shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
+                                        scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
+                                        isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                                    )
+                                    records.append(record)
+                                }
                             }
                         }
                     }

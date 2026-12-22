@@ -651,8 +651,11 @@ public struct ShiftScheduleView: View {
                         .padding(24)
                 } else {
                     ForEach(Array(entries.enumerated()), id: \.element.employeeId) { idx, entry in
-                        let isSelf = entry.employeeName.lowercased() == viewModel.user.fullName.lowercased() ||
-                                     entry.employeeId.lowercased() == viewModel.user.email.lowercased()
+                        let myEmailLow = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let entryEmailLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let isSelf = (!myEmailLow.isEmpty && !entryEmailLow.isEmpty && entryEmailLow == myEmailLow) ||
+                                     (entryEmailLow.isEmpty && !myEmailLow.isEmpty && entry.employeeId.lowercased() == myEmailLow) ||
+                                     (entryEmailLow.isEmpty && !viewModel.user.fullName.isEmpty && entry.employeeName.lowercased() == viewModel.user.fullName.lowercased())
                         let rowBg = isSelf ? Color.dynamic(light: "#FFF9C4", dark: "#3E381E") : (idx % 2 == 0 ? Color.appSurface : Color.appSurfaceVariant)
 
                         HStack(spacing: 0) {
