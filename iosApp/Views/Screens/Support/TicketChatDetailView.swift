@@ -3408,18 +3408,39 @@ public struct TicketChatDetailView: View {
     // MARK: - FULLSCREEN IMAGE OVERLAY
     @ViewBuilder
     private func fullscreenImageOverlay(_ imgUrl: String) -> some View {
-        ZStack {
-            Color.black.opacity(0.92).ignoresSafeArea()
+        let topSafe: CGFloat = {
+            if let ws = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let win = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first {
+                return win.safeAreaInsets.top
+            }
+            return 52
+        }()
 
-            VStack {
+        ZStack {
+            Color.black.opacity(0.94)
+                .ignoresSafeArea()
+                .onTapGesture { selectedPreviewImageUrl = nil }
+
+            VStack(spacing: 0) {
                 HStack {
                     Spacer()
                     Button(action: { selectedPreviewImageUrl = nil }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundColor(.white)
-                            .padding(16)
+                        HStack(spacing: 6) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .bold))
+                            Text("Đóng")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.22))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1))
                     }
+                    .contentShape(Rectangle())
+                    .padding(.trailing, 16)
+                    .padding(.top, max(topSafe, 48) + 8)
                 }
 
                 Spacer()
@@ -3433,7 +3454,7 @@ public struct TicketChatDetailView: View {
                             image
                                 .resizable()
                                 .scaledToFit()
-                                .padding()
+                                .padding(.horizontal, 12)
                         case .failure:
                             VStack(spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle")
@@ -3450,8 +3471,22 @@ public struct TicketChatDetailView: View {
                 }
 
                 Spacer()
+
+                Text("Chạm nền đen hoặc vuốt xuống để đóng")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.white.opacity(0.65))
+                    .padding(.bottom, 28)
             }
         }
+        .zIndex(999)
+        .gesture(
+            DragGesture(minimumDistance: 40)
+                .onEnded { value in
+                    if value.translation.height > 70 {
+                        selectedPreviewImageUrl = nil
+                    }
+                }
+        )
     }
 
     private func categoryBadgeText(_ cat: String) -> String {
