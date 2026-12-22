@@ -25,6 +25,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
     private var pendingJumpLocation: CLLocation? = nil
     private var totalTraveledMeters: Double = 0.0
     private var proximity80Alerted: Bool = false
+    private var hasAutoArrived: Bool = false
     private var lastTrailLocation: CLLocation? = nil
     public private(set) var trailPoints: [[Double]] = []
     private var lastPushTime: Date = .distantPast
@@ -100,6 +101,7 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             self.trailPoints = []
             self.proximity80Alerted = false
         }
+        self.hasAutoArrived = false
 
         self.isRunning = true
         manager.requestAlwaysAuthorization()
@@ -184,7 +186,55 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             let dMeters = loc.distance(from: CLLocation(latitude: destLat, longitude: destLng))
             remDistKm = Double(round((dMeters / 1000.0) * 10.0) / 10.0)
             etaMin = max(1, Int((remDistKm / 25.0) * 60.0))
-            // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (kể cả đang mở Google Maps + giọng BTV VTV 2 lần)
+            // TỰ ĐỘNG CHỐT ĐÃ ĐẾN HIỆN TRƯỜNG khi GPS đi vào bán kính arrivalRadiusMeters (đồng bộ Android & Onsite phân ca)
+            let arriveRadiusM = max(30.0, min(2000.0, LiveSlaConfigHolder.arrivalRadiusMeters))
+            if !hasAutoArrived && loc.horizontalAccuracy <= 80.0 && dMeters <= arriveRadiusM {
+                hasAutoArrived = true
+                proximity80Alerted = true
+                let content = UNMutableNotificationContent()
+                content.title = "📍 Tự động xác nhận đã đến hiện trường"
+                content.body = String(format: "Đã vào bán kính đơn vị (~%dm) • Chốt lượt đi %.1f km.", max(5, Int(dMeters)), currentTraveledKm)
+                content.sound = nil
+                let req = UNNotificationRequest(identifier: "auto_arrived_\(activeTicketId)", content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+                VoiceNotificationHelper.shared.playProximityVoice(
+                    notifId: "auto_arrived_\(activeTicketId)",
+                    speechText: "Hệ thống đã tự động xác nhận bạn đến hiện trường."
+                )
+                let snapTraveled = currentTraveledKm
+                let snapComp = companyId
+                let snapTid = activeTicketId
+                let snapEm = userEmail
+                let snapCo = isCoTech
+                let snapTok = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let effTok = snapTok.isEmpty ? idToken : snapTok
+                self.stop()
+                Task.detached {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    let sanitizedKey = snapEm.lowercased().replacingOccurrences(of: "[^a-zA-Z0-9_]", with: "_", options: .regularExpression)
+                    let fieldPrefix = snapCo ? "collaboratorTrackings.\(sanitizedKey)" : "tracking"
+                    let mask = "updateMask.fieldPaths=\(fieldPrefix).status&updateMask.fieldPaths=\(fieldPrefix).arrivedAt&updateMask.fieldPaths=\(fieldPrefix).isArrivedVerified&updateMask.fieldPaths=\(fieldPrefix).traveledDistanceKm&updateMask.fieldPaths=\(fieldPrefix).lastUpdatedAt"
+                    guard let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(snapComp)/support_tickets/\(snapTid)?\(mask)") else { return }
+                    var patchReq = URLRequest(url: url)
+                    patchReq.httpMethod = "PATCH"
+                    patchReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    if !effTok.isEmpty { patchReq.setValue("Bearer \(effTok)", forHTTPHeaderField: "Authorization") }
+                    let trFields: [String: Any] = [
+                        "status": ["stringValue": "ARRIVED"],
+                        "arrivedAt": ["integerValue": String(nowMs)],
+                        "isArrivedVerified": ["booleanValue": true],
+                        "traveledDistanceKm": ["doubleValue": snapTraveled],
+                        "lastUpdatedAt": ["integerValue": String(nowMs)]
+                    ]
+                    let fieldsPayload: [String: Any] = snapCo
+                        ? ["collaboratorTrackings": ["mapValue": ["fields": [sanitizedKey: ["mapValue": ["fields": trFields]]]]]]
+                        : ["tracking": ["mapValue": ["fields": trFields]]]
+                    patchReq.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": fieldsPayload])
+                    _ = await DatabaseHelper.executeSafeRequest(patchReq)
+                }
+                return
+            }
+            // Nhắc KTV 1 lần duy nhất khi vào vùng <= 80m gần hiện trường (dự phòng)
             if !proximity80Alerted && dMeters <= 80.0 {
                 proximity80Alerted = true
                 let content = UNMutableNotificationContent()

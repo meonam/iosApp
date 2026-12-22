@@ -1231,6 +1231,7 @@ public struct TicketChatDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.65), lineWidth: 1))
         .padding(.horizontal, 12)
         .onAppear { fetchTicketReturnStatus() }
+        .onChange(of: currentTicket.status) { _ in fetchTicketReturnStatus() }
         .onDisappear { ticketReturnPingTask?.cancel(); ticketReturnPingTask = nil }
     }
 

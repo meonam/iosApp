@@ -492,6 +492,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             // Nếu độ chính xác đã tốt (<= 65m) trên mẫu tươi VÀ không đang trong hành trình di chuyển Onsite / Về Hub → dừng sớm để tiết kiệm pin
             let isMovingTripActive =
                 self.activeOnsiteTrip?.tripStatus == "EN_ROUTE_TO_ONSITE" ||
+                self.activeOnsiteTrip?.tripStatus == "ARRIVED_ONSITE" ||
                 self.activeOnsiteTrip?.tripStatus == "RETURNING_TO_HUB" ||
                 self.activeTicketReturnTrip?.status == "RETURNING"
             if loc.horizontalAccuracy <= 65.0 && !isMovingTripActive {
@@ -1141,12 +1142,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     private func syncOnsitePingLoop() {
         onsitePingTask?.cancel()
         onsitePingTask = nil
-        guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "RETURNING_TO_HUB" else { return }
+        guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "ARRIVED_ONSITE" || st == "RETURNING_TO_HUB" else { return }
         self.locationTimeoutWorkItem?.cancel()
         self.locationManager.startUpdatingLocation()
+        let sleepNs: UInt64 = st == "ARRIVED_ONSITE" ? 30_000_000_000 : 15_000_000_000
         onsitePingTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                try? await Task.sleep(nanoseconds: sleepNs)
                 guard !Task.isCancelled, let self = self else { break }
                 await self.sendOnsiteTripPing()
             }
@@ -1178,6 +1180,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 if updated.tripStatus == "RETURNED_TO_HUB" { self.onsiteReturnedToday = true }
                 if prevSt == "EN_ROUTE_TO_ONSITE" && updated.tripStatus == "ARRIVED_ONSITE" {
                     self.successMessage = String(format: "✅ Tự động chốt lượt đi Onsite: %.1f km (1 chiều)!", updated.outboundLockedKm)
+                } else if prevSt == "ARRIVED_ONSITE" && updated.tripStatus == "RETURNING_TO_HUB" {
+                    self.successMessage = "🏠 Đã rời điểm Onsite — tự động mở đo chiều về Hub!"
                 } else if prevSt == "RETURNING_TO_HUB" && updated.tripStatus == "RETURNED_TO_HUB" {
                     self.successMessage = String(format: "✅ Đã về tới Hub — Chốt 2 chiều: %.1f km!", updated.distanceKm)
                 }
