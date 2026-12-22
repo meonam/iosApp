@@ -62,6 +62,40 @@ public class ShiftViewModel: ObservableObject {
         user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager
     }
 
+    public var isClusterViewScoped: Bool {
+        !hasGlobalShiftEdit
+    }
+
+    public var allowedViewClusters: [String] {
+        guard isClusterViewScoped else { return [] }
+        var set = Set<String>(managedClusterCodes)
+        let myEmailLower = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let liveSelfKv = !myEmailLower.isEmpty
+            ? (allTechUsers.first(where: { $0.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == myEmailLower })?.maKhuVuc ?? "")
+            : ""
+        for raw in [user.maKhuVuc, liveSelfKv] {
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !clean.isEmpty else { continue }
+            let parent = clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
+            if !parent.isEmpty && parent != "KHÁC" {
+                set.insert(parent)
+            }
+        }
+        return Array(set).sorted()
+    }
+
+    public func canViewEntry(_ entry: ShiftEntry) -> Bool {
+        guard isClusterViewScoped else { return true }
+        let myEmailLower = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let entryEmailLower = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isSelf = !myEmailLower.isEmpty && !entryEmailLower.isEmpty && myEmailLower == entryEmailLower
+        let allowed = allowedViewClusters
+        if allowed.isEmpty { return isSelf }
+        let clean = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let parent = clean.contains("-") ? String(clean.split(separator: "-").first ?? "") : clean
+        return (!parent.isEmpty && allowed.contains(parent)) || isSelf
+    }
+
     public var isScopedLeaderEditor: Bool {
         !hasGlobalShiftEdit && isClusterLeaderUser && !managedClusterCodes.isEmpty
     }
@@ -181,7 +215,7 @@ public class ShiftViewModel: ObservableObject {
             if !pool.isEmpty {
                 self.allTechUsers = pool
                 if !self.weekDocExistsOnServer && (self.currentWeekSchedule?.entries.isEmpty ?? true) {
-                    self.currentWeekSchedule?.entries = pool
+                    self.currentWeekSchedule?.entries = self.isClusterViewScoped ? pool.filter { self.canViewEntry($0) } : pool
                 } else if var curEntries = self.currentWeekSchedule?.entries, !curEntries.isEmpty {
                     var liveByEmail: [String: String] = [:]
                     var liveById: [String: String] = [:]

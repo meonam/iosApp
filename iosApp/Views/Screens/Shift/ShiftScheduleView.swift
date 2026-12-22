@@ -121,6 +121,11 @@ public struct ShiftScheduleView: View {
             .ignoresSafeArea(edges: .top)
         }
         .onAppear {
+            if viewModel.isClusterViewScoped, let firstCluster = viewModel.allowedViewClusters.first {
+                didInitLeaderCluster = true
+                selectedParentCluster = firstCluster
+                selectedSubCluster = "TẤT CẢ"
+            }
             viewModel.fetchLeaderShiftPermissions()
             viewModel.fetchShiftSchedule()
             viewModel.loadApprovedOtBadges()
@@ -128,11 +133,24 @@ public struct ShiftScheduleView: View {
         .onChange(of: viewModel.currentWeekOffset) { _ in
             viewModel.loadApprovedOtBadges()
         }
-        .onChange(of: viewModel.managedClusterCodes) { codes in
-            if viewModel.isScopedLeaderEditor && !codes.isEmpty && !didInitLeaderCluster {
-                didInitLeaderCluster = true
-                selectedParentCluster = codes[0]
-                selectedSubCluster = "TẤT CẢ"
+        .onChange(of: viewModel.managedClusterCodes) { _ in
+            if viewModel.isClusterViewScoped {
+                let allowed = viewModel.allowedViewClusters
+                if let firstCluster = allowed.first, !allowed.contains(selectedParentCluster) {
+                    didInitLeaderCluster = true
+                    selectedParentCluster = firstCluster
+                    selectedSubCluster = "TẤT CẢ"
+                }
+            }
+        }
+        .onChange(of: viewModel.allTechUsers.count) { _ in
+            if viewModel.isClusterViewScoped {
+                let allowed = viewModel.allowedViewClusters
+                if let firstCluster = allowed.first, !allowed.contains(selectedParentCluster) {
+                    didInitLeaderCluster = true
+                    selectedParentCluster = firstCluster
+                    selectedSubCluster = "TẤT CẢ"
+                }
             }
         }
         // Sheet duyệt OT nhanh
@@ -473,7 +491,7 @@ public struct ShiftScheduleView: View {
     }
 
     private var parentClusterStats: [(code: String, count: Int, subs: [(code: String, count: Int, isLeader: Bool)])] {
-        let allEntries = viewModel.currentWeekSchedule?.entries ?? []
+        let allEntries = (viewModel.currentWeekSchedule?.entries ?? []).filter { viewModel.canViewEntry($0) }
         var grouped: [String: [ShiftEntry]] = [:]
         for e in allEntries {
             let p = parentClusterOf(e.maKhuVuc)
@@ -506,26 +524,28 @@ public struct ShiftScheduleView: View {
 
     private var parentClusterFilterBar: some View {
         let stats = parentClusterStats
-        let allCount = viewModel.currentWeekSchedule?.entries.count ?? 0
+        let allCount = (viewModel.currentWeekSchedule?.entries ?? []).filter { viewModel.canViewEntry($0) }.count
         let subs = activeSubClusters
         return Group {
             if !stats.isEmpty {
                 VStack(spacing: 0) {
-                    // Tầng 1: Cụm cha
+                    // Tầng 1: Cụm cha (KTV / Trưởng cụm chỉ thấy cụm của mình, ẩn nút TẤT CẢ)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            let isAllSel = selectedParentCluster == "TẤT CẢ"
-                            Button(action: {
-                                selectedParentCluster = "TẤT CẢ"
-                                selectedSubCluster = "TẤT CẢ"
-                            }) {
-                                Text("TẤT CẢ (\(allCount))")
-                                    .font(.system(size: 11.5, weight: isAllSel ? .bold : .medium))
-                                    .foregroundColor(isAllSel ? .white : Color.appTextPrimary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(isAllSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
-                                    .cornerRadius(14)
+                            if !viewModel.isClusterViewScoped {
+                                let isAllSel = selectedParentCluster == "TẤT CẢ"
+                                Button(action: {
+                                    selectedParentCluster = "TẤT CẢ"
+                                    selectedSubCluster = "TẤT CẢ"
+                                }) {
+                                    Text("TẤT CẢ (\(allCount))")
+                                        .font(.system(size: 11.5, weight: isAllSel ? .bold : .medium))
+                                        .foregroundColor(isAllSel ? .white : Color.appTextPrimary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isAllSel ? Color.appSecondaryDarkBlue : Color.appSurfaceVariant)
+                                        .cornerRadius(14)
+                                }
                             }
                             ForEach(stats, id: \.code) { item in
                                 let isSel = selectedParentCluster == item.code
@@ -595,7 +615,7 @@ public struct ShiftScheduleView: View {
 
     // MARK: - 5. SCHEDULE MATRIX GRID
     private var scheduleMatrixGrid: some View {
-        let rawEntries = viewModel.currentWeekSchedule?.entries ?? []
+        let rawEntries = (viewModel.currentWeekSchedule?.entries ?? []).filter { viewModel.canViewEntry($0) }
         let selUp = selectedParentCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let subUp = selectedSubCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let entries = rawEntries.filter { e in
