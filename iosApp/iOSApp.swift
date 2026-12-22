@@ -21,7 +21,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
     ) -> Bool {
-        // 0. Kích hoạt bộ gom lỗi & crash iOS gửi về máy chủ tập trung (/api/logs/client-error)
+        // 0. Kích hoạt đồng bộ tên miền từ xa (nếu Admin bật chuyển đổi) + bộ gom lỗi crash iOS
+        ServerConfig.syncRemoteEndpointIfNeeded(force: true)
         ClientErrorReporter.install()
 
         // 0b. Chuẩn hóa thanh tiêu đề xanh thương hiệu Saigon Co.op (#003087) cho toàn bộ Form Sheet dùng NavigationView

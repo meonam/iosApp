@@ -3,23 +3,157 @@ import Foundation
 // MARK: - TRUNG TÂM CẤU HÌNH MÁY CHỦ QLTB (POSTGRESQL + NODE.JS + WEBRTC)
 // QUY TẮC BẮT BUỘC: 100% kết nối qua URLSession REST API của máy chủ Backend PostgreSQL.
 // TUYỆT ĐỐI KHÔNG dùng Firebase SDK hay Google Cloud Firestore SDK.
-// Khi chuyển sang máy chủ mới, chỉ cần đổi duy nhất hằng số `serverHost` bên dưới (hoặc chạy switch_server.bat).
+// Hỗ trợ tự động chuyển đổi tên miền từ xa an toàn qua /api/system/endpoint-config (Verify-Before-Switch + Auto-Fallback).
 public struct ServerConfig {
-    public static let serverHost = "supportcenter-dev.saigonco-op.vn"
+    public static let defaultServerHost = "supportcenter-dev.saigonco-op.vn"
+    private static let migratedHostDefaultsKey = "qltb_migrated_server_host"
+    private static let lock = NSLock()
+    private static var _cachedHost: String?
+    private static var _lastSyncAttempt: TimeInterval = 0
+
+    public static var serverHost: String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = _cachedHost, !cached.isEmpty {
+            return cached
+        }
+        let saved = sanitizeHost(UserDefaults.standard.string(forKey: migratedHostDefaultsKey))
+        let resolved = saved.isEmpty ? defaultServerHost : saved
+        _cachedHost = resolved
+        return resolved
+    }
+
+    public static func sanitizeHost(_ raw: String?) -> String {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !s.isEmpty else {
+            return ""
+        }
+        if s.hasPrefix("https://") { s.removeFirst(8) }
+        else if s.hasPrefix("http://") { s.removeFirst(7) }
+        if let idx = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" || $0 == ":" }) {
+            s = String(s[..<idx])
+        }
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.count >= 4, s.count <= 253,
+              s.contains("."), !s.hasPrefix("."), !s.hasSuffix("."), !s.contains(".."),
+              s != "localhost", !s.hasPrefix("127."), !s.hasPrefix("0."), !s.hasPrefix("169.254.") else {
+            return ""
+        }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-")
+        guard s.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return "" }
+        return s
+    }
+
+    private static func saveHostOverride(_ host: String) {
+        let clean = sanitizeHost(host)
+        lock.lock()
+        _cachedHost = clean.isEmpty ? defaultServerHost : clean
+        lock.unlock()
+        if clean.isEmpty || clean == defaultServerHost {
+            UserDefaults.standard.removeObject(forKey: migratedHostDefaultsKey)
+        } else {
+            UserDefaults.standard.set(clean, forKey: migratedHostDefaultsKey)
+        }
+    }
+
+    private static func probeHostHealth(_ host: String, completion: @escaping (Bool) -> Void) {
+        let clean = sanitizeHost(host)
+        guard !clean.isEmpty, let url = URL(string: "https://\(clean)/api/health") else {
+            completion(false)
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        req.httpMethod = "GET"
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                completion(true)
+                return
+            }
+            guard let fallbackUrl = URL(string: "https://\(clean)/health") else {
+                completion(false)
+                return
+            }
+            var fbReq = URLRequest(url: fallbackUrl, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+            fbReq.httpMethod = "GET"
+            URLSession.shared.dataTask(with: fbReq) { _, resp2, _ in
+                let ok = (resp2 as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+                completion(ok)
+            }.resume()
+        }.resume()
+    }
+
+    private static func fetchEndpointConfig(from host: String, completion: @escaping ((enabled: Bool, activeHost: String)?) -> Void) {
+        guard let url = URL(string: "https://\(host)/api/system/endpoint-config") else {
+            completion(nil)
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        req.httpMethod = "GET"
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let data = data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                completion(nil)
+                return
+            }
+            let enabled = (obj["migrationEnabled"] as? Bool) ?? false
+            let active = sanitizeHost(obj["activeHost"] as? String)
+            completion((enabled, active))
+        }.resume()
+    }
+
+    /// Đồng bộ tên miền mới từ máy chủ (chạy nền, chỉ đổi sau khi xác thực HTTPS /api/health thành công).
+    public static func syncRemoteEndpointIfNeeded(force: Bool = false) {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        if !force && (now - _lastSyncAttempt) < 300 {
+            lock.unlock()
+            return
+        }
+        _lastSyncAttempt = now
+        lock.unlock()
+
+        let current = serverHost
+        fetchEndpointConfig(from: current) { cfg in
+            if let cfg = cfg {
+                if cfg.enabled, !cfg.activeHost.isEmpty, cfg.activeHost != current {
+                    probeHostHealth(cfg.activeHost) { ok in
+                        if ok { saveHostOverride(cfg.activeHost) }
+                    }
+                } else if !cfg.enabled, current != defaultServerHost {
+                    probeHostHealth(defaultServerHost) { ok in
+                        if ok { saveHostOverride("") }
+                    }
+                }
+            } else if current != defaultServerHost {
+                // Auto-Fallback: host đã lưu không phản hồi -> hỏi lại defaultServerHost
+                fetchEndpointConfig(from: defaultServerHost) { defCfg in
+                    guard let defCfg = defCfg else { return }
+                    if defCfg.enabled, !defCfg.activeHost.isEmpty, defCfg.activeHost != current {
+                        probeHostHealth(defCfg.activeHost) { ok in
+                            if ok { saveHostOverride(defCfg.activeHost) }
+                        }
+                    } else if !defCfg.enabled {
+                        saveHostOverride("")
+                    }
+                }
+            }
+        }
+    }
+
     public static let projectId = "qltb-81f4c"
     public static let apiKey = "AIzaSyAehFfYkaZZnaOw3zXQNxokB21D2XcUG6A"
 
     // BẢN ENTERPRISE STANDALONE (SAIGON CO.OP): Toàn bộ định tuyến trỏ về chính `serverHost` của doanh nghiệp
-    public static let masterLicenseHost = serverHost
-    public static let masterLicenseBaseUrl = documentsBaseUrl
+    public static var masterLicenseHost: String { serverHost }
+    public static var masterLicenseBaseUrl: String { documentsBaseUrl }
 
     // ĐÃ CHUYỂN HOÀN TOÀN SANG MÁY CHỦ QLTB ENTERPRISE (POSTGRESQL + EXPRESS)
-    public static let serverBaseUrl = "https://\(serverHost)"
-    public static let documentsBaseUrl = "\(serverBaseUrl)/v1/projects/\(projectId)/databases/(default)/documents"
-    public static let authSignInUrl = "\(serverBaseUrl)/v1/accounts:signInWithPassword?key=\(apiKey)"
-    public static let authSignUpUrl = "\(serverBaseUrl)/v1/accounts:signUp?key=\(apiKey)"
-    public static let authSendOobUrl = "\(serverBaseUrl)/v1/accounts:sendOobCode?key=\(apiKey)"
-    public static let authUpdateUrl = "\(serverBaseUrl)/v1/accounts:update?key=\(apiKey)"
+    public static var serverBaseUrl: String { "https://\(serverHost)" }
+    public static var documentsBaseUrl: String { "\(serverBaseUrl)/v1/projects/\(projectId)/databases/(default)/documents" }
+    public static var authSignInUrl: String { "\(serverBaseUrl)/v1/accounts:signInWithPassword?key=\(apiKey)" }
+    public static var authSignUpUrl: String { "\(serverBaseUrl)/v1/accounts:signUp?key=\(apiKey)" }
+    public static var authSendOobUrl: String { "\(serverBaseUrl)/v1/accounts:sendOobCode?key=\(apiKey)" }
+    public static var authUpdateUrl: String { "\(serverBaseUrl)/v1/accounts:update?key=\(apiKey)" }
     public static let storageBucket = "\(projectId).firebasestorage.app"
     
     // WebRTC Signaling & CoTurn STUN/TURN (ưu tiên trực tiếp IP public multi-WAN Saigon Co.op)
@@ -28,7 +162,7 @@ public struct ServerConfig {
     public static let turnServer = "turn:\(turnHost):3478"
     public static let turnUsername = "qltbuser"
     public static let turnPassword = "QltbTurn2026!"
-    public static let wsSignalingUrl = "wss://\(serverHost)/ws"
+    public static var wsSignalingUrl: String { "wss://\(serverHost)/ws" }
 
     // Định tuyến toàn bộ về máy chủ Backend nội bộ của doanh nghiệp
     public static func resolveFirestoreUrl(for path: String) -> String {
