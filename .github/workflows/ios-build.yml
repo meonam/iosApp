@@ -163,11 +163,25 @@ jobs:
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
           echo -n "$ASC_PRIVATE_KEY_BASE64" | base64 --decode -o ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          xcrun altool --upload-app \
-            --type ios \
-            --file "build/${IPA_NAME}" \
-            --apiKey "${ASC_KEY_ID}" \
-            --apiIssuer "${ASC_ISSUER_ID}"
+          UPLOAD_OK=0
+          for attempt in 1 2 3; do
+            echo "[altool] Upload attempt $attempt/3 for build/${IPA_NAME}..."
+            if xcrun altool --upload-app \
+              --type ios \
+              --file "build/${IPA_NAME}" \
+              --apiKey "${ASC_KEY_ID}" \
+              --apiIssuer "${ASC_ISSUER_ID}"; then
+              UPLOAD_OK=1
+              break
+            fi
+            echo "[altool] Attempt $attempt failed (transient Apple CDN/Defaults.properties), retrying in 12s..."
+            rm -rf ~/Library/Caches/com.apple.amp.itmstransporter || true
+            sleep 12
+          done
+          if [ "$UPLOAD_OK" -ne 1 ]; then
+            echo "altool upload failed after 3 attempts"
+            exit 1
+          fi
           echo "UPLOAD_TO_TESTFLIGHT_OK"
 
       - name: 7. Xuất bản tệp cài đặt IPA lên GitHub Artifacts
