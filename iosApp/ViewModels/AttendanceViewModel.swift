@@ -342,6 +342,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     self.fetchTravelExpenseConfig()
                 } else if lower.contains("shift_schedules") {
                     self.fetchWeeklyShiftSchedule()
+                    self.fetchMyApprovedOtToday()
                 } else if lower.contains("attendance") {
                     self.fetchTodayAttendance()
                     self.fetchUserMonthAttendanceCount()
@@ -1918,6 +1919,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         default:
                             self.isScheduledOffDay = false
                         }
+                    } else {
+                        self.scheduledShiftLabel = ""
+                        self.isScheduledOffDay = false
                     }
                     self.fetchTodayAttendance()
                 }

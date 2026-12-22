@@ -375,9 +375,6 @@ public struct AttendanceCheckInView: View {
     private var zeroScrollAttendanceBody: some View {
         VStack(spacing: 8) {
             compactHeaderCard
-            if viewModel.isScheduledOffDay && viewModel.todayRecord?.isCheckedIn != true {
-                offDayWarningBanner
-            }
             compactShiftBar
             Spacer(minLength: 4)
             heroPunchButtonSection
@@ -672,6 +669,66 @@ public struct AttendanceCheckInView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(accent)
+            .cornerRadius(12)
+        } else if viewModel.isScheduledOffDay {
+            let schedUp = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let isHol = ShiftCode.isHolidayWork(schedUp) || schedUp == "NL" || schedUp == "LE"
+            let shortCode = ShiftCode.shortLabel(schedUp).isEmpty ? schedUp : ShiftCode.shortLabel(schedUp)
+            let otStart = viewModel.approvedOtStartTimeToday.isEmpty
+                ? (["SL", "S-LE", "S-LỄ"].contains(schedUp) ? "07:30" : (["CL", "C-LE", "C-LỄ"].contains(schedUp) ? "13:30" : "08:00"))
+                : viewModel.approvedOtStartTimeToday
+            let checkedInOt = viewModel.todayRecord?.isCheckedIn == true
+            let cardBg: Color = {
+                if effectiveExtraDutyOn && isHol { return Color(hex: "#BE123C") }
+                if effectiveExtraDutyOn { return Color(hex: "#EA580C") }
+                if viewModel.hasApprovedOtToday && isHol { return Color(hex: "#9F1239") }
+                if viewModel.hasApprovedOtToday { return Color(hex: "#D97706") }
+                return Color(hex: "#475569")
+            }()
+            let cardTitle: String = {
+                if effectiveExtraDutyOn && isHol { return "🎉 OT Lễ (\(shortCode) • ×3.0) • \(otStart) (+\(viewModel.approvedOtHoursToday)h)" }
+                if effectiveExtraDutyOn { return "⚡ OT Tăng cường (\(shortCode) • ×2.0) • \(otStart) (+\(viewModel.approvedOtHoursToday)h)" }
+                if viewModel.hasApprovedOtToday && isHol { return "🎉 Trực Lễ (\(shortCode) • ×3.0) • OT duyệt +\(viewModel.approvedOtHoursToday)h" }
+                if viewModel.hasApprovedOtToday { return "⚡ Ngày nghỉ (\(shortCode)) • OT duyệt +\(viewModel.approvedOtHoursToday)h" }
+                return isHol ? "🔒 Lịch Trực Lễ (\(shortCode)) — Chưa có Phiếu OT Lễ" : "🔒 Lịch NGHỈ (\(shortCode)) — Không có ca thường"
+            }()
+            let cardSub: String = {
+                if checkedInOt { return "Đã chấm công OT • Hệ thống tự ghi nhận vào Bảng OT Mẫu 3" }
+                if effectiveExtraDutyOn { return "Đã mở khóa chấm công OT • Bấm nút Vào ca bên dưới" }
+                if viewModel.hasApprovedOtToday && isOtWindowOpenNow { return "Gạt bật 'Trực tăng cường' bên dưới để chấm công OT" }
+                if viewModel.hasApprovedOtToday { return "Mở khóa lúc \(otUnlockTimeLabel) (trước \(viewModel.approvedOtUnlockLeadMinutes)p giờ OT \(otStart))" }
+                return "Liên hệ Trưởng cụm lập & chờ Lãnh đạo duyệt phiếu OT để mở khóa"
+            }()
+            let cardBadge: String = {
+                if effectiveExtraDutyOn && isHol { return "OT LỄ 300%" }
+                if effectiveExtraDutyOn { return "ĐÃ BẬT OT" }
+                if viewModel.hasApprovedOtToday { return "ĐÃ DUYỆT OT" }
+                return "CHỜ OT"
+            }()
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cardTitle)
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(cardSub)
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text(cardBadge)
+                    .font(.system(size: 9.5, weight: .black))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.white.opacity(0.22))
+                    .cornerRadius(7)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(cardBg)
             .cornerRadius(12)
         } else {
             let isSatHalfDay = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "T7" || viewModel.selectedShiftType == "T7"
