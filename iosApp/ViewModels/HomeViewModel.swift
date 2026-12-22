@@ -81,9 +81,11 @@ public class HomeViewModel: ObservableObject {
         }
     }
 
-    public func startRealtimeSync() {
+    public func startRealtimeSync(startSse: Bool = true) {
         stopRealtimeSync()
-        SseRealtimeClient.shared.start(idToken: idToken)
+        if startSse {
+            SseRealtimeClient.shared.start(idToken: idToken)
+        }
 
         sseObserver = NotificationCenter.default.addObserver(
             forName: SseRealtimeClient.didReceiveChangeNotification,
@@ -195,13 +197,14 @@ public class HomeViewModel: ObservableObject {
         let compMaint = DatabaseHelper.getBool(fields["isMaintenance"] as? [String: Any], defaultValue: false)
         let compMaintMsgStr = DatabaseHelper.getString(fields["maintenanceMsg"] as? [String: Any])
 
-        self.isCompanyBannerActive = active
-        self.companyBannerText = text
-        self.companyBannerType = type.isEmpty ? "INFO" : type
-        self.isCompanyDeviceEnabled = devMgmt
-        self.enableAttendance = attMgmt
-        self.isCompanyMaint = compMaint
-        self.companyMaintMsg = compMaintMsgStr
+        let nextType = type.isEmpty ? "INFO" : type
+        if self.isCompanyBannerActive != active { self.isCompanyBannerActive = active }
+        if self.companyBannerText != text { self.companyBannerText = text }
+        if self.companyBannerType != nextType { self.companyBannerType = nextType }
+        if self.isCompanyDeviceEnabled != devMgmt { self.isCompanyDeviceEnabled = devMgmt }
+        if self.enableAttendance != attMgmt { self.enableAttendance = attMgmt }
+        if self.isCompanyMaint != compMaint { self.isCompanyMaint = compMaint }
+        if self.companyMaintMsg != compMaintMsgStr { self.companyMaintMsg = compMaintMsgStr }
         self.updateDeviceManagementState()
         self.updateMaintenanceState()
     }
@@ -221,11 +224,14 @@ public class HomeViewModel: ObservableObject {
               httpResponse.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let fields = json["fields"] as? [String: Any] else {
-            self.allowHelpdeskUserManagement = false
+            if self.allowHelpdeskUserManagement != false { self.allowHelpdeskUserManagement = false }
             return
         }
 
-        self.allowHelpdeskUserManagement = DatabaseHelper.getBool(fields["allowHelpdeskUserManagement"] as? [String: Any])
+        let nextAllow = DatabaseHelper.getBool(fields["allowHelpdeskUserManagement"] as? [String: Any])
+        if self.allowHelpdeskUserManagement != nextAllow {
+            self.allowHelpdeskUserManagement = nextAllow
+        }
     }
 
     // MARK: - TẢI CẤU HÌNH ĐIỀU KHIỂN TOÀN CẦU (GLOBAL_CONTROLS)
@@ -245,16 +251,21 @@ public class HomeViewModel: ObservableObject {
             return
         }
 
+        let nextGlobalDev: Bool
         if let devToggle = fields["enableDeviceManagement"] as? [String: Any] {
-            let globalDev = DatabaseHelper.getBool(devToggle, defaultValue: true)
-            self.isGlobalDeviceEnabled = globalDev
+            nextGlobalDev = DatabaseHelper.getBool(devToggle, defaultValue: true)
         } else {
-            self.isGlobalDeviceEnabled = true
+            nextGlobalDev = true
         }
-        self.isGlobalMaint = DatabaseHelper.getBool(fields["masterMaintenance"] as? [String: Any], defaultValue: false)
-        self.globalMaintMsg = DatabaseHelper.getString(fields["masterMaintenanceMsg"] as? [String: Any])
-        self.lockUserRatingReport = DatabaseHelper.getBool(fields["lockUserRatingReport"] as? [String: Any], defaultValue: true)
-        self.lockUserAttendance = DatabaseHelper.getBool(fields["lockUserAttendance"] as? [String: Any], defaultValue: true)
+        let nextGlobalMaint = DatabaseHelper.getBool(fields["masterMaintenance"] as? [String: Any], defaultValue: false)
+        let nextGlobalMaintMsg = DatabaseHelper.getString(fields["masterMaintenanceMsg"] as? [String: Any])
+        let nextLockRating = DatabaseHelper.getBool(fields["lockUserRatingReport"] as? [String: Any], defaultValue: true)
+        let nextLockAtt = DatabaseHelper.getBool(fields["lockUserAttendance"] as? [String: Any], defaultValue: true)
+        if self.isGlobalDeviceEnabled != nextGlobalDev { self.isGlobalDeviceEnabled = nextGlobalDev }
+        if self.isGlobalMaint != nextGlobalMaint { self.isGlobalMaint = nextGlobalMaint }
+        if self.globalMaintMsg != nextGlobalMaintMsg { self.globalMaintMsg = nextGlobalMaintMsg }
+        if self.lockUserRatingReport != nextLockRating { self.lockUserRatingReport = nextLockRating }
+        if self.lockUserAttendance != nextLockAtt { self.lockUserAttendance = nextLockAtt }
         self.updateDeviceManagementState()
         self.updateMaintenanceState()
     }

@@ -69,16 +69,19 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     private var lastSyncCompanyId: String = ""
     private var lastSyncIdToken: String = ""
     private var sseConfigObserver: NSObjectProtocol? = nil
+    private let audioSessionQueue = DispatchQueue(label: "com.saigoncoop.qltb.voice.audiosession", qos: .utility)
+    private let ticketProcessingQueue = DispatchQueue(label: "com.saigoncoop.qltb.voice.process", qos: .utility)
 
     private override init() {
         super.init()
         synthesizer.delegate = self
 
-        // Tìm giọng tiếng Việt (vi-VN)
-        let voices = AVSpeechSynthesisVoice.speechVoices()
-        self.vietnameseVoice = voices.first(where: { $0.language == "vi-VN" }) ?? AVSpeechSynthesisVoice(language: "vi-VN")
-
-        configureAudioSession()
+        // Khởi tạo giọng tiếng Việt & AudioSession trên luồng nền (không bao giờ block Main Thread khi mở app)
+        audioSessionQueue.async { [weak self] in
+            guard let self = self else { return }
+            let voices = AVSpeechSynthesisVoice.speechVoices()
+            self.vietnameseVoice = voices.first(where: { $0.language == "vi-VN" }) ?? AVSpeechSynthesisVoice(language: "vi-VN")
+        }
 
         sseConfigObserver = NotificationCenter.default.addObserver(
             forName: SseRealtimeClient.didReceiveChangeNotification,
@@ -99,32 +102,40 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     public func configureAudioSession() {
-        let inCall = WebRtcCallManager.shared.isCallPresented ||
-            (WebRtcCallManager.shared.callState != .idle && WebRtcCallManager.shared.callState != .ended) ||
-            IncomingCallManager.shared.isCallPresented
-        if inCall { return }
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true, options: [])
-        } catch {
-            print("[VoiceNotificationHelper] Configure audio session error: \(error)")
+        audioSessionQueue.async {
+            let inCall = WebRtcCallManager.shared.isCallPresented ||
+                (WebRtcCallManager.shared.callState != .idle && WebRtcCallManager.shared.callState != .ended) ||
+                IncomingCallManager.shared.isCallPresented
+            if inCall { return }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try session.setActive(true, options: [])
+            } catch {
+                print("[VoiceNotificationHelper] Configure audio session error: \(error)")
+            }
         }
     }
 
     // MARK: - BACKGROUND TASK MANAGEMENT (GIỮ APP HOẠT ĐỘNG TRONG NỀN KHI CẢNH BÁO)
     private func beginBackgroundTask() {
-        if backgroundTaskId == .invalid {
-            backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "QLTB_Voice_Alert") { [weak self] in
-                self?.endBackgroundTask()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if self.backgroundTaskId == .invalid && UIApplication.shared.applicationState == .background {
+                self.backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "QLTB_Voice_Alert") { [weak self] in
+                    self?.endBackgroundTask()
+                }
             }
         }
     }
 
     private func endBackgroundTask() {
-        if backgroundTaskId != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTaskId)
-            backgroundTaskId = .invalid
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if self.backgroundTaskId != .invalid {
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskId)
+                self.backgroundTaskId = .invalid
+            }
         }
     }
 
@@ -968,6 +979,13 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: - BỘ LỌC CHỐNG ĐỌC DỒN KHI MỞ NỀN TẢNG KHÁC (CROSS-PLATFORM DEDUPLICATION)
     public func processTicketUpdates(tickets: [SupportTicket], currentUser: User) {
+        // Chạy tuần tự trên background serial queue: tuyệt đối không quét 1.500 ticket trên Main Thread gây đơ UI
+        ticketProcessingQueue.async { [weak self] in
+            self?.processTicketUpdatesLocked(tickets: tickets, currentUser: currentUser)
+        }
+    }
+
+    private func processTicketUpdatesLocked(tickets: [SupportTicket], currentUser: User) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let fiveMinutesAgo = now - 300_000
 

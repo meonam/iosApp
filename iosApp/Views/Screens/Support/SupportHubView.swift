@@ -142,11 +142,6 @@ public struct SupportHubView: View {
                 viewModel.fetchTicketsSilently()
             }
         }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                viewModel.fetchTicketsSilently()
-            }
-        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .createTicket:

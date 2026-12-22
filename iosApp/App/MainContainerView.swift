@@ -225,6 +225,8 @@ public struct MainContainerView: View {
     @State private var isDrawerOpen: Bool = false
     @State private var selectedTicketForChat: SupportTicket? = nil
     @State private var pendingNavTicketId: String? = nil   // Điều hướng từ notification "Tiếp nhận"
+    @State private var wasInBackground: Bool = false       // Chỉ phục hồi phiên khi thực sự từ nền trở lại (tránh bão khi kéo Control Center)
+    @State private var resumeTask: Task<Void, Never>? = nil
 
     // Sheets mở từ khắp nơi
     @State private var showAddDeviceSheet: Bool = false
@@ -564,13 +566,15 @@ public struct MainContainerView: View {
                         adminViewModel.idToken = newToken
                         deviceViewModel.idToken = newToken
                         shiftViewModel.idToken = newToken
-                        supportViewModel.fetchTickets()
+                        if supportViewModel.tickets.isEmpty {
+                            supportViewModel.fetchTicketsSilent()
+                        }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: DatabaseHelper.didRefreshAuthTokenNotification)) { notif in
-                        if let newTok = notif.userInfo?["idToken"] as? String, !newTok.isEmpty {
+                        if let newTok = notif.userInfo?["idToken"] as? String, !newTok.isEmpty, authViewModel.currentIdToken != newTok {
                             authViewModel.currentIdToken = newTok
                         }
-                        if let newRef = notif.userInfo?["refreshToken"] as? String, !newRef.isEmpty {
+                        if let newRef = notif.userInfo?["refreshToken"] as? String, !newRef.isEmpty, authViewModel.currentRefreshToken != newRef {
                             authViewModel.currentRefreshToken = newRef
                         }
                     }
@@ -583,23 +587,42 @@ public struct MainContainerView: View {
                         guard authViewModel.isAuthenticated, let user = authViewModel.currentUser else { return }
                         switch newPhase {
                         case .active:
-                            // Foreground: Nối lại SSE realtime, cập nhật trạng thái online và nạp lại vé mới nhất
-                            SseRealtimeClient.shared.start(idToken: authViewModel.currentIdToken)
-                            homeViewModel.startRealtimeSync()
-                            incomingCallManager.startListening(user: user, companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
-                            PresenceHelper.shared.startHeartbeat(
-                                companyId: authViewModel.currentCompanyId,
-                                email: user.email,
-                                idToken: authViewModel.currentIdToken
-                            )
-                            supportViewModel.refreshAllConfigs()
-                            otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
-                            supportViewModel.fetchTicketsSilent()
-                            supportViewModel.startAutoPolling(interval: 60.0)
+                            // Chỉ thực hiện phục hồi kết nối khi thực sự vừa quay lại từ .background (không chạy lại khi kéo Notification/Control Center)
+                            guard wasInBackground else { return }
+                            wasInBackground = false
+                            resumeTask?.cancel()
+                            let activeComp = authViewModel.currentCompanyId
+                            let activeTok = authViewModel.currentIdToken
+                            // Giãn nhịp phục hồi (staggered resume) để khung hình chuyển cảnh & cảm ứng phản hồi tức thì 0ms, tránh bão MainActor/HTTP khi iOS vừa thức dậy
+                            resumeTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 250_000_000)
+                                guard !Task.isCancelled, authViewModel.isAuthenticated else { return }
+                                SseRealtimeClient.shared.start(idToken: activeTok)
+                                homeViewModel.startRealtimeSync(startSse: false)
+                                incomingCallManager.startListening(user: user, companyId: activeComp, idToken: activeTok)
+
+                                try? await Task.sleep(nanoseconds: 400_000_000)
+                                guard !Task.isCancelled, authViewModel.isAuthenticated else { return }
+                                PresenceHelper.shared.startHeartbeat(
+                                    companyId: activeComp,
+                                    email: user.email,
+                                    idToken: activeTok
+                                )
+                                supportViewModel.startAutoPolling(interval: 60.0)
+                                supportViewModel.fetchTicketsSilent()
+
+                                try? await Task.sleep(nanoseconds: 600_000_000)
+                                guard !Task.isCancelled, authViewModel.isAuthenticated else { return }
+                                supportViewModel.refreshAllConfigs()
+                                otaUpdateManager.checkForUpdate(companyId: activeComp, idToken: activeTok)
+                            }
                         case .background:
-                            // Background: Dừng hoàn toàn SSE, polling, heartbeat và Keep-Alive âm thanh để tối ưu pin & chống nóng máy
-                            // Việc nhận lệnh & cuộc gọi khi app đóng/nền được đảm nhiệm 100% bởi Apple Push Notification (APNs/PushKit)
+                            // Background: Hủy mọi tác vụ đang dở, đóng sạch socket SSE & xả HTTP/2 pool để lần mở lại hoàn toàn sạch sẽ không bị đơ
+                            wasInBackground = true
+                            resumeTask?.cancel()
+                            resumeTask = nil
                             SseRealtimeClient.shared.stop()
+                            DatabaseHelper.resetConnectionsOnBackground()
                             homeViewModel.stopRealtimeSync()
                             PresenceHelper.shared.stopHeartbeat()
                             incomingCallManager.stopListening()

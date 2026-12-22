@@ -12,7 +12,9 @@ public class PresenceHelper {
     private var currentCompanyId: String = ""
     private var currentEmail: String = ""
     private var currentIdToken: String = ""
-    private let passiveLocationManager = CLLocationManager()
+    private var lastPresenceSentAt: Date = .distantPast
+    private let workQueue = DispatchQueue(label: "com.saigoncoop.qltb.presence", qos: .utility)
+    private lazy var passiveLocationManager = CLLocationManager()
 
     private init() {}
 
@@ -36,8 +38,10 @@ public class PresenceHelper {
             self.currentIdToken = idToken
         }
 
-        // Báo online ngay lập tức khi đăng nhập hoặc mở app
-        setPresence(companyId: cleanCompId, email: cleanEmail, isOnline: true, idToken: idToken)
+        // Báo online ngay lập tức (giãn cách tối thiểu 10s để tránh gửi dồn khi mở lại app)
+        if Date().timeIntervalSince(lastPresenceSentAt) >= 10.0 {
+            setPresence(companyId: cleanCompId, email: cleanEmail, isOnline: true, idToken: idToken)
+        }
 
         // Hủy timer cũ và tạo timer mới trên Main thread (chống rò rỉ Timer khi gọi liên tiếp)
         DispatchQueue.main.async { [weak self] in
@@ -68,56 +72,60 @@ public class PresenceHelper {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cleanCompId = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !cleanEmail.isEmpty, !cleanCompId.isEmpty else { return }
+        if isOnline { lastPresenceSentAt = Date() }
 
-        let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-
-        var fields: [String: Any] = [
-            "lastActiveAt": ["integerValue": "\(nowMs)"],
-            "isOnline": ["booleanValue": isOnline]
-        ]
-        var maskParams = "updateMask.fieldPaths=lastActiveAt&updateMask.fieldPaths=isOnline"
-
-        if isOnline {
-            let authStatus = passiveLocationManager.authorizationStatus
-            if (authStatus == .authorizedWhenInUse || authStatus == .authorizedAlways),
-               let loc = passiveLocationManager.location,
-               loc.coordinate.latitude != 0, loc.coordinate.longitude != 0,
-               Date().timeIntervalSince(loc.timestamp) <= 3600 {
-                let locMs = Int64(loc.timestamp.timeIntervalSince1970 * 1000)
-                fields["lastLat"] = ["doubleValue": loc.coordinate.latitude]
-                fields["lastLng"] = ["doubleValue": loc.coordinate.longitude]
-                fields["lastLocationAt"] = ["integerValue": "\(locMs)"]
-                maskParams += "&updateMask.fieldPaths=lastLat&updateMask.fieldPaths=lastLng&updateMask.fieldPaths=lastLocationAt"
-            }
-        }
-
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanCompId)/users/\(encodedEmail)?\(maskParams)"
-        guard let url = URL(string: urlStr) else { return }
-
-        let bodyObj: [String: Any] = [
-            "fields": fields
-        ]
-
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "PATCH"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = bodyData
-        let tokenToUse = !idToken.isEmpty
+        let fallbackToken = !idToken.isEmpty
             ? idToken
             : (!self.currentIdToken.isEmpty ? self.currentIdToken : (UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""))
-        if !tokenToUse.isEmpty {
-            request.setValue("Bearer \(tokenToUse)", forHTTPHeaderField: "Authorization")
-        }
 
-        URLSession.shared.dataTask(with: request) { _, response, error in
-            if let error = error {
-                print("[PresenceHelper] Error setting presence (\(isOnline)) for \(cleanEmail): \(error.localizedDescription)")
-            } else if let http = response as? HTTPURLResponse, http.statusCode >= 200 && http.statusCode < 300 {
-                print("[PresenceHelper] Successfully updated presence for \(cleanEmail) in \(cleanCompId) -> isOnline=\(isOnline)")
+        // Đẩy toàn bộ đọc GPS cache + encode JSON + HTTP PATCH ra background queue (không bao giờ chặn Main Thread lúc app vừa mở lại)
+        workQueue.async { [weak self] in
+            guard let self = self else { return }
+            let encodedEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanEmail
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+
+            var fields: [String: Any] = [
+                "lastActiveAt": ["integerValue": "\(nowMs)"],
+                "isOnline": ["booleanValue": isOnline]
+            ]
+            var maskParams = "updateMask.fieldPaths=lastActiveAt&updateMask.fieldPaths=isOnline"
+
+            if isOnline {
+                let authStatus = self.passiveLocationManager.authorizationStatus
+                if (authStatus == .authorizedWhenInUse || authStatus == .authorizedAlways),
+                   let loc = self.passiveLocationManager.location,
+                   loc.coordinate.latitude != 0, loc.coordinate.longitude != 0,
+                   Date().timeIntervalSince(loc.timestamp) <= 3600 {
+                    let locMs = Int64(loc.timestamp.timeIntervalSince1970 * 1000)
+                    fields["lastLat"] = ["doubleValue": loc.coordinate.latitude]
+                    fields["lastLng"] = ["doubleValue": loc.coordinate.longitude]
+                    fields["lastLocationAt"] = ["integerValue": "\(locMs)"]
+                    maskParams += "&updateMask.fieldPaths=lastLat&updateMask.fieldPaths=lastLng&updateMask.fieldPaths=lastLocationAt"
+                }
             }
-        }.resume()
+
+            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanCompId)/users/\(encodedEmail)?\(maskParams)"
+            guard let url = URL(string: urlStr) else { return }
+
+            let bodyObj: [String: Any] = ["fields": fields]
+            guard let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) else { return }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "PATCH"
+            request.timeoutInterval = 10.0
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = bodyData
+            if !fallbackToken.isEmpty {
+                request.setValue("Bearer \(fallbackToken)", forHTTPHeaderField: "Authorization")
+            }
+
+            URLSession.shared.dataTask(with: request) { _, response, error in
+                if let error = error {
+                    print("[PresenceHelper] Error setting presence (\(isOnline)) for \(cleanEmail): \(error.localizedDescription)")
+                } else if let http = response as? HTTPURLResponse, http.statusCode >= 200 && http.statusCode < 300 {
+                    print("[PresenceHelper] Successfully updated presence for \(cleanEmail) in \(cleanCompId) -> isOnline=\(isOnline)")
+                }
+            }.resume()
+        }
     }
 }

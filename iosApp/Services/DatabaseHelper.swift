@@ -124,6 +124,62 @@ public struct DatabaseHelper {
     public static let didRefreshAuthTokenNotification = Notification.Name("qltb.didRefreshAuthToken")
     public static let didExpireSessionNotification = Notification.Name("qltb.didExpireSession")
 
+    // MARK: - SINGLE-FLIGHT TOKEN REFRESHER (CHỐNG BÃO REFRESH & VÒNG LẶP ĐƠ KHI APP TỈNH DẬY TỪ NỀN)
+    fileprivate actor SharedTokenRefresher {
+        static let shared = SharedTokenRefresher()
+        private var inFlightTask: Task<(idToken: String, refreshToken: String)?, Never>? = nil
+        private var lastSuccessAt: Date = .distantPast
+        private var lastResult: (idToken: String, refreshToken: String)? = nil
+
+        func refreshIfNeeded() async -> (idToken: String, refreshToken: String)? {
+            let now = Date()
+            // Nếu vừa refresh thành công trong vòng 15 giây gần nhất -> dùng lại token mới nhất, không gọi lại server
+            if let cached = lastResult, now.timeIntervalSince(lastSuccessAt) < 15.0 {
+                return cached
+            }
+            if let existing = inFlightTask {
+                return await existing.value
+            }
+            let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
+            guard !savedRefresh.isEmpty, !savedRefresh.hasPrefix("refresh_") else {
+                return nil
+            }
+            let task = Task<(idToken: String, refreshToken: String)?, Never> {
+                guard let refreshed = await AuthService.shared.refreshToken(refreshToken: savedRefresh) else {
+                    return nil
+                }
+                UserDefaults.standard.set(refreshed.idToken, forKey: "saved_auth_token")
+                if !refreshed.newRefreshToken.isEmpty {
+                    UserDefaults.standard.set(refreshed.newRefreshToken, forKey: "saved_auth_refresh_token")
+                }
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(
+                        name: DatabaseHelper.didRefreshAuthTokenNotification,
+                        object: nil,
+                        userInfo: [
+                            "idToken": refreshed.idToken,
+                            "refreshToken": refreshed.newRefreshToken
+                        ]
+                    )
+                }
+                return (refreshed.idToken, refreshed.newRefreshToken)
+            }
+            inFlightTask = task
+            let res = await task.value
+            inFlightTask = nil
+            if let r = res {
+                lastResult = r
+                lastSuccessAt = Date()
+            }
+            return res
+        }
+    }
+
+    /// Xả sạch socket HTTP/2 cũ khi ứng dụng xuống nền để tránh treo kết nối khi mở lại từ trạng thái suspend của iOS
+    public static func resetConnectionsOnBackground() {
+        URLSession.shared.flush {}
+    }
+
     // MARK: - BULLETPROOF DATABASE REST EXECUTOR
     @discardableResult
     public static func executeSafeRequest(_ originalRequest: URLRequest, timeoutInterval: TimeInterval = 15.0) async -> (Data, HTTPURLResponse)? {
@@ -145,35 +201,39 @@ public struct DatabaseHelper {
             }
         }
 
-        // 2. Thực thi request
-        if let (data, response) = try? await URLSession.shared.data(for: req),
-           let httpResponse = response as? HTTPURLResponse {
+        // 2. Thực thi request (có thử lại 1 lần giữ nguyên Authorization nếu iOS vừa tỉnh dậy từ nền gặp socket cũ chết -1005)
+        var firstResponse: (Data, HTTPURLResponse)? = nil
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            if let httpResponse = response as? HTTPURLResponse {
+                firstResponse = (data, httpResponse)
+            }
+        } catch let err as URLError {
+            let transientCodes: Set<URLError.Code> = [.networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .timedOut]
+            if transientCodes.contains(err.code) {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if !Task.isCancelled {
+                    var retryNetReq = req
+                    retryNetReq.cachePolicy = .reloadIgnoringLocalCacheData
+                    if let (rData, rResp) = try? await URLSession.shared.data(for: retryNetReq),
+                       let rHttp = rResp as? HTTPURLResponse {
+                        firstResponse = (rData, rHttp)
+                    }
+                }
+            }
+        } catch {
+            // Bỏ qua các lỗi huỷ task (CancellationError) khi app xuống nền
+        }
 
+        if let (data, httpResponse) = firstResponse {
             // Thành công (200...299)
             if (200...299).contains(httpResponse.statusCode) {
                 return (data, httpResponse)
             }
 
-            // 3. Fallback on 401 Unauthorized or 403 Forbidden: Ưu tiên làm mới JWT của chính người dùng trước khi fallback Guest
-            if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) {
-                let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
-                if !savedRefresh.isEmpty && !savedRefresh.hasPrefix("refresh_"),
-                   let refreshed = await AuthService.shared.refreshToken(refreshToken: savedRefresh) {
-                    UserDefaults.standard.set(refreshed.idToken, forKey: "saved_auth_token")
-                    if !refreshed.newRefreshToken.isEmpty {
-                        UserDefaults.standard.set(refreshed.newRefreshToken, forKey: "saved_auth_refresh_token")
-                    }
-                    SseRealtimeClient.shared.start(idToken: refreshed.idToken)
-                    DispatchQueue.main.async {
-                        NotificationCenter.default.post(
-                            name: DatabaseHelper.didRefreshAuthTokenNotification,
-                            object: nil,
-                            userInfo: [
-                                "idToken": refreshed.idToken,
-                                "refreshToken": refreshed.newRefreshToken
-                            ]
-                        )
-                    }
+            // 3. CHỈ làm mới JWT khi 401 Unauthorized (TUYỆT ĐỐI KHÔNG refresh lặp vô hạn trên 403 Permission Denied!)
+            if httpResponse.statusCode == 401 {
+                if let refreshed = await SharedTokenRefresher.shared.refreshIfNeeded() {
                     var retryReq = originalRequest
                     retryReq.timeoutInterval = timeoutInterval
                     retryReq.setValue("Bearer \(refreshed.idToken)", forHTTPHeaderField: "Authorization")
@@ -184,30 +244,21 @@ public struct DatabaseHelper {
                     }
                 }
 
-                // Nếu endpoint thuộc dữ liệu phân quyền người dùng và phiên thật đã hết hạn (401) -> thông báo đăng nhập lại thay vì âm thầm rơi về Guest (0 phiếu)
+                // Nếu endpoint thuộc dữ liệu phân quyền người dùng và phiên thật đã hết hạn (401) -> thông báo đăng nhập lại
                 let reqUrlLower = (originalRequest.url?.absoluteString ?? "").lowercased()
                 let isUserScopedUrl = reqUrlLower.contains("/support_tickets") || reqUrlLower.contains("/notifications") || reqUrlLower.contains("/api/companies/")
                 let hasSavedEmail = !(UserDefaults.standard.string(forKey: "saved_auth_email") ?? "").isEmpty
-                if httpResponse.statusCode == 401 && isUserScopedUrl && hasSavedEmail {
+                if isUserScopedUrl && hasSavedEmail {
                     DispatchQueue.main.async {
                         NotificationCenter.default.post(name: DatabaseHelper.didExpireSessionNotification, object: nil)
                     }
                     return (data, httpResponse)
                 }
 
+                // Chỉ thử không có Authorization cho đúng endpoint công khai (ví dụ kiểm tra OTA version)
+                let isPublicConfig = reqUrlLower.contains("/system_config/ios_version") || reqUrlLower.contains("/system_config/app_versions")
                 let isReadRequest = (originalRequest.httpMethod ?? "GET").uppercased() == "GET"
-                if isReadRequest && !isUserScopedUrl, let freshToken = await AuthService.shared.ensureGuestToken() {
-                    var retryReq = originalRequest
-                    retryReq.timeoutInterval = timeoutInterval
-                    retryReq.setValue("Bearer \(freshToken)", forHTTPHeaderField: "Authorization")
-                    if let (retryData, retryResponse) = try? await URLSession.shared.data(for: retryReq),
-                       let retryHttp = retryResponse as? HTTPURLResponse,
-                       (200...299).contains(retryHttp.statusCode) {
-                        return (retryData, retryHttp)
-                    }
-                }
-
-                if hadBearer && isReadRequest && !isUserScopedUrl {
+                if hadBearer && isReadRequest && isPublicConfig {
                     var retryReq = originalRequest
                     retryReq.timeoutInterval = timeoutInterval
                     retryReq.setValue(nil, forHTTPHeaderField: "Authorization")
@@ -219,15 +270,6 @@ public struct DatabaseHelper {
                 }
             }
 
-            return (data, httpResponse)
-        }
-
-        // 4. In case of network failure/timeout, attempt one fallback retry without Authorization
-        var fallbackReq = originalRequest
-        fallbackReq.timeoutInterval = timeoutInterval
-        fallbackReq.setValue(nil, forHTTPHeaderField: "Authorization")
-        if let (data, response) = try? await URLSession.shared.data(for: fallbackReq),
-           let httpResponse = response as? HTTPURLResponse {
             return (data, httpResponse)
         }
 
@@ -294,42 +336,73 @@ public struct DatabaseHelper {
     }
 }
 
-// MARK: - SHARED SSE REALTIME CLIENT (1 KẾT NỐI DUY NHẤT + FALLBACK 60s)
+// MARK: - SHARED SSE REALTIME CLIENT (1 KẾT NỐI DUY NHẤT + AN TOÀN ĐA LUỒNG + TỰ HỦY SOCKET CŨ KHI XUỐNG NỀN)
 public final class SseRealtimeClient {
     public static let shared = SseRealtimeClient()
     public static let didReceiveChangeNotification = Notification.Name("QLTB_SseRealtimeChange")
 
-    public private(set) var isConnected: Bool = false
+    private let stateLock = NSLock()
+    private var _isConnected: Bool = false
     private var streamTask: Task<Void, Never>? = nil
+    private var activeSession: URLSession? = nil
     private var currentToken: String = ""
+    private var sessionGeneration: Int = 0
 
-    private lazy var sseSession: URLSession = {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 300
+    public var isConnected: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _isConnected
+    }
+
+    private func setConnected(_ val: Bool) {
+        stateLock.lock()
+        _isConnected = val
+        stateLock.unlock()
+    }
+
+    private func makeFreshSession() -> URLSession {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 45
         cfg.timeoutIntervalForResource = 0
-        cfg.waitsForConnectivity = true
+        cfg.waitsForConnectivity = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: cfg)
-    }()
+    }
 
     private init() {}
 
     public func start(idToken: String = "") {
-        if !idToken.isEmpty {
-            let changed = !currentToken.isEmpty && currentToken != idToken
-            currentToken = idToken
-            if changed {
-                stop()
+        stateLock.lock()
+        let cleanIncoming = idToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanIncoming.isEmpty {
+            let changed = !currentToken.isEmpty && currentToken != cleanIncoming
+            currentToken = cleanIncoming
+            if changed, let oldTask = streamTask {
+                sessionGeneration &+= 1
+                oldTask.cancel()
+                streamTask = nil
+                activeSession?.invalidateAndCancel()
+                activeSession = nil
+                _isConnected = false
             }
         }
-        guard streamTask == nil else { return }
-        streamTask = Task.detached(priority: .utility) { [weak self] in
+        if streamTask != nil {
+            stateLock.unlock()
+            return
+        }
+        sessionGeneration &+= 1
+        let myGen = sessionGeneration
+        let session = makeFreshSession()
+        activeSession = session
+        let capturedTask = Task.detached(priority: .utility) { [weak self] in
             var backoffSec: UInt64 = 2
             while !Task.isCancelled {
                 guard let self = self else { break }
+                if !self.isCurrentGeneration(myGen) { break }
                 let saved = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
-                let tok = !saved.isEmpty ? saved : self.currentToken
+                let tok = !saved.isEmpty ? saved : self.getCurrentToken()
                 if tok.isEmpty {
-                    self.isConnected = false
+                    self.setConnected(false)
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     continue
                 }
@@ -342,39 +415,25 @@ public final class SseRealtimeClient {
                 req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
                 req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-                req.timeoutInterval = 300
+                req.timeoutInterval = 45
 
                 do {
-                    let (bytes, response) = try await self.sseSession.bytes(for: req)
-                    if let http = response as? HTTPURLResponse, (http.statusCode == 401 || http.statusCode == 403) {
-                        let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
-                        if !savedRefresh.isEmpty && !savedRefresh.hasPrefix("refresh_"),
-                           let refreshed = await AuthService.shared.refreshToken(refreshToken: savedRefresh) {
-                            UserDefaults.standard.set(refreshed.idToken, forKey: "saved_auth_token")
-                            if !refreshed.newRefreshToken.isEmpty {
-                                UserDefaults.standard.set(refreshed.newRefreshToken, forKey: "saved_auth_refresh_token")
-                            }
-                            self.currentToken = refreshed.idToken
-                            DispatchQueue.main.async {
-                                NotificationCenter.default.post(
-                                    name: DatabaseHelper.didRefreshAuthTokenNotification,
-                                    object: nil,
-                                    userInfo: [
-                                        "idToken": refreshed.idToken,
-                                        "refreshToken": refreshed.newRefreshToken
-                                    ]
-                                )
-                            }
-                        } else if http.statusCode == 401 && !(UserDefaults.standard.string(forKey: "saved_auth_email") ?? "").isEmpty {
+                    let (bytes, response) = try await session.bytes(for: req)
+                    if Task.isCancelled || !self.isCurrentGeneration(myGen) { break }
+                    if let http = response as? HTTPURLResponse, http.statusCode == 401 {
+                        if let refreshed = await DatabaseHelper.SharedTokenRefresher.shared.refreshIfNeeded() {
+                            self.setCurrentToken(refreshed.idToken)
+                        } else if !(UserDefaults.standard.string(forKey: "saved_auth_email") ?? "").isEmpty {
                             DispatchQueue.main.async {
                                 NotificationCenter.default.post(name: DatabaseHelper.didExpireSessionNotification, object: nil)
                             }
+                            break
                         }
                     } else if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                        self.isConnected = true
+                        self.setConnected(true)
                         backoffSec = 2
                         for try await line in bytes.lines {
-                            if Task.isCancelled { break }
+                            if Task.isCancelled || !self.isCurrentGeneration(myGen) { break }
                             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                             if trimmed.isEmpty || trimmed.hasPrefix(":") { continue }
                             if trimmed.hasPrefix("data:") {
@@ -399,20 +458,59 @@ public final class SseRealtimeClient {
                         }
                     }
                 } catch {
-                    // Tự động nối lại theo backoff; fallback timer vẫn giữ đồng bộ an toàn
+                    // Socket bị đóng khi app xuống nền hoặc rớt mạng -> tự nối lại theo backoff
                 }
-                self.isConnected = false
-                if Task.isCancelled { break }
+                self.setConnected(false)
+                if Task.isCancelled || !self.isCurrentGeneration(myGen) { break }
                 try? await Task.sleep(nanoseconds: backoffSec * 1_000_000_000)
                 backoffSec = min(backoffSec * 2, 15)
             }
-            self?.isConnected = false
+            self?.finishGeneration(myGen, session: session)
         }
+        streamTask = capturedTask
+        stateLock.unlock()
+    }
+
+    private func isCurrentGeneration(_ gen: Int) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return sessionGeneration == gen
+    }
+
+    private func getCurrentToken() -> String {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return currentToken
+    }
+
+    private func setCurrentToken(_ tok: String) {
+        stateLock.lock()
+        currentToken = tok
+        stateLock.unlock()
+    }
+
+    private func finishGeneration(_ gen: Int, session: URLSession) {
+        stateLock.lock()
+        if sessionGeneration == gen {
+            _isConnected = false
+            streamTask = nil
+            activeSession = nil
+        }
+        stateLock.unlock()
+        session.invalidateAndCancel()
     }
 
     public func stop() {
-        streamTask?.cancel()
+        stateLock.lock()
+        sessionGeneration &+= 1
+        let taskToCancel = streamTask
+        let sessionToClose = activeSession
         streamTask = nil
-        isConnected = false
+        activeSession = nil
+        _isConnected = false
+        stateLock.unlock()
+
+        taskToCancel?.cancel()
+        sessionToClose?.invalidateAndCancel()
     }
 }

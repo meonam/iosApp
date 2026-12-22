@@ -650,13 +650,14 @@ public class SupportViewModel: ObservableObject {
     // MARK: - SYSTEM TOGGLE CONFIG (ĐỒNG BỘ CẤU HÌNH ADMIN / REOPEN TICKET)
     public func fetchSystemToggleConfig() {
         guard !companyId.isEmpty else { return }
-        Task {
-            let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tok = idToken
+        Task.detached(priority: .utility) { [weak self] in
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/system_toggle_config"
             guard let url = URL(string: urlStr) else { return }
             var req = URLRequest(url: url)
-            if !idToken.isEmpty {
-                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            if !tok.isEmpty {
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
             }
             var fetchedFields: [String: Any]? = nil
             if let (data, httpResp) = await DatabaseHelper.executeSafeRequest(req), httpResp.statusCode == 200,
@@ -665,7 +666,7 @@ public class SupportViewModel: ObservableObject {
                 fetchedFields = fields
             } else if let fallbackUrl = URL(string: "\(ServerConfig.documentsBaseUrl)/system_config/system_toggle_config") {
                 var fallbackReq = URLRequest(url: fallbackUrl)
-                if !idToken.isEmpty { fallbackReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+                if !tok.isEmpty { fallbackReq.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
                 if let (data, httpResp) = await DatabaseHelper.executeSafeRequest(fallbackReq), httpResp.statusCode == 200,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let fields = json["fields"] as? [String: Any] {
@@ -683,6 +684,7 @@ public class SupportViewModel: ObservableObject {
                 let notifyTech = (fields["notifyDispatchEmailTech"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 let notifySpec = (fields["notifyDispatchEmailSpecialist"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 await MainActor.run {
+                    guard let self = self else { return }
                     if self.isTicketReopenEnabled != allowReopen { self.isTicketReopenEnabled = allowReopen }
                     if self.enableKtvViolationTracking != enableViolations { self.enableKtvViolationTracking = enableViolations }
                     if self.ktvOfflineViolationMinutes != offlineMinutes { self.ktvOfflineViolationMinutes = offlineMinutes }
@@ -694,6 +696,7 @@ public class SupportViewModel: ObservableObject {
                 }
             } else {
                 await MainActor.run {
+                    guard let self = self else { return }
                     if self.isTicketReopenEnabled != false { self.isTicketReopenEnabled = false }
                     if self.enableKtvViolationTracking != true { self.enableKtvViolationTracking = true }
                     if self.ktvOfflineViolationMinutes != 15 { self.ktvOfflineViolationMinutes = 15 }
@@ -708,13 +711,14 @@ public class SupportViewModel: ObservableObject {
     // MARK: - TRAVEL EXPENSE CONFIG / CẤU HÌNH CA KÍP (ĐỒNG BỘ 1:1 VỚI ANDROID/WEB/DESKTOP)
     public func fetchTravelExpenseConfig() {
         guard !companyId.isEmpty else { return }
-        Task {
-            let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tok = idToken
+        Task.detached(priority: .utility) { [weak self] in
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/travel_expense_config"
             guard let url = URL(string: urlStr) else { return }
             var req = URLRequest(url: url)
-            if !idToken.isEmpty {
-                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            if !tok.isEmpty {
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
             }
             if let (data, httpResp) = await DatabaseHelper.executeSafeRequest(req), httpResp.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -730,6 +734,7 @@ public class SupportViewModel: ObservableObject {
                 let arrRad = DatabaseHelper.getDouble(fields["arrivalRadiusMeters"] as? [String: Any])
 
                 await MainActor.run {
+                    guard let self = self else { return }
                     if arrRad > 0 {
                         LiveSlaConfigHolder.arrivalRadiusMeters = arrRad
                     }
@@ -747,13 +752,14 @@ public class SupportViewModel: ObservableObject {
     // MARK: - SLA CONFIG & AUTO DISPATCH
     public func fetchSlaConfig() {
         guard !companyId.isEmpty else { return }
-        Task {
-            let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tok = idToken
+        Task.detached(priority: .utility) { [weak self] in
             let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/system_config/sla_config"
             guard let url = URL(string: urlStr) else { return }
             var req = URLRequest(url: url)
-            if !idToken.isEmpty {
-                req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+            if !tok.isEmpty {
+                req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
             }
             if let (data, httpResp) = await DatabaseHelper.executeSafeRequest(req), httpResp.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -837,6 +843,7 @@ public class SupportViewModel: ObservableObject {
                     if !hList.isEmpty { cfg.holidaysList = hList }
                 }
                 await MainActor.run {
+                    guard let self = self else { return }
                     self.slaConfig = cfg
                     LiveSlaConfigHolder.current = cfg
                     NotificationCenter.default.post(name: Notification.Name("QltbSlaConfigUpdated"), object: nil)
@@ -845,8 +852,13 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    /// Đồng bộ lại toàn bộ cấu hình từ Web sau khi đăng nhập hoặc theo chu kỳ polling
-    public func refreshAllConfigs() {
+    private var lastConfigRefreshAt: Date = .distantPast
+
+    /// Đồng bộ lại toàn bộ cấu hình từ Web sau khi đăng nhập hoặc theo chu kỳ polling (chống gọi dồn < 20s)
+    public func refreshAllConfigs(force: Bool = false) {
+        let now = Date()
+        if !force && now.timeIntervalSince(lastConfigRefreshAt) < 20.0 { return }
+        lastConfigRefreshAt = now
         fetchSystemToggleConfig()
         fetchTravelExpenseConfig()
         fetchSlaConfig()
@@ -1184,11 +1196,13 @@ public class SupportViewModel: ObservableObject {
     // MARK: - REAL-TIME TICKET AUTO POLLING (TỐI ƯU HÓA TIẾT KIỆM BỘ ĐỌC & PIN)
     private var pollingDispatchSource: DispatchSourceTimer?
     private var isFetchingSilent: Bool = false
+    private var silentFetchTask: Task<Void, Never>? = nil
+    private var lastSilentFetchCompletedAt: Date = .distantPast
 
     public func startAutoPolling(interval: TimeInterval = 60.0) {
         stopAutoPolling()
 
-        // Sử dụng DispatchSourceTimer trên background queue với tần suất vừa phải (45s) khi người dùng đang mở App
+        // Sử dụng DispatchSourceTimer trên background queue với tần suất vừa phải (60s) khi người dùng đang mở App
         let queue = DispatchQueue.global(qos: .utility)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(2))
@@ -1213,23 +1227,33 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    public func fetchTicketsSilent() {
+    public func fetchTicketsSilent(force: Bool = false) {
         guard !companyId.isEmpty, !isFetchingSilent else { return }
+        if !force && Date().timeIntervalSince(lastSilentFetchCompletedAt) < 3.0 { return }
         isFetchingSilent = true
+        let needBgTask = UIApplication.shared.applicationState == .background
         var bgTask: UIBackgroundTaskIdentifier = .invalid
-        bgTask = UIApplication.shared.beginBackgroundTask(withName: "QLTB_SilentFetch") {
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
+        if needBgTask {
+            bgTask = UIApplication.shared.beginBackgroundTask(withName: "QLTB_SilentFetch") {
+                if bgTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTask)
+                    bgTask = .invalid
+                }
             }
         }
-        Task {
-            await self.executeFetchTickets(showSpinner: false)
-            self.isFetchingSilent = false
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
+        silentFetchTask?.cancel()
+        silentFetchTask = Task { [weak self] in
+            defer {
+                if let self = self {
+                    self.isFetchingSilent = false
+                    self.lastSilentFetchCompletedAt = Date()
+                }
+                if bgTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTask)
+                    bgTask = .invalid
+                }
             }
+            await self?.executeFetchTickets(showSpinner: false)
         }
     }
 
@@ -1238,9 +1262,16 @@ public class SupportViewModel: ObservableObject {
     private var bgPollingRenewalTask: Task<Void, Never>?
 
     public func keepPollingInBackground() {
-        // Khi app xuống nền (Background), dừng triệt để polling và audio keep-alive
+        // Khi app xuống nền (Background), dừng triệt để polling, hủy tác vụ đang treo trên socket cũ và tắt audio keep-alive
         // Nhiệm vụ đánh thức khi có vé mới được bàn giao 100% cho Apple Push Notification (APNs/FCM)
         stopAutoPolling()
+        silentFetchTask?.cancel()
+        silentFetchTask = nil
+        isFetchingSilent = false
+        sseConfigDebounceTask?.cancel()
+        sseConfigDebounceTask = nil
+        sseTicketsDebounceTask?.cancel()
+        sseTicketsDebounceTask = nil
         BackgroundKeepAliveService.shared.stop()
         if bgPollingTaskId != .invalid {
             UIApplication.shared.endBackgroundTask(bgPollingTaskId)
@@ -1311,8 +1342,8 @@ public class SupportViewModel: ObservableObject {
         let currentToken = self.idToken
         let existingTicketsSnap = showSpinner ? [] : self.rawTickets
 
-        // Đẩy toàn bộ HTTP decode + JSON parsing + dựng SupportTicket + sort ra luồng nền (không bao giờ block Main Thread)
-        let fetchOutcome: (ok: Bool, mergedTickets: [SupportTicket]) = await Task.detached(priority: .userInitiated) {
+        // Đẩy toàn bộ HTTP decode + JSON parsing + dựng SupportTicket + sort + kiểm tra thay đổi ra luồng nền (không bao giờ block Main Thread)
+        let fetchOutcome: (ok: Bool, mergedTickets: [SupportTicket], hasChanged: Bool) = await Task.detached(priority: .userInitiated) {
             var docList: [[String: Any]]? = nil
 
             // Ưu tiên truy vấn SQL trực tiếp theo tháng (month=YYYY-MM&includeOpen=1|0) — parse trực tiếp 1 lần duy nhất
@@ -1356,7 +1387,7 @@ public class SupportViewModel: ObservableObject {
             }
 
             guard let documents = docList else {
-                return (false, [])
+                return (false, [], false)
             }
 
             let parsed: [SupportTicket] = documents.compactMap { doc in
@@ -1744,9 +1775,34 @@ public class SupportViewModel: ObservableObject {
                     $0.lastMessageAt.coerceAtLeast($0.createdAt) > $1.lastMessageAt.coerceAtLeast($1.createdAt)
                 }
             }
-            return (true, finalSorted)
+            // So sánh nhẹ ngay trên luồng nền (tránh deep Equatable 1.500 struct gây đứng Main Thread khi mở lại app)
+            let changed: Bool = {
+                if existingTicketsSnap.count != finalSorted.count { return true }
+                for i in 0..<finalSorted.count {
+                    let a = existingTicketsSnap[i]
+                    let b = finalSorted[i]
+                    if a.id != b.id ||
+                        a.status != b.status ||
+                        a.lastMessageAt != b.lastMessageAt ||
+                        a.assignedToEmail != b.assignedToEmail ||
+                        a.isAcknowledged != b.isAcknowledged ||
+                        a.handlingMethod != b.handlingMethod ||
+                        a.rating != b.rating ||
+                        a.messageCount != b.messageCount ||
+                        a.resolvedAt != b.resolvedAt ||
+                        a.closedAt != b.closedAt ||
+                        a.returnedToHelpdesk != b.returnedToHelpdesk ||
+                        a.tracking?.status != b.tracking?.status ||
+                        a.tracking?.lastUpdatedAt != b.tracking?.lastUpdatedAt {
+                        return true
+                    }
+                }
+                return false
+            }()
+            return (true, finalSorted, changed)
         }.value
 
+        if Task.isCancelled { return }
         guard fetchOutcome.ok else {
             if showSpinner {
                 self.isLoading = false
@@ -1756,14 +1812,14 @@ public class SupportViewModel: ObservableObject {
         }
 
         let finalTickets = fetchOutcome.mergedTickets
-        if self.rawTickets != finalTickets {
+        if fetchOutcome.hasChanged || showSpinner {
             self.rawTickets = finalTickets
             self.ticketsRevision &+= 1
         }
         if showSpinner {
             self.isLoading = false
         }
-        VoiceNotificationHelper.shared.processTicketUpdates(tickets: self.rawTickets, currentUser: self.user)
+        VoiceNotificationHelper.shared.processTicketUpdates(tickets: finalTickets, currentUser: self.user)
 
         // Tự động dừng chạy ngầm GPS trên iOS nếu ticket đang đi bị hủy/đóng/hoàn thành/chuyển từ xa/chuyển KTV
         let activeId = IosTripTrackingManager.shared.activeTicketId

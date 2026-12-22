@@ -186,11 +186,6 @@ public struct StaffSupportView: View {
                 supportVM.fetchTicketsSilently()
             }
         }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                supportVM.fetchTicketsSilently()
-            }
-        }
         .sheet(isPresented: $showingCreateSheet) {
             CreateTicketSheetView(
                 supportVM: supportVM,

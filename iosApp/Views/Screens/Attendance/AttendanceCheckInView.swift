@@ -4,6 +4,7 @@ import CoreLocation
 // MARK: - ATTENDANCE CHECK-IN VIEW (ĐỒNG BỘ 1:1 VỚI ATTENDANCECHECKINSCREEN.KT TRÊN ANDROID)
 public struct AttendanceCheckInView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wasInBackground: Bool = false
     @StateObject private var viewModel: AttendanceViewModel
     public var onBack: () -> Void
     public var onNavigateToHistory: (() -> Void)? = nil
@@ -160,9 +161,14 @@ public struct AttendanceCheckInView: View {
             }
         }
         .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                // Tự động làm mới tọa độ GPS khi người dùng mở lại app từ nền (ví dụ vừa chạy xe tới siêu thị)
-                viewModel.refreshLocation()
+            if newPhase == .background {
+                wasInBackground = true
+            } else if newPhase == .active && wasInBackground {
+                wasInBackground = false
+                // Giãn nhịp 0.4s sau khung chuyển cảnh rồi mới làm mới GPS để tránh khựng/đơ cảm ứng lúc mở lại app
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    viewModel.refreshLocation()
+                }
             }
         }
     }
