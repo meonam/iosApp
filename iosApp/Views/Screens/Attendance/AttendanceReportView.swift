@@ -78,6 +78,7 @@ public struct AttendanceReportView: View {
             return (!cleanEmail.isEmpty && tEmail == cleanEmail) || (tEmail.isEmpty && !cleanName.isEmpty && tName == cleanName)
         }
 
+        let regularRecs = filteredRecs.filter { !ShiftCode.isHolidayWork($0.scheduledShiftCode) }
         let totalDays = filteredRecs.count
         let onTimeDays = filteredRecs.filter { $0.checkInStatus == "ON_TIME" }.count
         let lateDays = filteredRecs.filter { $0.checkInStatus == "LATE" }.count
@@ -88,7 +89,7 @@ public struct AttendanceReportView: View {
 
         return AttendanceMonthlyReport(
             month: viewModel.selectedReportMonth,
-            totalWorkDays: Set(filteredRecs.map { $0.date }).count,
+            totalWorkDays: Set(regularRecs.map { $0.date }.filter { !$0.isEmpty }).count,
             totalRecords: totalDays,
             onTimeCount: onTimeDays,
             lateCount: lateDays,
@@ -616,7 +617,8 @@ public struct AttendanceReportView: View {
                 }
 
                 if !record.scheduledShiftCode.isEmpty {
-                    Text(record.isUnscheduled ? "Ngoài lịch (\(record.scheduledShiftCode))" : "Lịch: \(record.scheduledShiftCode)")
+                    let schedShort = ShiftCode.shortLabel(record.scheduledShiftCode)
+                    Text(record.isUnscheduled ? "Ngoài lịch (\(schedShort))" : "Lịch: \(schedShort)")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(record.isUnscheduled ? Color(hex: "#DC2626") : Color.appTextSecondary)
                         .lineLimit(1)

@@ -1914,7 +1914,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         case ShiftCode.HANH_CHANH_LE, "HC-LE", "HC-LỄ":
                             self.selectedShiftType = "HC"
                             self.isScheduledOffDay = true
-                        case ShiftCode.NGHI_CA, ShiftCode.PHEP, ShiftCode.NGHI_LE, ShiftCode.NGHI_MAT:
+                        case ShiftCode.NGHI_CA, ShiftCode.PHEP, ShiftCode.NGHI_LE, ShiftCode.NGHI_MAT, "OFF", "LE":
                             self.isScheduledOffDay = true
                         default:
                             self.isScheduledOffDay = false
