@@ -233,6 +233,9 @@ public struct AttendanceReportView: View {
                     rejectTripTarget = exp
                     rejectReasonInput = ""
                     showRejectDialog = true
+                },
+                onAdjusted: {
+                    viewModel.fetchMonthlyReport()
                 }
             )
         }
@@ -1313,7 +1316,13 @@ private struct IOSExpenseRouteData {
     let outboundRawKm: Double
     let returnRawKm: Double
     let distanceKm: Double
+    let pricePerKm: Double
+    let tripAllowanceAmount: Double
     let totalAmount: Double
+    let suggestedRoadKm: Double
+    let suggestedDirectKm: Double
+    let isPossibleFerryOrDetour: Bool
+    let adjustReason: String
     let outboundStartedAt: Int64
     let outboundArrivedAt: Int64
     let note: String
@@ -1326,11 +1335,17 @@ private struct TravelRouteReplaySheet: View {
     let canApprove: Bool
     let onApprove: () -> Void
     let onReject: () -> Void
+    let onAdjusted: () -> Void
 
     @Environment(\.presentationMode) private var presentationMode
     @State private var isLoading: Bool = true
     @State private var errorMsg: String? = nil
     @State private var route: IOSExpenseRouteData? = nil
+    @State private var showAdjustPanel: Bool = false
+    @State private var adjustKmInput: String = ""
+    @State private var adjustReason: String = ""
+    @State private var adjustBusy: Bool = false
+    @State private var adjustError: String? = nil
 
     var body: some View {
         NavigationView {
@@ -1398,32 +1413,144 @@ private struct TravelRouteReplaySheet: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if canApprove && expense.status == "PENDING" {
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            onApprove()
-                            presentationMode.wrappedValue.dismiss()
-                        }) {
-                            Text("✓ Duyệt phiếu này")
+                if showAdjustPanel && canApprove && expense.status != "PAID", let r = route {
+                    let parsedKm = max(0, min(500, Double(adjustKmInput.replacingOccurrences(of: ",", with: ".")) ?? 0))
+                    let previewTotal = Int(round(parsedKm * r.pricePerKm)) + Int(round(r.tripAllowanceAmount))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("✏️ Điều chỉnh Km (Gợi ý theo bản đồ 2 điểm)")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#1E1B4B"))
+
+                        if r.suggestedDirectKm > 0 || r.suggestedRoadKm > 0 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    if r.suggestedDirectKm > 0 {
+                                        Button(action: {
+                                            adjustKmInput = String(format: "%.1f", r.suggestedDirectKm)
+                                            if adjustReason.isEmpty && r.isPossibleFerryOrDetour { adjustReason = "Đi phà biển / đường tắt giữa 2 điểm" }
+                                        }) {
+                                            Text(String(format: "⛴️ Thẳng/Phà 1C: %.1f km", r.suggestedDirectKm))
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                                .background(Color(hex: "#0D9488").opacity(0.15))
+                                                .foregroundColor(Color(hex: "#0F766E"))
+                                                .cornerRadius(14)
+                                        }
+                                        Button(action: {
+                                            adjustKmInput = String(format: "%.1f", r.suggestedDirectKm * 2)
+                                            if adjustReason.isEmpty && r.isPossibleFerryOrDetour { adjustReason = "Đi phà biển / đường tắt giữa 2 điểm (2 chiều)" }
+                                        }) {
+                                            Text(String(format: "⛴️ 2C: %.1f km", r.suggestedDirectKm * 2))
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                                .background(Color(hex: "#0D9488").opacity(0.10))
+                                                .foregroundColor(Color(hex: "#0F766E"))
+                                                .cornerRadius(14)
+                                        }
+                                    }
+                                    if r.suggestedRoadKm > 0 {
+                                        Button(action: {
+                                            adjustKmInput = String(format: "%.1f", r.suggestedRoadKm)
+                                            if adjustReason.isEmpty { adjustReason = "KTV mất sóng GPS, áp theo đường bộ bản đồ" }
+                                        }) {
+                                            Text(String(format: "🛣️ Đường bộ 1C: %.1f km", r.suggestedRoadKm))
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                                .background(Color(hex: "#2563EB").opacity(0.14))
+                                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                                .cornerRadius(14)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 6) {
+                            TextField("Km mới", text: $adjustKmInput)
+                                .keyboardType(.decimalPad)
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(Color(hex: "#2563EB"))
+                                .padding(7)
+                                .background(Color.white)
+                                .cornerRadius(8)
+                                .frame(width: 82)
+                            Button("×2") { adjustKmInput = String(format: "%.1f", parsedKm * 2) }
+                                .font(.system(size: 11.5, weight: .bold))
+                                .padding(.horizontal, 8).padding(.vertical, 7)
+                                .background(Color(hex: "#E0E7FF"))
+                                .foregroundColor(Color(hex: "#3730A3"))
+                                .cornerRadius(8)
+                            TextField("Lý do điều chỉnh (bắt buộc)", text: $adjustReason)
+                                .font(.system(size: 12))
+                                .padding(7)
+                                .background(Color.white)
                                 .cornerRadius(8)
                         }
-                        Button(action: {
-                            presentationMode.wrappedValue.dismiss()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                onReject()
-                            }
-                        }) {
-                            Text("Từ chối")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(Color(hex: "#DC2626"))
-                                .frame(maxWidth: .infinity)
+
+                        HStack {
+                            Text("Tổng mới: \(previewTotal.formatted()) đ")
+                                .font(.system(size: 12, weight: .heavy))
+                                .foregroundColor(Color(hex: "#047857"))
+                            Spacer()
+                            Button(action: { submitAdjust(autoApprove: false, parsedKm: parsedKm, r: r) }) {
+                                Text(adjustBusy ? "..." : "Lưu")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#4F46E5"), lineWidth: 1))
+                                    .foregroundColor(Color(hex: "#4F46E5"))
+                            }.disabled(adjustBusy)
+                            Button(action: { submitAdjust(autoApprove: true, parsedKm: parsedKm, r: r) }) {
+                                Text(adjustBusy ? "..." : "✓ Lưu & Duyệt")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(Color(hex: "#059669"))
+                                    .foregroundColor(.white)
+                                    .cornerRadius(7)
+                            }.disabled(adjustBusy)
+                        }
+                        if let ae = adjustError {
+                            Text("⚠️ \(ae)").font(.system(size: 11)).foregroundColor(Color(hex: "#DC2626"))
+                        }
+                    }
+                    .padding(10)
+                    .background(Color(hex: "#EEF2FF"))
+                }
+
+                if canApprove && expense.status != "PAID" {
+                    HStack(spacing: 8) {
+                        Button(action: { showAdjustPanel.toggle() }) {
+                            Text("✏️ Sửa Km")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#4F46E5"))
+                                .padding(.horizontal, 10)
                                 .padding(.vertical, 10)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#DC2626"), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#4F46E5"), lineWidth: 1))
+                        }
+                        if expense.status == "PENDING" {
+                            Button(action: {
+                                onApprove()
+                                presentationMode.wrappedValue.dismiss()
+                            }) {
+                                Text("✓ Duyệt phiếu")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color(hex: "#2563EB"))
+                                    .cornerRadius(8)
+                            }
+                            Button(action: {
+                                presentationMode.wrappedValue.dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    onReject()
+                                }
+                            }) {
+                                Text("Từ chối")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "#DC2626"))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#DC2626"), lineWidth: 1))
+                            }
                         }
                     }
                     .padding(12)
@@ -1529,7 +1656,7 @@ private struct TravelRouteReplaySheet: View {
                     self.errorMsg = "Không có dữ liệu lộ trình"
                     return
                 }
-                self.route = IOSExpenseRouteData(
+                let parsedRoute = IOSExpenseRouteData(
                     isRoundTrip: (r["isRoundTrip"] as? Bool) ?? false,
                     startPoint: parsePoint(r["startPoint"]),
                     destPoint: parsePoint(r["destPoint"]),
@@ -1540,11 +1667,73 @@ private struct TravelRouteReplaySheet: View {
                     outboundRawKm: (r["outboundRawKm"] as? NSNumber)?.doubleValue ?? 0.0,
                     returnRawKm: (r["returnRawKm"] as? NSNumber)?.doubleValue ?? 0.0,
                     distanceKm: (r["distanceKm"] as? NSNumber)?.doubleValue ?? expense.distanceKm,
+                    pricePerKm: (r["pricePerKm"] as? NSNumber)?.doubleValue ?? 1500.0,
+                    tripAllowanceAmount: (r["tripAllowanceAmount"] as? NSNumber)?.doubleValue ?? expense.tripAllowanceAmount,
                     totalAmount: (r["totalAmount"] as? NSNumber)?.doubleValue ?? expense.totalAmount,
+                    suggestedRoadKm: (r["suggestedRoadKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    suggestedDirectKm: (r["suggestedDirectKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    isPossibleFerryOrDetour: (r["isPossibleFerryOrDetour"] as? Bool) ?? false,
+                    adjustReason: (r["adjustReason"] as? String) ?? "",
                     outboundStartedAt: (r["outboundStartedAt"] as? NSNumber)?.int64Value ?? 0,
                     outboundArrivedAt: (r["outboundArrivedAt"] as? NSNumber)?.int64Value ?? 0,
                     note: (r["note"] as? String) ?? ""
                 )
+                self.route = parsedRoute
+                self.adjustKmInput = String(format: "%.1f", parsedRoute.distanceKm)
+                if !parsedRoute.adjustReason.isEmpty { self.adjustReason = parsedRoute.adjustReason }
+            }
+        }.resume()
+    }
+
+    private func submitAdjust(autoApprove: Bool, parsedKm: Double, r: IOSExpenseRouteData) {
+        let clean = adjustReason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 3 else {
+            adjustError = "Vui lòng nhập lý do điều chỉnh (tối thiểu 3 ký tự)."
+            return
+        }
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/reports/travel-expenses/adjust-km") else { return }
+        adjustBusy = true
+        adjustError = nil
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let tok = idToken, !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
+        let payload: [String: Any] = [
+            "id": expense.id,
+            "ticketId": expense.ticketId,
+            "ticketTitle": expense.ticketSubject,
+            "technicianName": expense.technicianName,
+            "email": expense.technicianEmail,
+            "toDonVi": expense.toDonVi,
+            "date": expense.date,
+            "currentDistanceKm": r.distanceKm,
+            "tripAllowanceAmount": r.tripAllowanceAmount,
+            "note": r.note,
+            "newDistanceKm": parsedKm,
+            "reason": clean,
+            "autoApprove": autoApprove
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            DispatchQueue.main.async {
+                self.adjustBusy = false
+                if let err = err {
+                    self.adjustError = err.localizedDescription
+                    return
+                }
+                let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let ok = (json?["success"] as? Bool) == true
+                if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) || !ok {
+                    self.adjustError = (json?["error"] as? String) ?? "Lỗi cập nhật"
+                    return
+                }
+                self.onAdjusted()
+                if autoApprove {
+                    self.presentationMode.wrappedValue.dismiss()
+                } else {
+                    self.showAdjustPanel = false
+                    self.loadRoute()
+                }
             }
         }.resume()
     }
