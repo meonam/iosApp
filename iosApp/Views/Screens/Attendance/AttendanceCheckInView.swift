@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import MapKit
 
 // MARK: - ATTENDANCE CHECK-IN VIEW (ĐỒNG BỘ 1:1 VỚI ATTENDANCECHECKINSCREEN.KT TRÊN ANDROID)
 public struct AttendanceCheckInView: View {
@@ -144,6 +145,9 @@ public struct AttendanceCheckInView: View {
         }
         .sheet(isPresented: $showDeviceChangeSheet) {
             deviceChangeRequestSheetView
+        }
+        .fullScreenCover(isPresented: $viewModel.showOnsiteNavMap) {
+            OnsiteNavigationMapSheet(viewModel: viewModel)
         }
         .alert("⚡ Xác nhận Trực tăng cường", isPresented: $showExtraDutyConfirmAlert) {
             Button("Không", role: .cancel) { }
@@ -1009,24 +1013,40 @@ public struct AttendanceCheckInView: View {
             }
             Spacer(minLength: 4)
             if status != "RETURNED_TO_HUB" {
-                Button(action: {
-                    switch status {
-                    case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
-                    case "ARRIVED_ONSITE": viewModel.startReturnFromOnsiteToHub()
-                    case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
-                    default: viewModel.startOnsiteTrip()
+                HStack(spacing: 5) {
+                    if trip != nil && (status == "EN_ROUTE_TO_ONSITE" || status == "RETURNING_TO_HUB") {
+                        Button(action: { viewModel.showOnsiteNavMap = true }) {
+                            Image(systemName: "location.north.line.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 1))
+                        }
                     }
-                }) {
-                    Text(viewModel.isOnsiteTripBusy ? "..." : btnText)
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(accent)
-                        .cornerRadius(8)
+                    Button(action: {
+                        switch status {
+                        case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
+                        case "ARRIVED_ONSITE": viewModel.startReturnFromOnsiteToHub()
+                        case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
+                        default: viewModel.startOnsiteTrip()
+                        }
+                    }) {
+                        Text(viewModel.isOnsiteTripBusy ? "..." : btnText)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(accent)
+                            .cornerRadius(8)
+                    }
+                    .disabled(viewModel.isOnsiteTripBusy)
                 }
-                .disabled(viewModel.isOnsiteTripBusy)
             }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if trip != nil { viewModel.showOnsiteNavMap = true }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -2532,6 +2552,476 @@ private struct LiveIosAttendanceClockView: View {
                     .foregroundColor(Color(hex: "#FDE68A"))
                     .lineLimit(1)
             }
+        }
+    }
+}
+
+// MARK: - MÀN HÌNH BẢN ĐỒ ĐIỀU HƯỚNG ONSITE KIỂU GRAB / XANH SM (iOS)
+private struct OnsiteNavigationMapSheet: View {
+    @ObservedObject var viewModel: AttendanceViewModel
+    @State private var isFollowMe: Bool = true
+    @State private var fitTrigger: Int = 0
+    @State private var routeCoords: [CLLocationCoordinate2D] = []
+    @State private var routeDistKm: Double = 0.0
+    @State private var routeEtaMin: Int = 0
+    @State private var liveTrail: [CLLocationCoordinate2D] = []
+    @State private var lastRouteFetchCoord: CLLocationCoordinate2D? = nil
+    @State private var showExternalNavChoices: Bool = false
+
+    private var trip: AttendanceViewModel.ScheduledOnsiteTrip? { viewModel.activeOnsiteTrip }
+    private var status: String { trip?.tripStatus ?? "EN_ROUTE_TO_ONSITE" }
+    private var isReturning: Bool { status == "RETURNING_TO_HUB" }
+    private var isArrivedOnsite: Bool { status == "ARRIVED_ONSITE" }
+    private var isReturnedHub: Bool { status == "RETURNED_TO_HUB" }
+
+    private var targetLat: Double {
+        guard let t = trip else { return 0 }
+        return (isReturning || isReturnedHub) ? t.hubLat : t.destLat
+    }
+    private var targetLng: Double {
+        guard let t = trip else { return 0 }
+        return (isReturning || isReturnedHub) ? t.hubLng : t.destLng
+    }
+    private var targetTitle: String {
+        guard let t = trip else { return "Điểm Onsite" }
+        if isReturning || isReturnedHub {
+            return t.hubName.isEmpty ? "Hub Cụm (Điểm Check-in)" : t.hubName
+        }
+        return t.toDonVi.isEmpty ? "Đơn vị Onsite" : t.toDonVi
+    }
+    private var targetSubtitle: String {
+        guard let t = trip else { return "" }
+        if isReturning || isReturnedHub {
+            return "Quay về Hub cụm • Chốt 2 chiều GPS thực tế"
+        }
+        return t.destAddress.isEmpty ? "Điểm Onsite theo lịch (\(t.scheduledShiftLabel))" : t.destAddress
+    }
+
+    private var modeColor: Color {
+        if isReturnedHub || isReturning { return Color(hex: "#059669") }
+        if isArrivedOnsite { return Color(hex: "#0D9488") }
+        return Color(hex: "#2563EB")
+    }
+
+    private var remainMeters: Double {
+        guard let loc = viewModel.currentLocation, loc.latitude != 0, loc.longitude != 0,
+              targetLat != 0, targetLng != 0 else { return -1 }
+        return CLLocation(latitude: loc.latitude, longitude: loc.longitude)
+            .distance(from: CLLocation(latitude: targetLat, longitude: targetLng))
+    }
+
+    private var arrivalRadiusM: Double {
+        max(50, min(2000, viewModel.travelConfig.arrivalRadiusMeters))
+    }
+
+    private var isWithinArrival: Bool {
+        remainMeters >= 0 && remainMeters <= arrivalRadiusM
+    }
+
+    private var realMeasuredKm: Double {
+        guard let t = trip else { return 0 }
+        return isReturning ? t.returnRawKm : t.outboundRawKm
+    }
+
+    var body: some View {
+        ZStack {
+            OnsiteNavMKMapView(
+                userCoord: viewModel.currentLocation,
+                hubCoord: (trip?.hubLat ?? 0) != 0 ? CLLocationCoordinate2D(latitude: trip!.hubLat, longitude: trip!.hubLng) : nil,
+                hubTitle: trip?.hubName.isEmpty == false ? trip!.hubName : "Hub Cụm",
+                destCoord: (trip?.destLat ?? 0) != 0 ? CLLocationCoordinate2D(latitude: trip!.destLat, longitude: trip!.destLng) : nil,
+                destTitle: trip?.toDonVi.isEmpty == false ? trip!.toDonVi : "Đơn vị Onsite",
+                routeCoords: routeCoords,
+                liveTrail: liveTrail,
+                isReturning: isReturning || isReturnedHub,
+                isFollowMe: isFollowMe,
+                fitTrigger: fitTrigger
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // TOP FLOATING HEADER
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Button(action: { viewModel.showOnsiteNavMap = false }) {
+                            Image(systemName: "arrow.left")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 34, height: 34)
+                                .background(Color.white.opacity(0.15))
+                                .clipShape(Circle())
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(
+                                isReturnedHub ? "✅ HOÀN TẤT 2 CHIỀU HUB ↔ ONSITE" :
+                                (isReturning ? "🏠 ĐANG DẪN ĐƯỜNG VỀ HUB CỤM" :
+                                (isArrivedOnsite ? "📍 ĐÃ TỚI ĐƠN VỊ ONSITE" : "🛵 ĐANG DẪN ĐƯỜNG ĐẾN ĐƠN VỊ ONSITE"))
+                            )
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundColor(Color(hex: "#93C5FD"))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(modeColor.opacity(0.28))
+                            .cornerRadius(6)
+
+                            Text(targetTitle)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+
+                            Text(targetSubtitle)
+                                .font(.system(size: 11))
+                                .foregroundColor(Color(hex: "#94A3B8"))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    HStack(spacing: 8) {
+                        telemetryBox(
+                            label: "GPS THỰC ĐO",
+                            value: String(format: "%.2f km", realMeasuredKm),
+                            accent: Color(hex: "#38BDF8")
+                        )
+                        telemetryBox(
+                            label: "CÒN LẠI",
+                            value: {
+                                if remainMeters >= 0 && remainMeters < 1000 { return "\(Int(remainMeters)) m" }
+                                if routeDistKm > 0 { return String(format: "%.1f km · ~%dp", routeDistKm, max(1, routeEtaMin)) }
+                                return "--"
+                            }(),
+                            accent: isWithinArrival ? Color(hex: "#34D399") : Color(hex: "#FBBF24")
+                        )
+                        telemetryBox(
+                            label: "CHẾ ĐỘ",
+                            value: isReturning ? "Chiều về" : (isArrivedOnsite ? "Tại ĐV" : "Chiều đi"),
+                            accent: .white
+                        )
+                    }
+                }
+                .padding(12)
+                .background(Color(hex: "#0F172A").opacity(0.94))
+                .cornerRadius(18)
+                .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 4)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+
+                Spacer()
+
+                // FLOATING CAMERA CONTROLS
+                HStack {
+                    Spacer()
+                    VStack(spacing: 10) {
+                        Button(action: { isFollowMe = true }) {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(isFollowMe ? .white : Color(hex: "#0F172A"))
+                                .frame(width: 42, height: 42)
+                                .background(isFollowMe ? Color(hex: "#2563EB") : Color.white)
+                                .clipShape(Circle())
+                                .shadow(color: Color.black.opacity(0.2), radius: 5, x: 0, y: 2)
+                        }
+                        Button(action: {
+                            isFollowMe = false
+                            fitTrigger += 1
+                        }) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(Color(hex: "#0F172A"))
+                                .frame(width: 42, height: 42)
+                                .background(Color.white)
+                                .clipShape(Circle())
+                                .shadow(color: Color.black.opacity(0.2), radius: 5, x: 0, y: 2)
+                        }
+                    }
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 12)
+                }
+
+                // BOTTOM GRAB / XANH SM ACTION SHEET
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: isWithinArrival ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
+                            .foregroundColor(isWithinArrival ? Color(hex: "#059669") : Color(hex: "#2563EB"))
+                        Text(
+                            isReturnedHub ? String(format: "Đã chốt 2 chiều: Đi %.2f + Về %.2f = %.2f km.", trip?.outboundLockedKm ?? 0, trip?.returnLockedKm ?? 0, trip?.distanceKm ?? 0) :
+                            (isWithinArrival ? "Bạn đã vào trong bán kính \(Int(arrivalRadiusM))m! Có thể xác nhận tới nơi ngay." :
+                            (isArrivedOnsite ? String(format: "Đã chốt lượt đi (%.2f km). Khi chuẩn bị về Hub hãy bấm nút bên dưới TRƯỚC KHI LÊN XE!", trip?.outboundLockedKm ?? 0) :
+                            "Hệ thống đang tự ghi vệt GPS thực tế liên tục cả khi chuyển sang Google/Apple Maps dẫn đường."))
+                        )
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color(hex: "#1E293B"))
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(isWithinArrival ? Color(hex: "#ECFDF5") : Color(hex: "#EFF6FF"))
+                    .cornerRadius(10)
+
+                    if !isReturnedHub && targetLat != 0 && targetLng != 0 {
+                        Button(action: { showExternalNavChoices = true }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("Mở dẫn đường giọng nói (Google / Apple Maps)")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundColor(Color(hex: "#1D4ED8"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#2563EB"), lineWidth: 1.5))
+                        }
+                    }
+
+                    Button(action: {
+                        if isReturnedHub {
+                            viewModel.showOnsiteNavMap = false
+                            return
+                        }
+                        switch status {
+                        case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
+                        case "ARRIVED_ONSITE":
+                            lastRouteFetchCoord = nil
+                            liveTrail = []
+                            viewModel.startReturnFromOnsiteToHub()
+                        case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
+                        default: viewModel.startOnsiteTrip()
+                        }
+                    }) {
+                        let label: String = {
+                            switch status {
+                            case "EN_ROUTE_TO_ONSITE":
+                                if isWithinArrival { return "📍 Xác nhận Đã đến đơn vị" }
+                                if remainMeters > 0 {
+                                    let dStr = remainMeters >= 1000 ? String(format: "%.1f km", remainMeters / 1000.0) : "\(Int(remainMeters))m"
+                                    return "📍 Đã đến đơn vị (còn \(dStr))"
+                                }
+                                return "📍 Xác nhận Đã đến đơn vị"
+                            case "ARRIVED_ONSITE": return "🏠 Bắt đầu quay về Hub (Đo GPS chiều về)"
+                            case "RETURNING_TO_HUB":
+                                if isWithinArrival { return "✓ Xác nhận Đã về tới Hub" }
+                                if remainMeters > 0 {
+                                    let dStr = remainMeters >= 1000 ? String(format: "%.1f km", remainMeters / 1000.0) : "\(Int(remainMeters))m"
+                                    return "✓ Đã về tới Hub (còn \(dStr))"
+                                }
+                                return "✓ Xác nhận Đã về tới Hub"
+                            default: return "✅ Hoàn tất • Đóng bản đồ"
+                            }
+                        }()
+                        Text(viewModel.isOnsiteTripBusy ? "Đang xử lý..." : label)
+                            .font(.system(size: 14, weight: .heavy))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background((isWithinArrival || isReturnedHub || isReturning) ? Color(hex: "#059669") : modeColor)
+                            .cornerRadius(12)
+                    }
+                    .disabled(viewModel.isOnsiteTripBusy)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 22)
+                .background(Color.white)
+                .cornerRadius(22)
+                .shadow(color: Color.black.opacity(0.22), radius: 14, x: 0, y: -4)
+            }
+        }
+        .confirmationDialog("Chọn ứng dụng dẫn đường giọng nói", isPresented: $showExternalNavChoices, titleVisibility: .visible) {
+            Button("Google Maps") { openGoogleMapsNav() }
+            Button("Apple Maps") { openAppleMapsNav() }
+            Button("Hủy", role: .cancel) {}
+        }
+        .onAppear {
+            viewModel.refreshLocation()
+            fetchOsrmRouteIfNeeded(force: true)
+        }
+        .onChange(of: status) { _ in
+            liveTrail = []
+            fetchOsrmRouteIfNeeded(force: true)
+        }
+        .onChange(of: viewModel.currentLocation?.latitude) { _ in
+            appendTrailPointIfMoved()
+            fetchOsrmRouteIfNeeded(force: false)
+        }
+    }
+
+    private func telemetryBox(label: String, value: String, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 9, weight: .bold)).foregroundColor(Color(hex: "#94A3B8"))
+            Text(value).font(.system(size: 12.5, weight: .heavy)).foregroundColor(accent).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.08))
+        .cornerRadius(10)
+    }
+
+    private func appendTrailPointIfMoved() {
+        guard let loc = viewModel.currentLocation, loc.latitude != 0, loc.longitude != 0 else { return }
+        if let last = liveTrail.last {
+            let d = CLLocation(latitude: last.latitude, longitude: last.longitude)
+                .distance(from: CLLocation(latitude: loc.latitude, longitude: loc.longitude))
+            if d < 12 { return }
+        }
+        liveTrail.append(loc)
+        if liveTrail.count > 300 { liveTrail.removeFirst(liveTrail.count - 300) }
+    }
+
+    private func fetchOsrmRouteIfNeeded(force: Bool) {
+        guard let loc = viewModel.currentLocation, loc.latitude != 0, loc.longitude != 0,
+              targetLat != 0, targetLng != 0 else { return }
+        if !force, let prev = lastRouteFetchCoord {
+            let d = CLLocation(latitude: prev.latitude, longitude: prev.longitude)
+                .distance(from: CLLocation(latitude: loc.latitude, longitude: loc.longitude))
+            if d < 150 && !routeCoords.isEmpty { return }
+        }
+        lastRouteFetchCoord = loc
+        let urlStr = "\(ServerConfig.serverBaseUrl)/api/osrm/route/v1/driving/\(loc.longitude),\(loc.latitude);\(targetLng),\(targetLat)?overview=full&geometries=geojson"
+        guard let url = URL(string: urlStr) else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let routes = json["routes"] as? [[String: Any]],
+                  let first = routes.first,
+                  let geom = first["geometry"] as? [String: Any],
+                  let coords = geom["coordinates"] as? [[Double]] else {
+                DispatchQueue.main.async {
+                    if self.routeCoords.isEmpty {
+                        self.routeCoords = [loc, CLLocationCoordinate2D(latitude: self.targetLat, longitude: self.targetLng)]
+                    }
+                }
+                return
+            }
+            let pts = coords.compactMap { pair -> CLLocationCoordinate2D? in
+                guard pair.count >= 2 else { return nil }
+                return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
+            }
+            let distKm = ((first["distance"] as? Double) ?? 0) / 1000.0
+            let etaMin = max(1, Int(round(((first["duration"] as? Double) ?? 60) / 60.0)))
+            DispatchQueue.main.async {
+                self.routeCoords = pts
+                self.routeDistKm = distKm
+                self.routeEtaMin = etaMin
+            }
+        }.resume()
+    }
+
+    private func openGoogleMapsNav() {
+        let gmUrl = URL(string: "comgooglemaps://?daddr=\(targetLat),\(targetLng)&directionsmode=driving")
+        if let u = gmUrl, UIApplication.shared.canOpenURL(u) {
+            UIApplication.shared.open(u)
+        } else if let web = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(targetLat),\(targetLng)&travelmode=driving") {
+            UIApplication.shared.open(web)
+        }
+    }
+
+    private func openAppleMapsNav() {
+        let dest = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: targetLat, longitude: targetLng)))
+        dest.name = targetTitle
+        dest.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+    }
+}
+
+private class OnsiteNavPolyline: MKPolyline {
+    var isBreadcrumb: Bool = false
+    var isReturnMode: Bool = false
+}
+
+private struct OnsiteNavMKMapView: UIViewRepresentable {
+    let userCoord: CLLocationCoordinate2D?
+    let hubCoord: CLLocationCoordinate2D?
+    let hubTitle: String
+    let destCoord: CLLocationCoordinate2D?
+    let destTitle: String
+    let routeCoords: [CLLocationCoordinate2D]
+    let liveTrail: [CLLocationCoordinate2D]
+    let isReturning: Bool
+    let isFollowMe: Bool
+    let fitTrigger: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsUserLocation = true
+        map.showsCompass = true
+        map.showsTraffic = true
+        map.userTrackingMode = .followWithHeading
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        map.removeOverlays(map.overlays)
+        map.removeAnnotations(map.annotations.filter { !($0 is MKUserLocation) })
+
+        if routeCoords.count >= 2 {
+            let poly = OnsiteNavPolyline(coordinates: routeCoords, count: routeCoords.count)
+            poly.isBreadcrumb = false
+            poly.isReturnMode = isReturning
+            map.addOverlay(poly)
+        }
+        if liveTrail.count >= 2 {
+            let trail = OnsiteNavPolyline(coordinates: liveTrail, count: liveTrail.count)
+            trail.isBreadcrumb = true
+            trail.isReturnMode = isReturning
+            map.addOverlay(trail)
+        }
+
+        if let h = hubCoord {
+            let ann = MKPointAnnotation()
+            ann.coordinate = h
+            ann.title = "Hub: \(hubTitle)"
+            map.addAnnotation(ann)
+        }
+        if let d = destCoord {
+            let ann = MKPointAnnotation()
+            ann.coordinate = d
+            ann.title = "Onsite: \(destTitle)"
+            map.addAnnotation(ann)
+        }
+
+        if isFollowMe {
+            if map.userTrackingMode != .followWithHeading {
+                map.setUserTrackingMode(.followWithHeading, animated: true)
+            }
+        } else if context.coordinator.lastFitTrigger != fitTrigger {
+            context.coordinator.lastFitTrigger = fitTrigger
+            map.setUserTrackingMode(.none, animated: false)
+            var pts: [CLLocationCoordinate2D] = routeCoords
+            if let u = userCoord, u.latitude != 0 { pts.append(u) }
+            if let h = hubCoord { pts.append(h) }
+            if let d = destCoord { pts.append(d) }
+            if !pts.isEmpty {
+                var rect = MKMapRect.null
+                for c in pts {
+                    let mp = MKMapPoint(c)
+                    rect = rect.union(MKMapRect(x: mp.x, y: mp.y, width: 1, height: 1))
+                }
+                map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 150, left: 40, bottom: 230, right: 40), animated: true)
+            }
+        }
+    }
+
+    class Coordinator: NSObject, MKMapViewDelegate {
+        var lastFitTrigger: Int = 0
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let poly = overlay as? OnsiteNavPolyline {
+                let r = MKPolylineRenderer(polyline: poly)
+                if poly.isBreadcrumb {
+                    r.strokeColor = UIColor(red: 14/255, green: 165/255, blue: 233/255, alpha: 0.95)
+                    r.lineWidth = 4
+                } else {
+                    r.strokeColor = poly.isReturnMode
+                        ? UIColor(red: 5/255, green: 150/255, blue: 105/255, alpha: 0.92)
+                        : UIColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 0.92)
+                    r.lineWidth = 7
+                }
+                return r
+            }
+            return MKOverlayRenderer(overlay: overlay)
         }
     }
 }

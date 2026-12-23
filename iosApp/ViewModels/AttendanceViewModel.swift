@@ -41,6 +41,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         public let scheduledShiftCode: String
         public let scheduledShiftLabel: String
         public let toDonVi: String
+        public let hubLat: Double
+        public let hubLng: Double
+        public let hubName: String
+        public let destLat: Double
+        public let destLng: Double
+        public let destAddress: String
         public let outboundRoadKm: Double
         public let outboundRawKm: Double
         public let outboundLockedKm: Double
@@ -61,6 +67,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isScheduledOnsiteToday: Bool = false
     @Published public var scheduledOnsiteShiftLabel: String = ""
     @Published public var activeOnsiteTrip: ScheduledOnsiteTrip? = nil
+    @Published public var showOnsiteNavMap: Bool = false
     @Published public var isOnsiteTripBusy: Bool = false
     @Published public var onsiteReturnedToday: Bool = false
     @Published public var autoDispatchOnsiteKtv: Bool = false
@@ -1129,6 +1136,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             scheduledShiftCode: (obj["scheduledShiftCode"] as? String) ?? "S",
             scheduledShiftLabel: (obj["scheduledShiftLabel"] as? String) ?? "S-Onsite",
             toDonVi: (obj["toDonVi"] as? String) ?? "",
+            hubLat: dbl("hubLat"),
+            hubLng: dbl("hubLng"),
+            hubName: (obj["hubName"] as? String) ?? (obj["fromDonVi"] as? String) ?? "",
+            destLat: dbl("destLat"),
+            destLng: dbl("destLng"),
+            destAddress: (obj["destAddress"] as? String) ?? "",
             outboundRoadKm: dbl("outboundRoadKm"),
             outboundRawKm: dbl("outboundRawKm"),
             outboundLockedKm: dbl("outboundLockedKm"),
@@ -1403,7 +1416,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     let parsedTrip = parseOnsiteTripJson(json["trip"] as? [String: Any])
                     let msg = (json["message"] as? String) ?? "✅ Đã cập nhật hành trình Onsite!"
                     await MainActor.run {
-                        if let t = parsedTrip { self.activeOnsiteTrip = t }
+                        if let t = parsedTrip {
+                            self.activeOnsiteTrip = t
+                            if t.tripStatus == "EN_ROUTE_TO_ONSITE" || t.tripStatus == "RETURNING_TO_HUB" {
+                                self.showOnsiteNavMap = true
+                            }
+                        }
                         if endpoint == "return-to-hub" { self.onsiteReturnedToday = true }
                         self.successMessage = msg
                         self.isOnsiteTripBusy = false
@@ -2473,6 +2491,9 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                             if let autoTrip = self.parseOnsiteTripJson(sJson["onsiteTrip"] as? [String: Any]) {
                                 self.activeOnsiteTrip = autoTrip
                                 self.syncOnsitePingLoop()
+                                if autoTrip.tripStatus == "EN_ROUTE_TO_ONSITE" {
+                                    self.showOnsiteNavMap = true
+                                }
                             }
                             self.fetchTodayAttendance()
                             self.fetchMyApprovedOtToday()
