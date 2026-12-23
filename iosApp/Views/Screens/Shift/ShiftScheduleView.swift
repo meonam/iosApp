@@ -689,18 +689,33 @@ public struct ShiftScheduleView: View {
                                 .frame(width: 72, height: 46, alignment: .center)
                                 .border(Color.appCardBorder, width: 0.5)
 
-                            // Tên KTV (kèm biểu tượng 👑 cho Trưởng cụm)
+                            // Tên KTV (kèm biểu tượng 👑 cho Trưởng cụm & lũy kế OT tháng)
                             let rawKvUp = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                             let parentKv = parentClusterOf(rawKvUp)
                             let emLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                             let isLeaderRow = !rawKvUp.isEmpty && !emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow
-                            Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
-                                .font(.system(size: 12, weight: isLeaderRow ? .bold : .medium))
-                                .foregroundColor(Color.appTextPrimary)
-                                .lineLimit(1)
-                                .frame(width: 145, height: 46, alignment: .leading)
-                                .padding(.horizontal, 6)
-                                .border(Color.appCardBorder, width: 0.5)
+                            let monthOtHrs = viewModel.monthlyOtHoursByEmail[emLow] ?? 0
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
+                                    .font(.system(size: 12, weight: isLeaderRow ? .bold : .medium))
+                                    .foregroundColor(Color.appTextPrimary)
+                                    .lineLimit(1)
+                                if monthOtHrs > 0 {
+                                    let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0
+                                        ? "\(Int(monthOtHrs))h"
+                                        : String(format: "%.1fh", monthOtHrs)
+                                    Text("⏱️ OT \(otLbl)/40h")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(monthOtHrs >= 32 ? Color(hex: "#BE123C") : (monthOtHrs >= 16 ? Color(hex: "#B45309") : Color(hex: "#7C3AED")))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(monthOtHrs >= 32 ? Color(hex: "#FFE4E6") : (monthOtHrs >= 16 ? Color(hex: "#FEF3C7") : Color(hex: "#F3E8FF")))
+                                        .cornerRadius(3)
+                                }
+                            }
+                            .frame(width: 145, height: 46, alignment: .leading)
+                            .padding(.horizontal, 6)
+                            .border(Color.appCardBorder, width: 0.5)
 
                             // Cụm / Khu vực
                             BoxView(width: 85, height: 46) {

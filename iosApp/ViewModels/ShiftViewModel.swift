@@ -17,6 +17,7 @@ public class ShiftViewModel: ObservableObject {
     @Published public var parentLeaderByCluster: [String: String] = [:]
     @Published public var allTechUsers: [ShiftEntry] = []
     @Published public var approvedOtMap: [String: Double] = [:]
+    @Published public var monthlyOtHoursByEmail: [String: Double] = [:]
     @Published public var canAccessOtApproval: Bool = false
     private var weekDocExistsOnServer: Bool = false
 
@@ -130,11 +131,13 @@ public class ShiftViewModel: ObservableObject {
     public func loadApprovedOtBadges() {
         let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let months = Set(fullDateKeys.compactMap { $0.count >= 7 ? String($0.prefix(7)) : nil })
+        let primaryMonth = fullDateKeys.count > 3 ? String(fullDateKeys[3].prefix(7)) : (months.first ?? "")
         let tok = freshIdToken
         guard !comp.isEmpty, !months.isEmpty, !tok.isEmpty else { return }
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         Task {
             var map: [String: Double] = [:]
+            var monthlyMap: [String: Double] = [:]
             var canOt = false
             for m in months {
                 guard let mEnc = m.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
@@ -148,6 +151,12 @@ public class ShiftViewModel: ObservableObject {
                     if let roleObj = json["role"] as? [String: Any],
                        ((roleObj["canApprove"] as? Bool) == true || (roleObj["canPropose"] as? Bool) == true) {
                         canOt = true
+                    }
+                    if m == primaryMonth, let sumObj = json["monthlyOtSummary"] as? [String: [String: Any]] {
+                        for (em, info) in sumObj {
+                            let hrs = (info["totalHours"] as? Double) ?? Double(info["totalHours"] as? Int ?? 0)
+                            if hrs > 0 { monthlyMap[em.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = hrs }
+                        }
                     }
                     let requests = json["requests"] as? [[String: Any]] ?? []
                     for r in requests {
@@ -167,6 +176,7 @@ public class ShiftViewModel: ObservableObject {
                 }
             }
             self.approvedOtMap = map
+            self.monthlyOtHoursByEmail = monthlyMap
             if canOt { self.canAccessOtApproval = true }
         }
     }
