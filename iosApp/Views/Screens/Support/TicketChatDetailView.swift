@@ -169,8 +169,35 @@ public struct TicketChatDetailView: View {
         return currentTicket.isUserAssigned(email: myEmail)
     }
 
+    private var isAssignedCluster: Bool {
+        if isCreator || isEndUserOrStaffRole { return false }
+        guard viewModel.user.isTechnician || viewModel.user.isClusterLeader else { return false }
+        func normCl(_ raw: String) -> String {
+            raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "^(cụm|cum|khu vực|khu vuc|kv|cluster|vùng|vung)\\s*[:\\-_]?\\s*", with: "", options: [.regularExpression, .caseInsensitive])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased()
+        }
+        let tokens = currentTicket.assignedCluster.components(separatedBy: ",").map { normCl($0) }.filter { !$0.isEmpty }
+        let myCl = normCl(viewModel.user.maKhuVuc)
+        guard !tokens.isEmpty && !myCl.isEmpty else { return false }
+        if tokens.contains(myCl) { return true }
+        if viewModel.user.isClusterLeader {
+            let myParent = myCl.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCl
+            if !myParent.isEmpty && tokens.contains(where: { ($0.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? $0) == myParent }) {
+                return true
+            }
+        }
+        return false
+    }
+
     private var isAssignedDept: Bool {
         if isCreator || isEndUserOrStaffRole { return false }
+        // Nếu phiếu đã khóa Cụm hoặc Nhóm riêng -> tuyệt đối không rơi sang nhánh Phòng ban chung (VD: PCNTT)
+        let hasScopedClusterOrGroup = !currentTicket.assignedCluster.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            currentTicket.assignedGroupEmails.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ||
+            !currentTicket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasScopedClusterOrGroup { return false }
         let deptId = currentTicket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines)
         let deptName = currentTicket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines)
         if deptId.isEmpty && deptName.isEmpty { return false }
@@ -207,6 +234,7 @@ public struct TicketChatDetailView: View {
         if isAssignedTech { return true }
         let hasExplicitAssignedTech = !currentTicket.assignedToEmail.isEmpty || !currentTicket.assignedTo.isEmpty
         if !hasExplicitAssignedTech {
+            if isAssignedCluster { return true }
             if isAssignedDept { return true }
             if !currentTicket.acknowledgedBy.isEmpty {
                 let ack = currentTicket.acknowledgedBy.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

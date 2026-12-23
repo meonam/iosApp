@@ -952,24 +952,42 @@ public class SupportViewModel: ObservableObject {
 
             // 3b. KTV địa bàn / Trưởng cụm:
             // - Trưởng cụm: thấy toàn bộ phiếu thuộc Cụm cha & các nhóm con của mình để điều phối thủ công
-            // - KTV thường: thấy ticket điều phối về Cụm/Nhóm con của mình (khi chưa chỉ định cá nhân)
+            // - KTV thường: thấy ticket điều phối về Cụm/Nhóm con của mình (khớp chính xác === theo từng token, khi chưa chỉ định cá nhân)
+            func normCluster(_ raw: String) -> String {
+                let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleaned = s.replacingOccurrences(
+                    of: "^(cụm|cum|khu vực|khu vuc|kv|cluster|vùng|vung)\\s*[:\\-_]?\\s*",
+                    with: "",
+                    options: [.regularExpression, .caseInsensitive]
+                )
+                return cleaned.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            }
+            let tClusterTokens = ticket.assignedCluster.components(separatedBy: ",").map { normCluster($0) }.filter { !$0.isEmpty }
             if user.isTechnician || user.isClusterLeader {
-                let myCluster = user.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                let tCluster = ticket.assignedCluster.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let myCluster = normCluster(user.maKhuVuc)
                 let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
-                let tParent = tCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? tCluster
-                if user.isClusterLeader && !myParent.isEmpty && !tParent.isEmpty && tParent == myParent {
-                    return true
+                if user.isClusterLeader && !myParent.isEmpty && !tClusterTokens.isEmpty {
+                    if tClusterTokens.contains(where: { tok in
+                        let tp = tok.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? tok
+                        return !tp.isEmpty && tp == myParent
+                    }) {
+                        return true
+                    }
                 }
                 let noIndividualAssigned = ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty
-                if !myCluster.isEmpty && !tCluster.isEmpty && noIndividualAssigned {
-                    if tCluster == myCluster {
+                if !myCluster.isEmpty && !tClusterTokens.isEmpty && noIndividualAssigned {
+                    if tClusterTokens.contains(myCluster) {
                         return true
                     }
                 }
             }
 
             // 4. Ticket phòng ban điều phối (chỉ áp dụng cho Quản lý / KTV / Chuyên viên — tuyệt đối không để nhân viên thường thấy ticket của người khác)
+            // QUAN TRỌNG: Khi phiếu đã khóa Cụm (assignedCluster) hoặc khóa Nhóm riêng (assignedGroupEmails / assignedGroupLeaderEmail),
+            // KTV/Chuyên viên cụm khác KHÔNG ĐƯỢC rơi qua nhánh Phòng ban (VD: PCNTT) để nhìn thấy phiếu của cụm khác!
+            let hasScopedClusterOrGroup = !tClusterTokens.isEmpty ||
+                ticket.assignedGroupEmails.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ||
+                !ticket.assignedGroupLeaderEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if user.isManager || user.isTechnician || user.isSpecialist {
                 let tAssignedDept = ticket.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let tAssignedDeptName = ticket.assignedDepartmentName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -978,7 +996,7 @@ public class SupportViewModel: ObservableObject {
                                     (!cleanDonVi.isEmpty && (tAssignedDept == cleanDonVi || tAssignedDeptName == cleanDonVi))
                     if matchDept {
                         if user.isManager { return true }
-                        if ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty { return true }
+                        if !hasScopedClusterOrGroup && ticket.assignedToEmail.isEmpty && ticket.assignedTo.isEmpty { return true }
                     }
                 }
             }
