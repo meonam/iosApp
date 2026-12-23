@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import MapKit
 
 // MARK: - ATTENDANCE & EXPENSE REPORT VIEW (ĐỒNG BỘ 1:1 VỚI ANDROID ATTENDANCEREPORTSCREEN.KT & SCREENSHOTS)
 public struct AttendanceReportView: View {
@@ -12,6 +13,7 @@ public struct AttendanceReportView: View {
     @State private var rejectTripTarget: TravelExpenseRecord? = nil
     @State private var rejectReasonInput: String = ""
     @State private var showRejectDialog: Bool = false
+    @State private var routeTripTarget: TravelExpenseRecord? = nil
 
     private let monthsList: [String] = {
         var cal = Calendar(identifier: .gregorian)
@@ -218,6 +220,21 @@ public struct AttendanceReportView: View {
             if let exp = rejectTripTarget {
                 rejectDialogView(exp: exp)
             }
+        }
+        .sheet(item: $routeTripTarget) { exp in
+            let isOwn = !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && exp.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            TravelRouteReplaySheet(
+                companyId: viewModel.companyId,
+                idToken: authViewModel.currentIdToken,
+                expense: exp,
+                canApprove: viewModel.canApproveExpense && !isOwn,
+                onApprove: { viewModel.updateTripStatus(tripId: exp.id, status: "APPROVED") },
+                onReject: {
+                    rejectTripTarget = exp
+                    rejectReasonInput = ""
+                    showRejectDialog = true
+                }
+            )
         }
     }
 
@@ -962,12 +979,24 @@ public struct AttendanceReportView: View {
                                 .foregroundColor(Color.appPrimaryPink)
                         }
 
-                        // Action Buttons for Approval (chặn tự duyệt chi phí cá nhân & yêu cầu Duyệt trước khi Chi tiền)
+                        // Action Buttons for Approval + GPS Route Replay
                         let isOwnExpense = !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && exp.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        if viewModel.canApproveExpense && !isOwnExpense {
-                            Divider().padding(.top, 2)
-                            HStack {
-                                Spacer()
+                        Divider().padding(.top, 2)
+                        HStack(spacing: 6) {
+                            Button(action: { routeTripTarget = exp }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "map.fill")
+                                        .font(.system(size: 10))
+                                    Text("Lộ trình")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                                .foregroundColor(Color(hex: "#0284C7"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: "#0284C7"), lineWidth: 1))
+                            }
+                            Spacer()
+                            if viewModel.canApproveExpense && !isOwnExpense {
                                 if exp.status == "PENDING" {
                                     Button(action: { viewModel.updateTripStatus(tripId: exp.id, status: "APPROVED") }) {
                                         Text("Duyệt")
@@ -1261,5 +1290,377 @@ public struct AttendanceReportView: View {
                 rootVC.present(av, animated: true, completion: nil)
             }
         } catch {}
+    }
+}
+
+// MARK: - TRAVEL ROUTE REPLAY SHEET (XEM LẠI LỘ TRÌNH GPS THỰC TẾ KHI DUYỆT)
+private struct IOSRoutePoint {
+    let lat: Double
+    let lng: Double
+    let ts: Int64
+    let name: String
+    let address: String
+}
+
+private struct IOSExpenseRouteData {
+    let isRoundTrip: Bool
+    let startPoint: IOSRoutePoint?
+    let destPoint: IOSRoutePoint?
+    let lastPoint: IOSRoutePoint?
+    let outboundTrail: [IOSRoutePoint]
+    let returnTrail: [IOSRoutePoint]
+    let hasRealTrail: Bool
+    let outboundRawKm: Double
+    let returnRawKm: Double
+    let distanceKm: Double
+    let totalAmount: Double
+    let outboundStartedAt: Int64
+    let outboundArrivedAt: Int64
+    let note: String
+}
+
+private struct TravelRouteReplaySheet: View {
+    let companyId: String
+    let idToken: String?
+    let expense: TravelExpenseRecord
+    let canApprove: Bool
+    let onApprove: () -> Void
+    let onReject: () -> Void
+
+    @Environment(\.presentationMode) private var presentationMode
+    @State private var isLoading: Bool = true
+    @State private var errorMsg: String? = nil
+    @State private var route: IOSExpenseRouteData? = nil
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                if let r = route {
+                    let totalRaw = r.outboundRawKm + r.returnRawKm
+                    let totalPts = r.outboundTrail.count + r.returnTrail.count
+                    HStack(spacing: 8) {
+                        routeMetricTile(
+                            title: "GPS THỰC TẾ",
+                            value: String(format: "%.2f km", totalRaw),
+                            sub: totalPts > 0 ? "\(totalPts) điểm GPS" : "Chưa có vệt",
+                            color: totalRaw > 0 ? Color(hex: "#1D4ED8") : Color(hex: "#B45309")
+                        )
+                        routeMetricTile(
+                            title: "CHỐT QUYẾT TOÁN",
+                            value: String(format: "%.2f km", r.distanceKm),
+                            sub: r.hasRealTrail ? "✓ Có vệt GPS" : "⚠️ Thiếu vệt",
+                            color: Color(hex: "#047857")
+                        )
+                        routeMetricTile(
+                            title: "THỜI GIAN",
+                            value: "\(fmtHm(r.outboundStartedAt))→\(fmtHm(r.outboundArrivedAt))",
+                            sub: r.isRoundTrip ? "2 chiều" : "1 chiều",
+                            color: Color(hex: "#0F172A")
+                        )
+                    }
+                    .padding(10)
+                    .background(Color(hex: "#F8FAFC"))
+
+                    if !r.hasRealTrail {
+                        Text("⚠️ Chuyến này chưa có vệt GPS thực tế (chuyến cũ hoặc KTV tắt GPS khi đi). Đường nét đứt chỉ nối điểm đầu và điểm đến.")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(hex: "#92400E"))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(hex: "#FFFBEB"))
+                    }
+                }
+
+                ZStack {
+                    if isLoading {
+                        VStack(spacing: 8) {
+                            ProgressView()
+                            Text("Đang tải bản đồ lộ trình GPS thực tế...")
+                                .font(.system(size: 12))
+                                .foregroundColor(.gray)
+                        }
+                    } else if let err = errorMsg {
+                        VStack(spacing: 10) {
+                            Text(err)
+                                .font(.system(size: 13))
+                                .foregroundColor(Color(hex: "#DC2626"))
+                                .multilineTextAlignment(.center)
+                            Button("Thử lại") { loadRoute() }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
+                        }
+                        .padding()
+                    } else if let r = route {
+                        TravelRouteMKMapView(route: r, fallbackDestName: expense.toDonVi)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if canApprove && expense.status == "PENDING" {
+                    HStack(spacing: 10) {
+                        Button(action: {
+                            onApprove()
+                            presentationMode.wrappedValue.dismiss()
+                        }) {
+                            Text("✓ Duyệt phiếu này")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color(hex: "#2563EB"))
+                                .cornerRadius(8)
+                        }
+                        Button(action: {
+                            presentationMode.wrappedValue.dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                onReject()
+                            }
+                        }) {
+                            Text("Từ chối")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(Color(hex: "#DC2626"))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#DC2626"), lineWidth: 1))
+                        }
+                    }
+                    .padding(12)
+                    .background(Color.white)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text("Lộ Trình GPS Thực Tế")
+                            .font(.system(size: 14, weight: .bold))
+                        Text("\(expense.technicianName) → \(expense.toDonVi)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.gray)
+                            .lineLimit(1)
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Đóng") { presentationMode.wrappedValue.dismiss() }
+                }
+            }
+        }
+        .onAppear { loadRoute() }
+    }
+
+    private func routeMetricTile(title: String, value: String, sub: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 9, weight: .bold)).foregroundColor(.gray)
+            Text(value).font(.system(size: 12.5, weight: .heavy)).foregroundColor(color).lineLimit(1)
+            Text(sub).font(.system(size: 9.5)).foregroundColor(.gray).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color.white)
+        .cornerRadius(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.2), lineWidth: 1))
+    }
+
+    private func fmtHm(_ ts: Int64) -> String {
+        guard ts > 0 else { return "--:--" }
+        let df = DateFormatter()
+        df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+        df.dateFormat = "HH:mm"
+        return df.string(from: Date(timeIntervalSince1970: Double(ts) / 1000.0))
+    }
+
+    private func parsePoint(_ raw: Any?) -> IOSRoutePoint? {
+        guard let d = raw as? [String: Any],
+              let lat = d["lat"] as? Double,
+              let lng = d["lng"] as? Double,
+              !(lat == 0 && lng == 0) else { return nil }
+        let ts = (d["ts"] as? NSNumber)?.int64Value ?? 0
+        return IOSRoutePoint(
+            lat: lat,
+            lng: lng,
+            ts: ts,
+            name: d["name"] as? String ?? "",
+            address: d["address"] as? String ?? ""
+        )
+    }
+
+    private func parsePointArray(_ raw: Any?) -> [IOSRoutePoint] {
+        guard let arr = raw as? [[String: Any]] else { return [] }
+        return arr.compactMap { parsePoint($0) }
+    }
+
+    private func loadRoute() {
+        isLoading = true
+        errorMsg = nil
+        var comps = URLComponents(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/reports/travel-expense-route")
+        var items: [URLQueryItem] = [URLQueryItem(name: "expenseId", value: expense.id)]
+        if !expense.ticketId.isEmpty { items.append(URLQueryItem(name: "ticketId", value: expense.ticketId)) }
+        if !expense.technicianEmail.isEmpty { items.append(URLQueryItem(name: "email", value: expense.technicianEmail)) }
+        comps?.queryItems = items
+        guard let url = comps?.url else {
+            isLoading = false
+            errorMsg = "URL không hợp lệ"
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        if let tok = idToken, !tok.isEmpty {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            DispatchQueue.main.async {
+                self.isLoading = false
+                if let err = err {
+                    self.errorMsg = err.localizedDescription
+                    return
+                }
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.errorMsg = "Không đọc được dữ liệu lộ trình"
+                    return
+                }
+                if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    self.errorMsg = (json["error"] as? String) ?? "HTTP \(http.statusCode)"
+                    return
+                }
+                guard let r = json["route"] as? [String: Any] else {
+                    self.errorMsg = "Không có dữ liệu lộ trình"
+                    return
+                }
+                self.route = IOSExpenseRouteData(
+                    isRoundTrip: (r["isRoundTrip"] as? Bool) ?? false,
+                    startPoint: parsePoint(r["startPoint"]),
+                    destPoint: parsePoint(r["destPoint"]),
+                    lastPoint: parsePoint(r["lastPoint"]),
+                    outboundTrail: parsePointArray(r["outboundTrail"]),
+                    returnTrail: parsePointArray(r["returnTrail"]),
+                    hasRealTrail: (r["hasRealTrail"] as? Bool) ?? false,
+                    outboundRawKm: (r["outboundRawKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    returnRawKm: (r["returnRawKm"] as? NSNumber)?.doubleValue ?? 0.0,
+                    distanceKm: (r["distanceKm"] as? NSNumber)?.doubleValue ?? expense.distanceKm,
+                    totalAmount: (r["totalAmount"] as? NSNumber)?.doubleValue ?? expense.totalAmount,
+                    outboundStartedAt: (r["outboundStartedAt"] as? NSNumber)?.int64Value ?? 0,
+                    outboundArrivedAt: (r["outboundArrivedAt"] as? NSNumber)?.int64Value ?? 0,
+                    note: (r["note"] as? String) ?? ""
+                )
+            }
+        }.resume()
+    }
+}
+
+private class RouteTypedPolyline: MKPolyline {
+    var lineKind: String = "outbound" // outbound | return | fallback
+}
+
+private struct TravelRouteMKMapView: UIViewRepresentable {
+    let route: IOSExpenseRouteData
+    let fallbackDestName: String
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsCompass = true
+        map.showsScale = true
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        map.removeOverlays(map.overlays)
+        map.removeAnnotations(map.annotations)
+
+        var allCoords: [CLLocationCoordinate2D] = []
+
+        if route.outboundTrail.count >= 2 {
+            let coords = route.outboundTrail.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
+            allCoords.append(contentsOf: coords)
+            let poly = RouteTypedPolyline(coordinates: coords, count: coords.count)
+            poly.lineKind = "outbound"
+            map.addOverlay(poly)
+        } else if let sp = route.startPoint, let dp = route.destPoint {
+            let coords = [
+                CLLocationCoordinate2D(latitude: sp.lat, longitude: sp.lng),
+                CLLocationCoordinate2D(latitude: dp.lat, longitude: dp.lng)
+            ]
+            allCoords.append(contentsOf: coords)
+            let poly = RouteTypedPolyline(coordinates: coords, count: coords.count)
+            poly.lineKind = "fallback"
+            map.addOverlay(poly)
+        }
+
+        if route.returnTrail.count >= 2 {
+            let coords = route.returnTrail.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
+            allCoords.append(contentsOf: coords)
+            let poly = RouteTypedPolyline(coordinates: coords, count: coords.count)
+            poly.lineKind = "return"
+            map.addOverlay(poly)
+        }
+
+        if let sp = route.startPoint {
+            let c = CLLocationCoordinate2D(latitude: sp.lat, longitude: sp.lng)
+            allCoords.append(c)
+            let ann = MKPointAnnotation()
+            ann.coordinate = c
+            ann.title = "Xuất phát: \(sp.name.isEmpty ? "Hub / Đầu ca" : sp.name)"
+            ann.subtitle = sp.address
+            map.addAnnotation(ann)
+        }
+        if let dp = route.destPoint {
+            let c = CLLocationCoordinate2D(latitude: dp.lat, longitude: dp.lng)
+            allCoords.append(c)
+            let ann = MKPointAnnotation()
+            ann.coordinate = c
+            ann.title = "Điểm đến: \(dp.name.isEmpty ? fallbackDestName : dp.name)"
+            ann.subtitle = dp.address
+            map.addAnnotation(ann)
+        }
+        if route.outboundTrail.isEmpty, let lp = route.lastPoint {
+            let c = CLLocationCoordinate2D(latitude: lp.lat, longitude: lp.lng)
+            allCoords.append(c)
+            let ann = MKPointAnnotation()
+            ann.coordinate = c
+            ann.title = "Vị trí GPS KTV gần nhất"
+            map.addAnnotation(ann)
+        }
+
+        if !allCoords.isEmpty {
+            var rect = MKMapRect.null
+            for c in allCoords {
+                let pt = MKMapPoint(c)
+                rect = rect.union(MKMapRect(x: pt.x, y: pt.y, width: 1, height: 1))
+            }
+            if rect.size.width < 1500 && rect.size.height < 1500 {
+                let region = MKCoordinateRegion(center: allCoords[0], latitudinalMeters: 1500, longitudinalMeters: 1500)
+                map.setRegion(region, animated: false)
+            } else {
+                map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 50, left: 40, bottom: 50, right: 40), animated: false)
+            }
+        }
+    }
+
+    class Coordinator: NSObject, MKMapViewDelegate {
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let poly = overlay as? RouteTypedPolyline {
+                let r = MKPolylineRenderer(polyline: poly)
+                switch poly.lineKind {
+                case "return":
+                    r.strokeColor = UIColor(red: 5/255, green: 150/255, blue: 105/255, alpha: 0.9)
+                    r.lineWidth = 4
+                    r.lineDashPattern = [8, 5]
+                case "fallback":
+                    r.strokeColor = UIColor(red: 217/255, green: 119/255, blue: 6/255, alpha: 0.85)
+                    r.lineWidth = 3
+                    r.lineDashPattern = [7, 6]
+                default:
+                    r.strokeColor = UIColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 0.95)
+                    r.lineWidth = 5
+                }
+                return r
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
     }
 }
