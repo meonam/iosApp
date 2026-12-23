@@ -85,6 +85,11 @@ public class AuthViewModel: ObservableObject {
                         email: self.currentUser?.email ?? session.email,
                         idToken: self.currentIdToken
                     )
+                    OnsiteBackgroundTracker.shared.syncWithServer(
+                        companyId: self.currentCompanyId,
+                        idToken: self.currentIdToken,
+                        force: true
+                    )
                 }
                 self.isLoading = false
             } catch {
@@ -151,6 +156,11 @@ public class AuthViewModel: ObservableObject {
                     email: self.currentUser?.email ?? self.forceChangePasswordEmail,
                     idToken: self.currentIdToken
                 )
+                OnsiteBackgroundTracker.shared.syncWithServer(
+                    companyId: self.currentCompanyId,
+                    idToken: self.currentIdToken,
+                    force: true
+                )
                 self.isLoading = false
             } catch {
                 self.isLoading = false
@@ -160,6 +170,7 @@ public class AuthViewModel: ObservableObject {
     }
 
     public func logout() {
+        OnsiteBackgroundTracker.shared.stop()
         if let u = currentUser {
             // Gỡ voipToken/apnsToken của iPhone này khỏi Server ngay lập tức để sau khi đăng xuất không còn nhận cuộc gọi PushKit/CallKit
             AppDelegate.clearDeviceTokensOnServer(
@@ -263,6 +274,11 @@ public class AuthViewModel: ObservableObject {
                     companyId: self.currentCompanyId,
                     email: savedUser.email,
                     idToken: self.currentIdToken
+                )
+                OnsiteBackgroundTracker.shared.syncWithServer(
+                    companyId: self.currentCompanyId,
+                    idToken: self.currentIdToken,
+                    force: true
                 )
             }
 

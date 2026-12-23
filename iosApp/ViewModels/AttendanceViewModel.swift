@@ -1189,6 +1189,21 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     private func syncOnsitePingLoop() {
         onsitePingTask?.cancel()
         onsitePingTask = nil
+        // Đồng bộ Singleton chạy ngầm toàn App để vẫn ghi GPS thực tế khi chuyển tab, mở Google/Apple Maps hoặc khóa màn hình bỏ túi
+        OnsiteBackgroundTracker.shared.onTripUpdated = { [weak self] updated in
+            guard let self = self else { return }
+            let prevSt = self.activeOnsiteTrip?.tripStatus
+            self.activeOnsiteTrip = updated
+            if updated.tripStatus == "RETURNED_TO_HUB" { self.onsiteReturnedToday = true }
+            if prevSt == "EN_ROUTE_TO_ONSITE" && updated.tripStatus == "ARRIVED_ONSITE" {
+                self.successMessage = String(format: "✅ Tự động chốt lượt đi Onsite: %.1f km (1 chiều)!", updated.outboundLockedKm)
+            } else if prevSt == "ARRIVED_ONSITE" && updated.tripStatus == "RETURNING_TO_HUB" {
+                self.successMessage = "🏠 Đã rời điểm Onsite — hệ thống tự động mở đo chiều về Hub!"
+            } else if prevSt == "RETURNING_TO_HUB" && updated.tripStatus == "RETURNED_TO_HUB" {
+                self.successMessage = String(format: "✅ Đã về tới Hub — Chốt 2 chiều: %.1f km!", updated.distanceKm)
+            }
+        }
+        OnsiteBackgroundTracker.shared.startOrUpdate(companyId: companyId, idToken: idToken, trip: activeOnsiteTrip)
         guard let st = activeOnsiteTrip?.tripStatus, st == "EN_ROUTE_TO_ONSITE" || st == "ARRIVED_ONSITE" || st == "RETURNING_TO_HUB" else {
             updateBackgroundLocationMode()
             return
@@ -4251,4 +4266,223 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 }
+
+// MARK: - GLOBAL APP-LEVEL BACKGROUND ONSITE GPS TRACKER (CHẠY NGẦM TOÀN APP iOS)
+// Giữ CLLocationManager sống xuyên suốt mọi tab, khi mở Google/Apple Maps dẫn đường hoặc khóa màn hình bỏ túi,
+// để hệ thống luôn tự động nhận diện rời điểm Onsite (> 400m) và ghi đủ vệt GPS chiều đi + chiều về Hub.
+public final class OnsiteBackgroundTracker: NSObject, ObservableObject, CLLocationManagerDelegate {
+    public static let shared = OnsiteBackgroundTracker()
+
+    @Published public var activeTrip: AttendanceViewModel.ScheduledOnsiteTrip? = nil
+    public var onTripUpdated: ((AttendanceViewModel.ScheduledOnsiteTrip) -> Void)? = nil
+
+    private let manager = CLLocationManager()
+    private var companyId: String = "SGCOOP"
+    private var idToken: String = ""
+    private var isTracking: Bool = false
+    private var lastPingAt: Date = .distantPast
+    private var lastPingCoord: CLLocationCoordinate2D? = nil
+    private var lastServerSyncAt: Date = .distantPast
+    private var isSendingPing: Bool = false
+
+    private override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 10
+        manager.activityType = .automotiveNavigation
+    }
+
+    private func isActiveStatus(_ status: String?) -> Bool {
+        return status == "EN_ROUTE_TO_ONSITE" || status == "ARRIVED_ONSITE" || status == "RETURNING_TO_HUB"
+    }
+
+    public func startOrUpdate(companyId: String, idToken: String, trip: AttendanceViewModel.ScheduledOnsiteTrip?) {
+        DispatchQueue.main.async {
+            if !companyId.isEmpty { self.companyId = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+            if !idToken.isEmpty { self.idToken = idToken }
+            self.activeTrip = trip
+
+            guard let t = trip, self.isActiveStatus(t.tripStatus) else {
+                self.stopInternal()
+                return
+            }
+
+            let isAtStore = (t.tripStatus == "ARRIVED_ONSITE")
+            self.manager.desiredAccuracy = isAtStore ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
+            self.manager.distanceFilter = isAtStore ? 25 : 10
+
+            let authStatus: CLAuthorizationStatus
+            if #available(iOS 14.0, *) {
+                authStatus = self.manager.authorizationStatus
+            } else {
+                authStatus = CLLocationManager.authorizationStatus()
+            }
+            if authStatus == .notDetermined || authStatus == .authorizedWhenInUse {
+                self.manager.requestAlwaysAuthorization()
+            }
+
+            if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+               modes.contains("location") {
+                self.manager.allowsBackgroundLocationUpdates = true
+                self.manager.pausesLocationUpdatesAutomatically = false
+                if #available(iOS 11.0, *) {
+                    self.manager.showsBackgroundLocationIndicator = true
+                }
+            }
+
+            if !self.isTracking {
+                self.isTracking = true
+                self.manager.startUpdatingLocation()
+                self.manager.startMonitoringSignificantLocationChanges()
+            }
+        }
+    }
+
+    public func syncWithServer(companyId: String, idToken: String, force: Bool = false) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanComp.isEmpty, !idToken.isEmpty else {
+            stop()
+            return
+        }
+        let now = Date()
+        if !force && now.timeIntervalSince(lastServerSyncAt) < 45 { return }
+        lastServerSyncAt = now
+        self.companyId = cleanComp
+        self.idToken = idToken
+
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(cleanComp)/overtime/my-today") else { return }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self = self,
+                  let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let parsed = Self.parseTripDict(json["activeOnsiteTrip"] as? [String: Any])
+            self.startOrUpdate(companyId: cleanComp, idToken: idToken, trip: parsed)
+        }.resume()
+    }
+
+    public func stop() {
+        DispatchQueue.main.async {
+            self.activeTrip = nil
+            self.idToken = ""
+            self.stopInternal()
+        }
+    }
+
+    private func stopInternal() {
+        isTracking = false
+        manager.allowsBackgroundLocationUpdates = false
+        if #available(iOS 11.0, *) {
+            manager.showsBackgroundLocationIndicator = false
+        }
+        manager.stopUpdatingLocation()
+        manager.stopMonitoringSignificantLocationChanges()
+    }
+
+    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard isTracking, let trip = activeTrip, isActiveStatus(trip.tripStatus) else { return }
+        guard let loc = locations.last else { return }
+        if #available(iOS 15.0, *), let src = loc.sourceInformation,
+           (src.isSimulatedBySoftware || src.isProducedByAccessory) { return }
+        guard loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 150,
+              loc.coordinate.latitude != 0, loc.coordinate.longitude != 0 else { return }
+
+        let now = Date()
+        let elapsed = now.timeIntervalSince(lastPingAt)
+        let movedM: Double = {
+            guard let prev = lastPingCoord else { return 999 }
+            return CLLocation(latitude: prev.latitude, longitude: prev.longitude).distance(from: loc)
+        }()
+        let minGap: TimeInterval = (trip.tripStatus == "ARRIVED_ONSITE") ? 20 : 10
+        let urgentDepart = (trip.tripStatus == "ARRIVED_ONSITE" && movedM >= 120 && elapsed >= 6)
+        guard (elapsed >= minGap || urgentDepart), !isSendingPing else { return }
+
+        sendBackgroundPing(loc: loc)
+    }
+
+    private func sendBackgroundPing(loc: CLLocation) {
+        guard !companyId.isEmpty, !idToken.isEmpty else {
+            stop()
+            return
+        }
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/attendance/onsite-trip/ping") else { return }
+        isSendingPing = true
+        lastPingAt = Date()
+        lastPingCoord = loc.coordinate
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "lat": loc.coordinate.latitude,
+            "lng": loc.coordinate.longitude,
+            "accuracy": max(5.0, min(150.0, loc.horizontalAccuracy)),
+            "platform": "IOS"
+        ])
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self = self else { return }
+            defer { DispatchQueue.main.async { self.isSendingPing = false } }
+            guard let http = resp as? HTTPURLResponse else { return }
+            if http.statusCode == 401 || http.statusCode == 403 {
+                self.stop()
+                return
+            }
+            guard (200...299).contains(http.statusCode),
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let updated = Self.parseTripDict(json["trip"] as? [String: Any]) else { return }
+            DispatchQueue.main.async {
+                self.startOrUpdate(companyId: self.companyId, idToken: self.idToken, trip: updated)
+                self.onTripUpdated?(updated)
+            }
+        }.resume()
+    }
+
+    private static func parseTripDict(_ obj: [String: Any]?) -> AttendanceViewModel.ScheduledOnsiteTrip? {
+        guard let obj = obj else { return nil }
+        let st = (obj["tripStatus"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !st.isEmpty else { return nil }
+        func dbl(_ k: String) -> Double {
+            if let v = obj[k] as? Double { return v }
+            if let v = obj[k] as? Int { return Double(v) }
+            if let v = obj[k] as? String { return Double(v) ?? 0 }
+            return 0
+        }
+        return AttendanceViewModel.ScheduledOnsiteTrip(
+            id: (obj["id"] as? String) ?? "",
+            tripStatus: st,
+            scheduledShiftCode: (obj["scheduledShiftCode"] as? String) ?? "S",
+            scheduledShiftLabel: (obj["scheduledShiftLabel"] as? String) ?? "S-Onsite",
+            toDonVi: (obj["toDonVi"] as? String) ?? "",
+            hubLat: dbl("hubLat"),
+            hubLng: dbl("hubLng"),
+            hubName: (obj["hubName"] as? String) ?? (obj["fromDonVi"] as? String) ?? "",
+            destLat: dbl("destLat"),
+            destLng: dbl("destLng"),
+            destAddress: (obj["destAddress"] as? String) ?? "",
+            outboundRoadKm: dbl("outboundRoadKm"),
+            outboundRawKm: dbl("outboundRawKm"),
+            outboundLockedKm: dbl("outboundLockedKm"),
+            outboundExceededCap: (obj["outboundExceededCap"] as? Bool) ?? false,
+            returnRoadKm: dbl("returnRoadKm"),
+            returnRawKm: dbl("returnRawKm"),
+            returnLockedKm: dbl("returnLockedKm"),
+            returnExceededCap: (obj["returnExceededCap"] as? Bool) ?? false,
+            isRoundTrip: (obj["isRoundTrip"] as? Bool) ?? false,
+            distanceKm: dbl("distanceKm"),
+            totalAmount: dbl("totalAmount"),
+            exceededCap: (obj["exceededCap"] as? Bool) ?? false,
+            note: (obj["note"] as? String) ?? ""
+        )
+    }
+}
+
 
