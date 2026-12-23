@@ -5,7 +5,7 @@ import Foundation
 // TUYỆT ĐỐI KHÔNG dùng Firebase SDK hay Google Cloud Firestore SDK.
 // Hỗ trợ tự động chuyển đổi tên miền từ xa an toàn qua /api/system/endpoint-config (Verify-Before-Switch + Auto-Fallback).
 public struct ServerConfig {
-    public static let defaultServerHost = "supportcenter-dev.saigonco-op.vn"
+    public static let defaultServerHost = "supportcenter.saigonco-op.vn"
     private static let migratedHostDefaultsKey = "qltb_migrated_server_host"
     private static let lock = NSLock()
     private static var _cachedHost: String?
