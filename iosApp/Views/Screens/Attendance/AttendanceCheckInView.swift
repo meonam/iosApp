@@ -985,10 +985,19 @@ public struct AttendanceCheckInView: View {
             switch status {
             case "EN_ROUTE_TO_ONSITE": return String(format: "Thực đo %.1f km • Chuẩn %.1f km • Tự chốt ≤%dm", trip?.outboundRawKm ?? 0, trip?.outboundRoadKm ?? 0, Int(viewModel.travelConfig.arrivalRadiusMeters))
             case "ARRIVED_ONSITE":
+                if trip?.isManuallyAdjusted == true {
+                    let r = (trip?.adjustReason ?? "").isEmpty ? "" : " (\(trip!.adjustReason))"
+                    return String(format: "✏️ QL đã điều chỉnh: %.1f km%@", trip?.distanceKm ?? 0, r)
+                }
                 let capPrefix = (trip?.outboundExceededCap == true) ? "⚠️ Trần +20% • " : ""
                 return "\(capPrefix)Bấm 'Về Hub' nếu quay lại Hub (tính 2 chiều)"
             case "RETURNING_TO_HUB": return String(format: "Chiều về %.1f km • Tự chốt 2 chiều khi vào Hub", trip?.returnRawKm ?? 0)
-            case "RETURNED_TO_HUB": return String(format: "Đi %.1f + Về %.1f km • Đã mở điều phối", trip?.outboundLockedKm ?? 0, trip?.returnLockedKm ?? 0)
+            case "RETURNED_TO_HUB":
+                if trip?.isManuallyAdjusted == true {
+                    let r = (trip?.adjustReason ?? "").isEmpty ? "" : " (\(trip!.adjustReason))"
+                    return String(format: "✏️ QL đã điều chỉnh: %.1f km%@", trip?.distanceKm ?? 0, r)
+                }
+                return String(format: "Đi %.1f + Về %.1f km • Đã mở điều phối", trip?.outboundLockedKm ?? 0, trip?.returnLockedKm ?? 0)
             default: return "Đã Check-in Hub • Bấm bắt đầu để đo km GPS thực tế"
             }
         }()

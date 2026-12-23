@@ -59,6 +59,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         public let distanceKm: Double
         public let totalAmount: Double
         public let exceededCap: Bool
+        public let isManuallyAdjusted: Bool
+        public let adjustReason: String
         public let note: String
     }
 
@@ -1154,6 +1156,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             distanceKm: dbl("distanceKm"),
             totalAmount: dbl("totalAmount"),
             exceededCap: (obj["exceededCap"] as? Bool) ?? false,
+            isManuallyAdjusted: (obj["isManuallyAdjusted"] as? Bool) ?? false,
+            adjustReason: (obj["adjustReason"] as? String) ?? "",
             note: (obj["note"] as? String) ?? ""
         )
     }
@@ -4480,6 +4484,8 @@ public final class OnsiteBackgroundTracker: NSObject, ObservableObject, CLLocati
             distanceKm: dbl("distanceKm"),
             totalAmount: dbl("totalAmount"),
             exceededCap: (obj["exceededCap"] as? Bool) ?? false,
+            isManuallyAdjusted: (obj["isManuallyAdjusted"] as? Bool) ?? false,
+            adjustReason: (obj["adjustReason"] as? String) ?? "",
             note: (obj["note"] as? String) ?? ""
         )
     }
