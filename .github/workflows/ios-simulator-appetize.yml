@@ -1,0 +1,97 @@
+name: Build iOS Simulator (.app.zip for Appetize.io)
+
+on:
+  push:
+    branches: [ "sgcoop-handover", "main" ]
+    paths:
+      - ".github/workflows/ios-simulator-appetize.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-simulator:
+    name: Build iOS Simulator .app.zip (Appetize.io)
+    runs-on: macos-15
+
+    steps:
+      - name: 1. Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 2. Select Xcode & Show Simulator SDKs
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          BEST_XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode_16*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BEST_XCODE" ]; then
+            echo "Selecting Xcode: $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphonesimulator || true
+
+      - name: 3. Build iOS Simulator .app (arm64 + x86_64, no signing)
+        run: |
+          mkdir -p build
+          PROJ="iosApp.xcodeproj"
+          if [ -d "iosApp/iosApp.xcodeproj" ]; then
+            PROJ="iosApp/iosApp.xcodeproj"
+          fi
+          xcodebuild clean build \
+            -project "$PROJ" \
+            -scheme iosApp \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: 4. Package .app into Appetize-compatible .zip
+        run: |
+          PROJ="iosApp.xcodeproj"
+          if [ -d "iosApp/iosApp.xcodeproj" ]; then
+            PROJ="iosApp/iosApp.xcodeproj"
+          fi
+          VERSION=$(sed -n '/MARKETING_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
+          BUILD_NUM=$(sed -n '/CURRENT_PROJECT_VERSION/{s/.*= *//;s/;//;p;q;}' "$PROJ/project.pbxproj" | tr -d ' ')
+          [ -z "$VERSION" ] && VERSION="1.6.34"
+          [ -z "$BUILD_NUM" ] && BUILD_NUM="290"
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_BUILD=$BUILD_NUM" >> $GITHUB_ENV
+
+          PRODUCTS_DIR="build/DerivedData/Build/Products/Release-iphonesimulator"
+          APP_DIR=$(find "$PRODUCTS_DIR" -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_DIR" ]; then
+            echo "ERROR: No .app found in $PRODUCTS_DIR"
+            ls -la "$PRODUCTS_DIR" || true
+            exit 1
+          fi
+          APP_NAME=$(basename "$APP_DIR")
+          ZIP_NAME="IT-Service-and-Assets_iOS_Simulator_v${VERSION}-${BUILD_NUM}.zip"
+          echo "ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
+          echo "Packaging $APP_NAME -> build/$ZIP_NAME (lipo architectures):"
+          lipo -info "$APP_DIR/"* 2>/dev/null || true
+
+          (cd "$PRODUCTS_DIR" && zip -r -y "$GITHUB_WORKSPACE/build/$ZIP_NAME" "$APP_NAME")
+          ls -lh "build/$ZIP_NAME"
+
+      - name: 5. Upload Simulator .zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IT-Service-and-Assets-iOS-Simulator-Appetize
+          path: build/*.zip
+          retention-days: 14
+
+      - name: 6. Attach Simulator .zip to GitHub Release
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          files: |
+            build/*.zip
+          tag_name: v${{ env.APP_VERSION }}
+          draft: false
+          prerelease: false
