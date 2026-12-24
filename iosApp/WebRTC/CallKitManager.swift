@@ -121,7 +121,7 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
         if Thread.isMainThread {
             execute()
         } else {
-            DispatchQueue.main.sync(execute: execute)
+            DispatchQueue.main.async(execute: execute)
         }
     }
 
@@ -198,11 +198,14 @@ public final class CallKitManager: NSObject, CXProviderDelegate {
             let endAction = CXEndCallAction(call: uuid)
             let transaction = CXTransaction(action: endAction)
             self.callController.request(transaction) { [weak self] err in
-                if let err = err {
-                    print("[CallKitManager] CXEndCallAction request error: \(err)")
-                    self?.provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if let err = err {
+                        print("[CallKitManager] CXEndCallAction request error: \(err)")
+                        self.provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+                    }
+                    self.cleanupCall(uuid: uuid, callId: callId)
                 }
-                self?.cleanupCall(uuid: uuid, callId: callId)
             }
         }
     }

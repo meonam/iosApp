@@ -18,17 +18,26 @@ private struct AvailableGuideItem: Identifiable, Equatable {
 private struct HelpRemoteWebView: UIViewRepresentable {
     let url: URL
 
+    class Coordinator {
+        var lastRequestedUrl: String = ""
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.allowsBackForwardNavigationGestures = true
+        context.coordinator.lastRequestedUrl = url.absoluteString
         webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        if uiView.url?.absoluteString != url.absoluteString {
+        // Chỉ tải lại khi prop `url` thực sự thay đổi (tránh vòng lặp reload khi server redirect hoặc bấm link #anchor)
+        if context.coordinator.lastRequestedUrl != url.absoluteString {
+            context.coordinator.lastRequestedUrl = url.absoluteString
             uiView.load(URLRequest(url: url))
         }
     }

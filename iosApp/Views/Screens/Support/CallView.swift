@@ -216,6 +216,7 @@ public struct CallView: View {
                                 .frame(width: 160, height: 160)
                                 .scaleEffect(isPulsing ? 1.25 : 0.95)
                                 .opacity(isPulsing ? 0.0 : 0.8)
+                                .animation(isPulsing ? .easeInOut(duration: 1.0).repeatForever(autoreverses: true) : nil, value: isPulsing)
                         }
                         
                         UserAvatarView(
@@ -226,11 +227,8 @@ public struct CallView: View {
                         )
                         .shadow(color: (callManager.callState == .connected ? Color.green : Color.blue).opacity(0.5), radius: 16)
                     }
-                    .onAppear {
-                        withAnimation(Animation.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                            isPulsing = true
-                        }
-                    }
+                    .onAppear { isPulsing = true }
+                    .onDisappear { isPulsing = false }
                     Spacer()
                 }
                 

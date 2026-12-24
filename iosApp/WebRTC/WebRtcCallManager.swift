@@ -63,19 +63,31 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     private var isCallKitActive: Bool = false
     private var processedCandidateIds: Set<String> = []
     private var pendingRemoteCandidates: [RTCIceCandidate] = []
+    private let rtcAudioQueue = DispatchQueue(label: "com.saigoncoop.qltb.rtcAudio", qos: .userInitiated)
+    private let rtcInitLock = NSLock()
+    private var isRtcInitialized = false
     
     private override init() {
         super.init()
-        initWebRTC()
+        rtcAudioQueue.async { [weak self] in
+            self?.initWebRTC()
+        }
     }
     
     private func initWebRTC() {
-        // 1. Khởi tạo SSL cho WebRTC
+        rtcInitLock.lock()
+        if isRtcInitialized {
+            rtcInitLock.unlock()
+            return
+        }
+        isRtcInitialized = true
+        // 1. Khởi tạo SSL cho WebRTC ngoài Main Thread
         RTCInitializeSSL()
         
         let videoEncoderFactory = RTCDefaultVideoEncoderFactory()
         let videoDecoderFactory = RTCDefaultVideoDecoderFactory()
         peerConnectionFactory = RTCPeerConnectionFactory(encoderFactory: videoEncoderFactory, decoderFactory: videoDecoderFactory)
+        rtcInitLock.unlock()
         
         // 2. Tải TURN động từ Metered API
         fetchIceServers()
@@ -111,44 +123,53 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         }.resume()
     }
     
-    // MARK: - AUDIO SESSION CONFIGURATION
+    // MARK: - AUDIO SESSION CONFIGURATION (NGOÀI MAIN THREAD ĐỂ TRÁNH TREO XPC MEDIASERVERD)
     private func configureAudioForCall() {
-        let rtcAudioSession = RTCAudioSession.sharedInstance()
-        rtcAudioSession.lockForConfiguration()
-        do {
-            try rtcAudioSession.setCategory(
-                .playAndRecord,
-                with: [.allowBluetooth, .defaultToSpeaker]
-            )
-            try rtcAudioSession.setMode(.voiceChat)
-            if !isCallKitActive {
-                rtcAudioSession.useManualAudio = false
-                try rtcAudioSession.setActive(true)
+        let callKitActive = self.isCallKitActive
+        DispatchQueue.main.async { self.isSpeakerOn = true }
+        rtcAudioQueue.async {
+            let rtcAudioSession = RTCAudioSession.sharedInstance()
+            rtcAudioSession.lockForConfiguration()
+            do {
+                try rtcAudioSession.setCategory(
+                    .playAndRecord,
+                    with: [.allowBluetooth, .defaultToSpeaker]
+                )
+                try rtcAudioSession.setMode(.voiceChat)
+                if !callKitActive {
+                    rtcAudioSession.useManualAudio = false
+                    try rtcAudioSession.setActive(true)
+                }
+                print("[WebRtcCallManager] RTCAudioSession configured for voice chat (callKit=\(callKitActive))")
+            } catch {
+                print("[WebRtcCallManager] RTCAudioSession error: \(error)")
             }
-            self.isSpeakerOn = true
-            print("[WebRtcCallManager] RTCAudioSession configured for voice chat (callKit=\(isCallKitActive))")
-        } catch {
-            print("[WebRtcCallManager] RTCAudioSession error: \(error)")
+            rtcAudioSession.unlockForConfiguration()
         }
-        rtcAudioSession.unlockForConfiguration()
     }
 
     private func resetAudioSession() {
-        let rtcAudioSession = RTCAudioSession.sharedInstance()
-        rtcAudioSession.lockForConfiguration()
-        do {
-            if !isCallKitActive {
-                try rtcAudioSession.setActive(false)
+        let callKitActive = self.isCallKitActive
+        rtcAudioQueue.async {
+            let rtcAudioSession = RTCAudioSession.sharedInstance()
+            rtcAudioSession.lockForConfiguration()
+            do {
+                if !callKitActive {
+                    try rtcAudioSession.setActive(false)
+                }
+                rtcAudioSession.useManualAudio = false
+            } catch {
+                print("[WebRtcCallManager] Reset RTCAudioSession error: \(error)")
             }
-            rtcAudioSession.useManualAudio = false
-        } catch {
-            print("[WebRtcCallManager] Reset RTCAudioSession error: \(error)")
+            rtcAudioSession.unlockForConfiguration()
         }
-        rtcAudioSession.unlockForConfiguration()
     }
     
     // MARK: - PEER CONNECTION CREATION
     private func createPeerConnection() -> RTCPeerConnection? {
+        if peerConnectionFactory == nil {
+            initWebRTC()
+        }
         configureAudioForCall()
         
         let config = RTCConfiguration()
@@ -500,7 +521,7 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         IncomingCallManager.shared.stopRinging()
         self.stopLocalVideoCapture()
         self.videoTransceiver = nil
-        self.peerConnection?.close()
+        let pcToClose = self.peerConnection
         self.peerConnection = nil
         self.localAudioTrack = nil
         self.remoteAudioTrack = nil
@@ -508,6 +529,12 @@ public class WebRtcCallManager: NSObject, ObservableObject {
         self.signalingTimer = nil
         self.processedCandidateIds.removeAll()
         self.pendingRemoteCandidates.removeAll()
+
+        if let pc = pcToClose {
+            rtcAudioQueue.async {
+                pc.close()
+            }
+        }
 
         if let callId = endingCallId {
             updateCallStateEnded(callId: callId)
@@ -548,18 +575,21 @@ public class WebRtcCallManager: NSObject, ObservableObject {
     
     public func toggleSpeaker() {
         isSpeakerOn.toggle()
-        let rtcAudioSession = RTCAudioSession.sharedInstance()
-        rtcAudioSession.lockForConfiguration()
-        do {
-            if isSpeakerOn {
-                try rtcAudioSession.overrideOutputAudioPort(.speaker)
-            } else {
-                try rtcAudioSession.overrideOutputAudioPort(.none)
+        let speaker = isSpeakerOn
+        rtcAudioQueue.async {
+            let rtcAudioSession = RTCAudioSession.sharedInstance()
+            rtcAudioSession.lockForConfiguration()
+            do {
+                if speaker {
+                    try rtcAudioSession.overrideOutputAudioPort(.speaker)
+                } else {
+                    try rtcAudioSession.overrideOutputAudioPort(.none)
+                }
+            } catch {
+                print("[WebRtcCallManager] Toggle speaker error: \(error)")
             }
-        } catch {
-            print("[WebRtcCallManager] Toggle speaker error: \(error)")
+            rtcAudioSession.unlockForConfiguration()
         }
-        rtcAudioSession.unlockForConfiguration()
     }
 
     // MARK: - VIDEO CALL (480p @ 24fps, max 750 kbps, default OFF)

@@ -373,63 +373,82 @@ public struct PrintQrLabelView: View {
                     viewModel.fetchDevices(isRefresh: true)
                 }
             }
-            // PICKER MODALS
-            .sheet(isPresented: $showDonViPicker) {
-                SearchablePickerSheet(
-                    title: "CHỌN ĐƠN VỊ / CHI NHÁNH",
-                    items: availableDonVis,
-                    selectedItem: selectedExportDonVi,
-                    icon: "storefront",
-                    onSelect: { selectedExportDonVi = $0 }
-                )
-            }
-            .sheet(isPresented: $showPhongBanPicker) {
-                SearchablePickerSheet(
-                    title: "CHỌN PHÒNG BAN QUẢN LÝ",
-                    items: availablePhongBans,
-                    selectedItem: selectedExportPhongBan,
-                    icon: "building.2",
-                    onSelect: { selectedExportPhongBan = $0 }
-                )
-            }
-            .sheet(isPresented: $showStatusPicker) {
-                SearchablePickerSheet(
-                    title: "CHỌN TRẠNG THÁI THIẾT BỊ",
-                    items: statusOptions,
-                    selectedItem: selectedPrintFilter,
-                    icon: "slider.horizontal.3",
-                    onSelect: {
-                        selectedPrintFilter = $0
-                        if $0 != "Tất cả thiết bị" {
-                            labelShowStatus = true
+            // Gộp 7 .sheet vào 1 trình điều phối đơn lẻ tránh treo cảm ứng UIPresentationController trên iOS 18/26
+            .sheet(item: Binding<ModalToken?>(
+                get: {
+                    if showDonViPicker { return ModalToken("donVi") }
+                    if showPhongBanPicker { return ModalToken("phongBan") }
+                    if showStatusPicker { return ModalToken("status") }
+                    if showPaperSizePicker { return ModalToken("paper") }
+                    if showReportTitlePicker { return ModalToken("reportTitle") }
+                    if showHtmlPreview { return ModalToken("htmlPreview") }
+                    if showShareSheet { return ModalToken("share") }
+                    return nil
+                },
+                set: { newVal in
+                    if newVal == nil {
+                        showDonViPicker = false
+                        showPhongBanPicker = false
+                        showStatusPicker = false
+                        showPaperSizePicker = false
+                        showReportTitlePicker = false
+                        showHtmlPreview = false
+                        showShareSheet = false
+                    }
+                }
+            )) { token in
+                switch token.id {
+                case "donVi":
+                    SearchablePickerSheet(
+                        title: "CHỌN ĐƠN VỊ / CHI NHÁNH",
+                        items: availableDonVis,
+                        selectedItem: selectedExportDonVi,
+                        icon: "storefront",
+                        onSelect: { selectedExportDonVi = $0 }
+                    )
+                case "phongBan":
+                    SearchablePickerSheet(
+                        title: "CHỌN PHÒNG BAN QUẢN LÝ",
+                        items: availablePhongBans,
+                        selectedItem: selectedExportPhongBan,
+                        icon: "building.2",
+                        onSelect: { selectedExportPhongBan = $0 }
+                    )
+                case "status":
+                    SearchablePickerSheet(
+                        title: "CHỌN TRẠNG THÁI THIẾT BỊ",
+                        items: statusOptions,
+                        selectedItem: selectedPrintFilter,
+                        icon: "slider.horizontal.3",
+                        onSelect: {
+                            selectedPrintFilter = $0
+                            if $0 != "Tất cả thiết bị" {
+                                labelShowStatus = true
+                            }
                         }
+                    )
+                case "paper":
+                    PaperSizePickerSheet(
+                        selectedSize: labelPaperSize,
+                        onSelect: { labelPaperSize = $0 }
+                    )
+                case "reportTitle":
+                    ReportTemplatePickerSheet(
+                        selectedTemplate: selectedReportTitle,
+                        onSelect: { title, defaultName in
+                            selectedReportTitle = title
+                            customReportTitle = defaultName
+                        }
+                    )
+                case "htmlPreview":
+                    InAppReportPreviewSheet(
+                        title: inAppPreviewTitle,
+                        htmlContent: inAppPreviewHtml
+                    )
+                default:
+                    if let items = shareItems {
+                        ActivityView(activityItems: items)
                     }
-                )
-            }
-            .sheet(isPresented: $showPaperSizePicker) {
-                PaperSizePickerSheet(
-                    selectedSize: labelPaperSize,
-                    onSelect: { labelPaperSize = $0 }
-                )
-            }
-            .sheet(isPresented: $showReportTitlePicker) {
-                ReportTemplatePickerSheet(
-                    selectedTemplate: selectedReportTitle,
-                    onSelect: { title, defaultName in
-                        selectedReportTitle = title
-                        customReportTitle = defaultName
-                    }
-                )
-            }
-            .sheet(isPresented: $showHtmlPreview) {
-                InAppReportPreviewSheet(
-                    title: inAppPreviewTitle,
-                    htmlContent: inAppPreviewHtml
-                )
-            }
-            .sheet(isPresented: $showShareSheet) {
-                if let items = shareItems {
-                    ActivityView(activityItems: items)
                 }
             }
         }

@@ -385,9 +385,9 @@ public struct MainContainerView: View {
                                 openTicketsCount: homeViewModel.openTicketsCount,
                                 currentDestination: currentDestination,
                                 onSelect: { dest in
-                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                    currentDestination = dest
+                                    withAnimation(.easeInOut(duration: 0.22)) {
                                         isDrawerOpen = false
-                                        currentDestination = dest
                                     }
                                 },
                                 onLogout: {
@@ -524,6 +524,9 @@ public struct MainContainerView: View {
                         if let u = newUser {
                             let cid = authViewModel.currentCompanyId
                             let tok = authViewModel.currentIdToken
+                            let sameSession = (homeViewModel.user.email.caseInsensitiveCompare(u.email) == .orderedSame)
+                                && (homeViewModel.companyId.caseInsensitiveCompare(cid) == .orderedSame)
+                                && !homeViewModel.user.email.isEmpty
 
                             SseRealtimeClient.shared.start(idToken: tok)
                             incomingCallManager.startListening(user: u, companyId: cid, idToken: tok)
@@ -533,30 +536,30 @@ public struct MainContainerView: View {
                             homeViewModel.user = u
                             homeViewModel.companyId = cid
                             homeViewModel.idToken = tok
-                            homeViewModel.loadDashboardData()
-
                             supportViewModel.user = u
                             supportViewModel.companyId = cid
                             supportViewModel.idToken = tok
-                            supportViewModel.refreshAllConfigs()
-                            otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
-                            supportViewModel.fetchTickets()
-                            supportViewModel.startAutoPolling()
-
                             adminViewModel.currentUser = u
                             adminViewModel.companyId = cid
                             adminViewModel.idToken = tok
-                            if u.isAdmin || u.isManager || u.isHelpDesk || u.isClusterLeader {
-                                adminViewModel.fetchAllDataIfNeeded()
-                            }
-
                             deviceViewModel.user = u
                             deviceViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
                             deviceViewModel.idToken = tok
-
                             shiftViewModel.user = u
                             shiftViewModel.companyId = cid.isEmpty || cid == "DEFAULT" ? "SGCOOP" : cid
                             shiftViewModel.idToken = tok
+
+                            // Chỉ tải lại toàn bộ đợt 2 nếu thực sự đổi user/company (tránh nạp trùng 2 lần lúc cold-start)
+                            if !sameSession {
+                                homeViewModel.loadDashboardData()
+                                supportViewModel.refreshAllConfigs()
+                                otaUpdateManager.checkForUpdate(companyId: authViewModel.currentCompanyId, idToken: authViewModel.currentIdToken)
+                                supportViewModel.fetchTickets()
+                                supportViewModel.startAutoPolling()
+                                if u.isAdmin || u.isManager || u.isHelpDesk || u.isClusterLeader {
+                                    adminViewModel.fetchAllDataIfNeeded()
+                                }
+                            }
                         } else {
                             SseRealtimeClient.shared.stop()
                             incomingCallManager.stopListening()

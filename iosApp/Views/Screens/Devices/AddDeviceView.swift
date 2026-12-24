@@ -178,33 +178,49 @@ public struct AddDeviceView: View {
             viewModel.loadDeviceTypes()
             viewModel.loadDepartmentsAndUnits()
         }
-        .sheet(isPresented: $showScanner) {
-            QRScannerView(
-                onScanResult: { scannedCode in
-                    if self.scanTarget == "serial" {
-                        self.serialNumber = scannedCode
-                    } else {
-                        self.id = scannedCode
-                        self.triggerIdCheck(scannedCode)
-                    }
-                    self.showScanner = false
-                },
-                onDismiss: {
-                    self.showScanner = false
-                }
-            )
-        }
-        .sheet(isPresented: $showTypeManager) {
-            DeviceTypeManagerView(
-                viewModel: viewModel,
-                onBack: {
+        // Gộp 3 .sheet vào 1 trình điều phối đơn lẻ tránh xung đột UIPresentationController trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showScanner { return ModalToken("scanner") }
+                if showTypeManager { return ModalToken("typeManager") }
+                if showTypePickerSheet { return ModalToken("typePicker") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showScanner = false
                     showTypeManager = false
-                    viewModel.loadDeviceTypes()
+                    showTypePickerSheet = false
                 }
-            )
-        }
-        .sheet(isPresented: $showTypePickerSheet) {
-            typePickerSheetView
+            }
+        )) { sheetToken in
+            switch sheetToken.id {
+            case "scanner":
+                QRScannerView(
+                    onScanResult: { scannedCode in
+                        if self.scanTarget == "serial" {
+                            self.serialNumber = scannedCode
+                        } else {
+                            self.id = scannedCode
+                            self.triggerIdCheck(scannedCode)
+                        }
+                        self.showScanner = false
+                    },
+                    onDismiss: {
+                        self.showScanner = false
+                    }
+                )
+            case "typeManager":
+                DeviceTypeManagerView(
+                    viewModel: viewModel,
+                    onBack: {
+                        showTypeManager = false
+                        viewModel.loadDeviceTypes()
+                    }
+                )
+            default:
+                typePickerSheetView
+            }
         }
     }
 
@@ -286,9 +302,14 @@ public struct AddDeviceView: View {
                         Button(action: {
                             showTypePickerSheet = false
                             if let onNav = onNavigateToTypeManager {
-                                onNav()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                    onNav()
+                                }
                             } else {
-                                showTypeManager = true
+                                // Chờ sheet chọn loại đóng xong mới mở Quản lý loại (chặn deadlock modal trên iOS 18/26)
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                    showTypeManager = true
+                                }
                             }
                         }) {
                             Text("+ Thêm loại")

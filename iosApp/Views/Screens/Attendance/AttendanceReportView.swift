@@ -1590,12 +1590,16 @@ private struct TravelRouteReplaySheet: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.2), lineWidth: 1))
     }
 
-    private func fmtHm(_ ts: Int64) -> String {
-        guard ts > 0 else { return "--:--" }
+    private static let vnHmFormatter: DateFormatter = {
         let df = DateFormatter()
         df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
         df.dateFormat = "HH:mm"
-        return df.string(from: Date(timeIntervalSince1970: Double(ts) / 1000.0))
+        return df
+    }()
+
+    private func fmtHm(_ ts: Int64) -> String {
+        guard ts > 0 else { return "--:--" }
+        return Self.vnHmFormatter.string(from: Date(timeIntervalSince1970: Double(ts) / 1000.0))
     }
 
     private func parsePoint(_ raw: Any?) -> IOSRoutePoint? {
@@ -1758,6 +1762,10 @@ private struct TravelRouteMKMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
+        let key = "\(route.outboundTrail.count)|\(route.returnTrail.count)|\(route.startPoint?.lat ?? 0),\(route.startPoint?.lng ?? 0)|\(route.destPoint?.lat ?? 0),\(route.destPoint?.lng ?? 0)|\(fallbackDestName)"
+        guard context.coordinator.lastRouteKey != key else { return }
+        context.coordinator.lastRouteKey = key
+
         map.removeOverlays(map.overlays)
         map.removeAnnotations(map.annotations)
 
@@ -1831,6 +1839,7 @@ private struct TravelRouteMKMapView: UIViewRepresentable {
     }
 
     class Coordinator: NSObject, MKMapViewDelegate {
+        var lastRouteKey: String = ""
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let poly = overlay as? RouteTypedPolyline {
                 let r = MKPolylineRenderer(polyline: poly)

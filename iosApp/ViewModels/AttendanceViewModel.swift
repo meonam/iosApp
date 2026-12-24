@@ -133,14 +133,22 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     // Mã thiết bị bền vững lưu trong iOS Keychain (không bị đổi khi gỡ/cài lại app)
     private static let keychainDeviceIdKey = "qltb_attendance_device_id"
 
+    private var cachedDeviceIdValue: String? = nil
+
     public var currentDeviceId: String {
+        if let cached = cachedDeviceIdValue, !cached.isEmpty {
+            return cached
+        }
         if let saved = KeychainHelper.load(key: Self.keychainDeviceIdKey),
            !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return saved.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+            cachedDeviceIdValue = clean
+            return clean
         }
         let generated = (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         KeychainHelper.save(key: Self.keychainDeviceIdKey, data: generated)
+        cachedDeviceIdValue = generated
         return generated
     }
     
@@ -333,6 +341,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         }
     }
 
+    private var sseConfigDebounceTask: Task<Void, Never>? = nil
+    private var sseAttendanceDebounceTask: Task<Void, Never>? = nil
+    private var sseShiftDebounceTask: Task<Void, Never>? = nil
+    private var lastGpsUiPublishAt: Date = .distantPast
+    private var lastGpsUiLocation: CLLocation? = nil
+
     private func startRealtimeConfigSync() {
         if let obs = sseObserver {
             NotificationCenter.default.removeObserver(obs)
@@ -344,19 +358,45 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         ) { [weak self] note in
             guard let self = self,
                   let col = note.userInfo?["collectionPath"] as? String else { return }
+            let docId = (note.userInfo?["docId"] as? String ?? "").lowercased()
             let lower = col.lowercased()
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                let myEmailLower = self.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if lower.contains("system_config") || lower.hasSuffix("/config") || lower == "config" {
-                    self.fetchTravelExpenseConfig()
+                    self.sseConfigDebounceTask?.cancel()
+                    self.sseConfigDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.fetchTravelExpenseConfig()
+                    }
                 } else if lower.contains("shift_schedules") {
-                    self.fetchWeeklyShiftSchedule()
-                    self.fetchMyApprovedOtToday()
+                    self.sseShiftDebounceTask?.cancel()
+                    self.sseShiftDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.fetchWeeklyShiftSchedule()
+                        self.fetchMyApprovedOtToday()
+                    }
                 } else if lower.contains("attendance") {
-                    self.fetchTodayAttendance()
-                    self.fetchUserMonthAttendanceCount()
+                    // Bỏ qua SSE chấm công của nhân viên khác để tránh bão 1.141 request vào 8h sáng
+                    if !docId.isEmpty && !myEmailLower.isEmpty && docId.contains("@") && !docId.contains(myEmailLower) {
+                        return
+                    }
+                    self.sseAttendanceDebounceTask?.cancel()
+                    self.sseAttendanceDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.fetchTodayAttendance()
+                        self.fetchUserMonthAttendanceCount()
+                    }
                 } else if lower.contains("overtime_requests") {
-                    self.fetchMyApprovedOtToday()
+                    self.sseShiftDebounceTask?.cancel()
+                    self.sseShiftDebounceTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled, let self = self else { return }
+                        self.fetchMyApprovedOtToday()
+                    }
                 }
             }
         }
@@ -494,9 +534,21 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 self.bestLocationReceived = loc
             }
 
-            // Cập nhật ngay toạ độ tươi và tính lại khoảng cách tới điểm chấm công tức thì
-            self.currentLocation = loc.coordinate
-            self.calculateGeofenceDistance(loc: loc.coordinate)
+            // Giãn nhịp cập nhật UI GPS (chỉ đẩy @Published khi chưa có toạ độ, dịch chuyển >= 5m hoặc >= 3s)
+            // Tránh bão re-render 5 @Published mỗi giây làm đơ màn hình Chấm công trên iOS 18/26
+            let nowGps = Date()
+            let shouldPublishUi: Bool = {
+                if self.currentLocation == nil { return true }
+                if nowGps.timeIntervalSince(self.lastGpsUiPublishAt) >= 3.0 { return true }
+                if let prev = self.lastGpsUiLocation, loc.distance(from: prev) >= 5.0 { return true }
+                return false
+            }()
+            if shouldPublishUi {
+                self.lastGpsUiPublishAt = nowGps
+                self.lastGpsUiLocation = loc
+                self.currentLocation = loc.coordinate
+                self.calculateGeofenceDistance(loc: loc.coordinate)
+            }
 
             // Giải mã địa chỉ ngay khi nhận mẫu tươi đầu tiên nếu đang kẹt chữ "Đang xác định..."
             if self.currentAddress.contains("Đang xác định") || self.currentAddress.contains("Chưa có") {
@@ -1009,13 +1061,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     private func calculateGeofenceDistance(loc: CLLocationCoordinate2D) {
         let isBusinessTrip = self.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
         let exempt = travelConfig.isGeofenceExempt(userEmail: self.user.email, userCluster: self.user.maKhuVuc) || isBusinessTrip
-        self.isGeofenceExempt = exempt
+        if self.isGeofenceExempt != exempt { self.isGeofenceExempt = exempt }
         let targets = travelConfig.checkInLocationsForUser(self.user.email, userCluster: self.user.maKhuVuc)
         guard !targets.isEmpty else {
-            self.distanceToWorkMeters = nil
-            self.isWithinGeofence = true
-            self.nearestCheckInTargetName = ""
-            self.effectiveGeofenceRadius = travelConfig.geofenceRadiusMeters
+            if self.distanceToWorkMeters != nil { self.distanceToWorkMeters = nil }
+            if !self.isWithinGeofence { self.isWithinGeofence = true }
+            if !self.nearestCheckInTargetName.isEmpty { self.nearestCheckInTargetName = "" }
+            if self.effectiveGeofenceRadius != travelConfig.geofenceRadiusMeters { self.effectiveGeofenceRadius = travelConfig.geofenceRadiusMeters }
             return
         }
         let current = CLLocation(latitude: loc.latitude, longitude: loc.longitude)
@@ -1043,17 +1095,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             }
         }
 
-        if let matched = matchedTarget {
-            self.distanceToWorkMeters = matchedDist
-            self.isWithinGeofence = true
-            self.nearestCheckInTargetName = matched.name
-            self.effectiveGeofenceRadius = matchedRadius
-        } else {
-            self.distanceToWorkMeters = minDist
-            self.isWithinGeofence = false
-            self.nearestCheckInTargetName = nearestTarget?.name ?? (travelConfig.targetAddress.isEmpty ? "Trụ sở công ty" : travelConfig.targetAddress)
-            self.effectiveGeofenceRadius = nearestRadius
+        let newDist = matchedTarget != nil ? matchedDist : minDist
+        let newWithin = matchedTarget != nil
+        let newName = matchedTarget?.name ?? (nearestTarget?.name ?? (travelConfig.targetAddress.isEmpty ? "Trụ sở công ty" : travelConfig.targetAddress))
+        let newRadius = matchedTarget != nil ? matchedRadius : nearestRadius
+
+        if self.distanceToWorkMeters == nil || abs((self.distanceToWorkMeters ?? 0) - newDist) >= 1.0 {
+            self.distanceToWorkMeters = newDist
         }
+        if self.isWithinGeofence != newWithin { self.isWithinGeofence = newWithin }
+        if self.nearestCheckInTargetName != newName { self.nearestCheckInTargetName = newName }
+        if self.effectiveGeofenceRadius != newRadius { self.effectiveGeofenceRadius = newRadius }
     }
 
     // MARK: - VALIDATE LOCATION FOR ATTENDANCE (HỖ TRỢ ĐA ĐIỂM CHECK-IN & MIỄN KHÓA GPS — ĐỒNG BỘ ANDROID)
@@ -1974,11 +2026,15 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let cachedIsoDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     // MARK: - TODAY ATTENDANCE (ĐỒNG BỘ ANDROID lines 119-215)
     public var todayDateString: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
+        return Self.cachedIsoDateFormatter.string(from: Date())
     }
 
     public var todayDocId: String {
@@ -4301,11 +4357,15 @@ public final class OnsiteBackgroundTracker: NSObject, ObservableObject, CLLocati
         return status == "EN_ROUTE_TO_ONSITE" || status == "ARRIVED_ONSITE" || status == "RETURNING_TO_HUB"
     }
 
+    private var hasRequestedAlwaysAuth: Bool = false
+
     public func startOrUpdate(companyId: String, idToken: String, trip: AttendanceViewModel.ScheduledOnsiteTrip?) {
         DispatchQueue.main.async {
             if !companyId.isEmpty { self.companyId = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
             if !idToken.isEmpty { self.idToken = idToken }
-            self.activeTrip = trip
+            if self.activeTrip?.id != trip?.id || self.activeTrip?.tripStatus != trip?.tripStatus {
+                self.activeTrip = trip
+            }
 
             guard let t = trip, self.isActiveStatus(t.tripStatus) else {
                 self.stopInternal()
@@ -4313,29 +4373,33 @@ public final class OnsiteBackgroundTracker: NSObject, ObservableObject, CLLocati
             }
 
             let isAtStore = (t.tripStatus == "ARRIVED_ONSITE")
-            self.manager.desiredAccuracy = isAtStore ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
-            self.manager.distanceFilter = isAtStore ? 25 : 10
+            let desiredAcc = isAtStore ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
+            let desiredFilter: CLLocationDistance = isAtStore ? 25 : 10
+            if self.manager.desiredAccuracy != desiredAcc { self.manager.desiredAccuracy = desiredAcc }
+            if self.manager.distanceFilter != desiredFilter { self.manager.distanceFilter = desiredFilter }
 
-            let authStatus: CLAuthorizationStatus
-            if #available(iOS 14.0, *) {
-                authStatus = self.manager.authorizationStatus
-            } else {
-                authStatus = CLLocationManager.authorizationStatus()
-            }
-            if authStatus == .notDetermined || authStatus == .authorizedWhenInUse {
-                self.manager.requestAlwaysAuthorization()
-            }
-
-            if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
-               modes.contains("location") {
-                self.manager.allowsBackgroundLocationUpdates = true
-                self.manager.pausesLocationUpdatesAutomatically = false
-                if #available(iOS 11.0, *) {
-                    self.manager.showsBackgroundLocationIndicator = true
+            if !self.hasRequestedAlwaysAuth {
+                let authStatus: CLAuthorizationStatus
+                if #available(iOS 14.0, *) {
+                    authStatus = self.manager.authorizationStatus
+                } else {
+                    authStatus = CLLocationManager.authorizationStatus()
+                }
+                if authStatus == .notDetermined || authStatus == .authorizedWhenInUse {
+                    self.hasRequestedAlwaysAuth = true
+                    self.manager.requestAlwaysAuthorization()
                 }
             }
 
             if !self.isTracking {
+                if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+                   modes.contains("location") {
+                    self.manager.allowsBackgroundLocationUpdates = true
+                    self.manager.pausesLocationUpdatesAutomatically = false
+                    if #available(iOS 11.0, *) {
+                        self.manager.showsBackgroundLocationIndicator = true
+                    }
+                }
                 self.isTracking = true
                 self.manager.startUpdatingLocation()
                 self.manager.startMonitoringSignificantLocationChanges()

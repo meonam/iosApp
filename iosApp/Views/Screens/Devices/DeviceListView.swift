@@ -480,7 +480,7 @@ public struct DeviceListView: View {
                     }
                 }
 
-                // Toast banner
+                // Toast banner (không chặn cảm ứng)
                 if let toast = toastMessage {
                     VStack {
                         Spacer()
@@ -493,6 +493,7 @@ public struct DeviceListView: View {
                             .cornerRadius(20)
                             .padding(.bottom, 24)
                     }
+                    .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -503,83 +504,101 @@ public struct DeviceListView: View {
             viewModel.loadDepartmentsAndUnits()
             viewModel.loadDeviceTypes()
         }
-        // SCANNER SHEET (Tự động tra cứu thiết bị và điều hướng 1:1 Android)
-        .sheet(isPresented: $showScanner) {
-            QRScannerView(
-                viewModel: viewModel,
-                onScanResult: { scannedCode in
-                    self.showScanner = false
-                    if viewModel.isBatchModeEnabled {
-                        viewModel.selectedBatchDeviceIds.insert(scannedCode)
-                        showToast("⚡ Đã quét chọn: \(scannedCode)")
-                    } else {
-                        viewModel.searchQuery = scannedCode
-                        showToast("🔍 Tìm kiếm: \(scannedCode)")
-                    }
-                },
-                onDismiss: { self.showScanner = false },
-                onNavigateToDetail: { devId in
-                    self.showScanner = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        self.selectedDeviceForDetail = devId
-                    }
-                },
-                onNavigateToAdd: { _ in
-                    self.showScanner = false
-                    self.onNavigateToAdd()
-                }
-            )
-        }
-        // MODERN ACTION BOTTOM SHEET
-        .sheet(isPresented: $showActionBottomSheet) {
-            ModernActionBottomSheetView(
-                deviceIds: activeActionDeviceIds,
-                viewModel: viewModel,
-                loanOnlyMode: actionSheetLoanOnly,
-                hideLiquidationOption: isUnitStaff,
-                onDismiss: {
+        // Gộp toàn bộ .sheet thành 1 trình điều phối đơn lẻ tránh kẹt UIPresentationController trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showScanner { return ModalToken("scanner") }
+                if showActionBottomSheet { return ModalToken("action") }
+                if showEditDialog { return ModalToken("edit") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showScanner = false
                     showActionBottomSheet = false
                     actionSheetLoanOnly = false
-                },
-                onUpdateStatus: { newStatus, note, dvMuon, pbMuon, ngMuon, henTra in
-                    for devId in activeActionDeviceIds {
-                        viewModel.handleScanAndUpdateStatus(
-                            deviceId: devId,
-                            moTaInput: "\(newStatus) - \(note)",
-                            donViMuon: dvMuon,
-                            phongBanMuon: pbMuon,
-                            nguoiMuon: ngMuon,
-                            ngayHenTra: henTra
-                        )
-                    }
-                    showActionBottomSheet = false
-                    viewModel.selectedBatchDeviceIds.removeAll()
-                    viewModel.isBatchModeEnabled = false
-                    showToast("✅ Đã cập nhật trạng thái \(newStatus) cho \(activeActionDeviceIds.count) thiết bị!")
+                    showEditDialog = false
                 }
-            )
-        }
-        // DETAIL VIEW COVER
-        .fullScreenCover(isPresented: Binding(
-            get: { selectedDeviceForDetail != nil },
-            set: { if !$0 { selectedDeviceForDetail = nil } }
-        )) {
-            if let deviceId = selectedDeviceForDetail {
-                DeviceDetailView(viewModel: viewModel, deviceId: deviceId, onBack: { selectedDeviceForDetail = nil })
+            }
+        )) { sheetToken in
+            switch sheetToken.id {
+            case "scanner":
+                QRScannerView(
+                    viewModel: viewModel,
+                    onScanResult: { scannedCode in
+                        self.showScanner = false
+                        if viewModel.isBatchModeEnabled {
+                            viewModel.selectedBatchDeviceIds.insert(scannedCode)
+                            showToast("⚡ Đã quét chọn: \(scannedCode)")
+                        } else {
+                            viewModel.searchQuery = scannedCode
+                            showToast("🔍 Tìm kiếm: \(scannedCode)")
+                        }
+                    },
+                    onDismiss: { self.showScanner = false },
+                    onNavigateToDetail: { devId in
+                        self.showScanner = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            self.selectedDeviceForDetail = devId
+                        }
+                    },
+                    onNavigateToAdd: { _ in
+                        self.showScanner = false
+                        self.onNavigateToAdd()
+                    }
+                )
+            case "action":
+                ModernActionBottomSheetView(
+                    deviceIds: activeActionDeviceIds,
+                    viewModel: viewModel,
+                    loanOnlyMode: actionSheetLoanOnly,
+                    hideLiquidationOption: isUnitStaff,
+                    onDismiss: {
+                        showActionBottomSheet = false
+                        actionSheetLoanOnly = false
+                    },
+                    onUpdateStatus: { newStatus, note, dvMuon, pbMuon, ngMuon, henTra in
+                        for devId in activeActionDeviceIds {
+                            viewModel.handleScanAndUpdateStatus(
+                                deviceId: devId,
+                                moTaInput: "\(newStatus) - \(note)",
+                                donViMuon: dvMuon,
+                                phongBanMuon: pbMuon,
+                                nguoiMuon: ngMuon,
+                                ngayHenTra: henTra
+                            )
+                        }
+                        showActionBottomSheet = false
+                        viewModel.selectedBatchDeviceIds.removeAll()
+                        viewModel.isBatchModeEnabled = false
+                        showToast("✅ Đã cập nhật trạng thái \(newStatus) cho \(activeActionDeviceIds.count) thiết bị!")
+                    }
+                )
+            default:
+                editDeviceSheet()
             }
         }
-        // HISTORY VIEW COVER
-        .fullScreenCover(isPresented: Binding(
-            get: { selectedDeviceForHistory != nil },
-            set: { if !$0 { selectedDeviceForHistory = nil } }
-        )) {
-            if let devId = selectedDeviceForHistory {
+        // Gộp toàn bộ .fullScreenCover thành 1 trình điều phối đơn lẻ
+        .fullScreenCover(item: Binding<ModalToken?>(
+            get: {
+                if let d = selectedDeviceForDetail { return ModalToken("detail:\(d)") }
+                if let h = selectedDeviceForHistory { return ModalToken("history:\(h)") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    selectedDeviceForDetail = nil
+                    selectedDeviceForHistory = nil
+                }
+            }
+        )) { token in
+            if token.id.hasPrefix("detail:") {
+                let deviceId = String(token.id.dropFirst(7))
+                DeviceDetailView(viewModel: viewModel, deviceId: deviceId, onBack: { selectedDeviceForDetail = nil })
+            } else {
+                let devId = String(token.id.dropFirst(8))
                 LichSuView(companyId: viewModel.companyId, idToken: viewModel.idToken, thietBiId: devId, onBack: { selectedDeviceForHistory = nil })
             }
-        }
-        // EDIT DEVICE DIALOG
-        .sheet(isPresented: $showEditDialog) {
-            editDeviceSheet()
         }
         // DELETE ALERT
         .alert(isPresented: $showDeleteConfirmAlert) {

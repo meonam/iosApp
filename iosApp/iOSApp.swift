@@ -3,6 +3,13 @@ import UserNotifications
 import AVFoundation
 import PushKit
 
+/// Token định danh dùng chung cho `.sheet(item:)` / `.fullScreenCover(item:)` đơn lẻ,
+/// tránh chồng nhiều `.sheet` trên cùng 1 View gây kẹt UIPresentationController trên iOS 18/26.
+public struct ModalToken: Identifiable, Hashable {
+    public let id: String
+    public init(_ id: String) { self.id = id }
+}
+
 @main
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -45,12 +52,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         UINavigationBar.appearance().compactAppearance = navAppearance
         UINavigationBar.appearance().tintColor = .white
 
-        // 1. Cấu hình AudioSession với tuỳ chọn mixWithOthers để không làm nhỏ tiếng YouTube/Nhạc của người dùng khi mở app
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        } catch {
-            print("[AppDelegate] AudioSession setup error: \(error)")
+        // 1. Cấu hình AudioSession ngoài Main Thread để không chặn khởi động trên iOS 18/26
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            } catch {
+                print("[AppDelegate] AudioSession setup error: \(error)")
+            }
         }
 
 

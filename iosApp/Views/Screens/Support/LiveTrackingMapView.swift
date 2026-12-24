@@ -946,7 +946,7 @@ public struct LiveTrackingMapView: View {
             CallView()
         }
         .onReceive(WebRtcCallManager.shared.$isCallPresented) { presented in
-            showCallView = presented
+            if !presented { showCallView = false }
         }
     }
 

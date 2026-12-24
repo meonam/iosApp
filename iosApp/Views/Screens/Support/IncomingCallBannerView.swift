@@ -6,6 +6,7 @@ public struct IncomingCallBannerView: View {
     let onAccept: () -> Void
     let onReject: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isPulsing: Bool = false
 
     public init(
@@ -58,19 +59,21 @@ public struct IncomingCallBannerView: View {
                     }
                 }
 
-                // Avatar với hiệu ứng sóng âm reo chuông
+                // Avatar với hiệu ứng sóng âm reo chuông (scoped animation, dừng khi rời màn hình / nền)
                 ZStack {
                     Circle()
                         .stroke(Color.green.opacity(0.3), lineWidth: 3)
                         .frame(width: 160, height: 160)
                         .scaleEffect(isPulsing ? 1.25 : 0.95)
                         .opacity(isPulsing ? 0.0 : 0.8)
+                        .animation(isPulsing ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil, value: isPulsing)
 
                     Circle()
                         .stroke(Color.green.opacity(0.5), lineWidth: 2)
                         .frame(width: 135, height: 135)
                         .scaleEffect(isPulsing ? 1.15 : 0.98)
                         .opacity(isPulsing ? 0.2 : 0.9)
+                        .animation(isPulsing ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil, value: isPulsing)
 
                     UserAvatarView(
                         avatarUrl: nil,
@@ -80,10 +83,10 @@ public struct IncomingCallBannerView: View {
                     )
                     .shadow(color: .green.opacity(0.5), radius: 12, x: 0, y: 6)
                 }
-                .onAppear {
-                    withAnimation(Animation.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                        isPulsing = true
-                    }
+                .onAppear { isPulsing = (scenePhase == .active) }
+                .onDisappear { isPulsing = false }
+                .onChange(of: scenePhase) { phase in
+                    isPulsing = (phase == .active)
                 }
 
                 Spacer()

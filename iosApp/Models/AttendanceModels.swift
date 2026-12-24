@@ -206,12 +206,24 @@ public struct TravelExpenseConfig: Codable {
     /// 1. Nếu KTV có ít nhất 1 điểm gán riêng (`assignedEmails` chứa email KTV) -> CHỈ áp dụng các điểm gán riêng đó.
     /// 2. Nếu KTV thuộc 1 Cụm (`userCluster` / `maKhuVuc`) có điểm Hub quy định (`assignedClusters` chứa mã Cụm) -> CHỈ áp dụng Hub của Cụm đó.
     /// 3. Ngược lại -> áp dụng các điểm CHUNG (Trụ sở chính + các điểm có `assignedEmails` & `assignedClusters` đều rỗng).
-    public func checkInLocationsForUser(_ userEmail: String?, userCluster: String? = nil) -> [CheckInLocation] {
-        let cleanEmail = (userEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let cleanCluster = (userCluster ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    private static let jsonCacheLock = NSLock()
+    private static var parsedLocationsCacheKey: String = ""
+    private static var parsedLocationsCacheVal: [CheckInLocation] = []
+    private static var parsedStringListCache: [String: [String]] = [:]
+
+    private static func cachedExtraLocations(from rawJson: String) -> [CheckInLocation] {
+        let trimmed = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("[") else { return [] }
+        jsonCacheLock.lock()
+        if trimmed == parsedLocationsCacheKey {
+            let hit = parsedLocationsCacheVal
+            jsonCacheLock.unlock()
+            return hit
+        }
+        jsonCacheLock.unlock()
+
         var extra: [CheckInLocation] = []
-        let trimmed = checkInLocationsJson.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("["), let data = trimmed.data(using: .utf8),
+        if let data = trimmed.data(using: .utf8),
            let rawArr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
             for (idx, item) in rawArr.enumerated() {
                 let lat: Double = {
@@ -242,6 +254,17 @@ public struct TravelExpenseConfig: Codable {
                 extra.append(CheckInLocation(id: id, name: name, lat: lat, lng: lng, radiusMeters: rad, assignedEmails: emails, assignedClusters: clusters))
             }
         }
+        jsonCacheLock.lock()
+        parsedLocationsCacheKey = trimmed
+        parsedLocationsCacheVal = extra
+        jsonCacheLock.unlock()
+        return extra
+    }
+
+    public func checkInLocationsForUser(_ userEmail: String?, userCluster: String? = nil) -> [CheckInLocation] {
+        let cleanEmail = (userEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanCluster = (userCluster ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let extra = Self.cachedExtraLocations(from: checkInLocationsJson)
 
         if !cleanEmail.isEmpty {
             let personal = extra.filter { loc in
@@ -316,8 +339,15 @@ public struct TravelExpenseConfig: Codable {
 
     public static func parseStringListJson(_ rawJson: String) -> [String] {
         let trimmed = rawJson.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("["),
-              let data = trimmed.data(using: .utf8),
+        guard trimmed.hasPrefix("[") else { return [] }
+        jsonCacheLock.lock()
+        if let hit = parsedStringListCache[trimmed] {
+            jsonCacheLock.unlock()
+            return hit
+        }
+        jsonCacheLock.unlock()
+
+        guard let data = trimmed.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
             return []
         }
@@ -330,6 +360,10 @@ public struct TravelExpenseConfig: Codable {
                 }
             }
         }
+        jsonCacheLock.lock()
+        if parsedStringListCache.count > 32 { parsedStringListCache.removeAll() }
+        parsedStringListCache[trimmed] = out
+        jsonCacheLock.unlock()
         return out
     }
 

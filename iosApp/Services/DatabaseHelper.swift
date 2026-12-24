@@ -372,6 +372,9 @@ public final class SseRealtimeClient {
     private init() {}
 
     public func start(idToken: String = "") {
+        var oldSessionToInvalidate: URLSession? = nil
+        var oldTaskToCancel: Task<Void, Never>? = nil
+
         stateLock.lock()
         let cleanIncoming = idToken.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanIncoming.isEmpty {
@@ -379,20 +382,34 @@ public final class SseRealtimeClient {
             currentToken = cleanIncoming
             if changed, let oldTask = streamTask {
                 sessionGeneration &+= 1
-                oldTask.cancel()
+                oldTaskToCancel = oldTask
                 streamTask = nil
-                activeSession?.invalidateAndCancel()
+                oldSessionToInvalidate = activeSession
                 activeSession = nil
                 _isConnected = false
             }
         }
         if streamTask != nil {
             stateLock.unlock()
+            oldTaskToCancel?.cancel()
+            oldSessionToInvalidate?.invalidateAndCancel()
             return
         }
         sessionGeneration &+= 1
         let myGen = sessionGeneration
+        stateLock.unlock()
+
+        // Giải phóng URLSession cũ & tạo session mới NGOÀI stateLock để tránh khóa chéo Main Thread khi quay lại từ nền
+        oldTaskToCancel?.cancel()
+        oldSessionToInvalidate?.invalidateAndCancel()
         let session = makeFreshSession()
+
+        stateLock.lock()
+        if sessionGeneration != myGen {
+            stateLock.unlock()
+            session.invalidateAndCancel()
+            return
+        }
         activeSession = session
         let capturedTask = Task.detached(priority: .utility) { [weak self] in
             var backoffSec: UInt64 = 2

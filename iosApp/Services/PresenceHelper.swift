@@ -14,9 +14,23 @@ public class PresenceHelper {
     private var currentIdToken: String = ""
     private var lastPresenceSentAt: Date = .distantPast
     private let workQueue = DispatchQueue(label: "com.saigoncoop.qltb.presence", qos: .utility)
-    private lazy var passiveLocationManager = CLLocationManager()
+    private var passiveLocationManager: CLLocationManager?
 
     private init() {}
+
+    private func ensureLocationManagerOnMain() {
+        if Thread.isMainThread {
+            if passiveLocationManager == nil {
+                passiveLocationManager = CLLocationManager()
+            }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                if self?.passiveLocationManager == nil {
+                    self?.passiveLocationManager = CLLocationManager()
+                }
+            }
+        }
+    }
 
     // Cập nhật JWT mới khi hệ thống tự làm mới token sau 1 giờ
     public func updateToken(_ idToken: String) {
@@ -46,6 +60,7 @@ public class PresenceHelper {
         // Hủy timer cũ và tạo timer mới trên Main thread (chống rò rỉ Timer khi gọi liên tiếp)
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            self.ensureLocationManagerOnMain()
             self.heartbeatTimer?.invalidate()
             self.heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 45.0, repeats: true) { [weak self] _ in
                 guard let self = self else { return }
@@ -90,10 +105,10 @@ public class PresenceHelper {
             ]
             var maskParams = "updateMask.fieldPaths=lastActiveAt&updateMask.fieldPaths=isOnline"
 
-            if isOnline {
-                let authStatus = self.passiveLocationManager.authorizationStatus
+            if isOnline, let lm = self.passiveLocationManager {
+                let authStatus = lm.authorizationStatus
                 if (authStatus == .authorizedWhenInUse || authStatus == .authorizedAlways),
-                   let loc = self.passiveLocationManager.location,
+                   let loc = lm.location,
                    loc.coordinate.latitude != 0, loc.coordinate.longitude != 0,
                    Date().timeIntervalSince(loc.timestamp) <= 3600 {
                     let locMs = Int64(loc.timestamp.timeIntervalSince1970 * 1000)

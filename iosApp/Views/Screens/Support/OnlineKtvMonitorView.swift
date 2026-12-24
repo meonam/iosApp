@@ -270,19 +270,31 @@ struct KtvGoogleMapView: UIViewRepresentable {
             uiView.addOverlay(googleTileOverlay, level: .aboveRoads)
         }
 
-        uiView.removeAnnotations(uiView.annotations)
-        var annotationsToAdd: [KtvMapAnnotation] = []
-        for ktv in ktvs {
-            if ktv.latitude != 0 && ktv.longitude != 0 {
-                annotationsToAdd.append(KtvMapAnnotation(ktv: ktv))
-            }
-        }
-        uiView.addAnnotations(annotationsToAdd)
+        // Chỉ vẽ lại annotations khi danh sách KTV / toạ độ / người đang chọn thực sự thay đổi (chặn vòng lặp didSelect <-> updateUIView)
+        let selectedId = selectedTech?.id ?? ""
+        let sig = ktvs.filter { $0.latitude != 0 && $0.longitude != 0 }
+            .map { "\($0.id):\(Int($0.latitude * 10000)),\(Int($0.longitude * 10000)),\($0.isOnline),\($0.activeTicketCount)" }
+            .joined(separator: ";") + "|sel=\(selectedId)"
 
+        if context.coordinator.lastAnnotationSig != sig {
+            context.coordinator.lastAnnotationSig = sig
+            context.coordinator.isProgrammaticUpdate = true
+            uiView.removeAnnotations(uiView.annotations)
+            var annotationsToAdd: [KtvMapAnnotation] = []
+            for ktv in ktvs {
+                if ktv.latitude != 0 && ktv.longitude != 0 {
+                    annotationsToAdd.append(KtvMapAnnotation(ktv: ktv))
+                }
+            }
+            uiView.addAnnotations(annotationsToAdd)
+            context.coordinator.isProgrammaticUpdate = false
+        }
+
+        let currentAnnotations = uiView.annotations.compactMap { $0 as? KtvMapAnnotation }
         if context.coordinator.lastFitBoundsTrigger != fitBoundsTrigger {
             context.coordinator.lastFitBoundsTrigger = fitBoundsTrigger
-            if !annotationsToAdd.isEmpty {
-                uiView.showAnnotations(annotationsToAdd, animated: true)
+            if !currentAnnotations.isEmpty {
+                uiView.showAnnotations(currentAnnotations, animated: true)
             }
         }
 
@@ -294,10 +306,14 @@ struct KtvGoogleMapView: UIViewRepresentable {
                     span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
                 )
                 uiView.setRegion(region, animated: true)
-                if let targetAnnotation = annotationsToAdd.first(where: { $0.ktv.id == tech.id }) {
+                if let targetAnnotation = currentAnnotations.first(where: { $0.ktv.id == tech.id }) {
+                    context.coordinator.isProgrammaticUpdate = true
                     uiView.selectAnnotation(targetAnnotation, animated: true)
+                    context.coordinator.isProgrammaticUpdate = false
                 }
             }
+        } else {
+            context.coordinator.lastSelectedTechId = nil
         }
     }
 
@@ -305,6 +321,8 @@ struct KtvGoogleMapView: UIViewRepresentable {
         var parent: KtvGoogleMapView
         var lastFitBoundsTrigger: Int = 0
         var lastSelectedTechId: String? = nil
+        var lastAnnotationSig: String = ""
+        var isProgrammaticUpdate: Bool = false
 
         init(_ parent: KtvGoogleMapView) {
             self.parent = parent
@@ -335,8 +353,11 @@ struct KtvGoogleMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            guard !isProgrammaticUpdate else { return }
             if let ktvAnnotation = view.annotation as? KtvMapAnnotation {
-                parent.onSelectTech(ktvAnnotation.ktv)
+                if parent.selectedTech?.id != ktvAnnotation.ktv.id {
+                    parent.onSelectTech(ktvAnnotation.ktv)
+                }
             }
         }
     }

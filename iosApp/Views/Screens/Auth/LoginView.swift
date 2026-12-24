@@ -312,30 +312,47 @@ public struct LoginView: View {
             focusedField = nil
             hideKeyboard()
         }
-        .sheet(isPresented: $showHelpSheet) {
-            HelpInstructionSheet(isPresented: $showHelpSheet)
-        }
-        .sheet(isPresented: $viewModel.showForgotPasswordDialog) {
-            ForgotPasswordSheet(
-                initialEmail: forgotEmailInput,
-                onSubmit: { email in
-                    viewModel.submitForgotPassword(for: email)
-                },
-                successMessage: viewModel.forgotPasswordSuccessMessage,
-                cooldownSeconds: viewModel.forgotPasswordCooldownSec,
-                isSubmitting: viewModel.isLoading
-            )
-        }
-        .sheet(isPresented: $viewModel.showForceChangePasswordModal) {
-            ForceChangePasswordSheet(
-                email: viewModel.forceChangePasswordEmail,
-                onSubmit: { newPass in
-                    viewModel.submitForceChangePassword(newPass: newPass)
+        // Gộp 4 .sheet vào 1 trình điều phối đơn lẻ tránh kẹt UIPresentationController trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showHelpSheet { return ModalToken("help") }
+                if viewModel.showForgotPasswordDialog { return ModalToken("forgot") }
+                if viewModel.showForceChangePasswordModal { return ModalToken("forcePwd") }
+                if showResetPasswordSheet { return ModalToken("resetPwd") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showHelpSheet = false
+                    viewModel.showForgotPasswordDialog = false
+                    viewModel.showForceChangePasswordModal = false
+                    showResetPasswordSheet = false
                 }
-            )
-        }
-        .sheet(isPresented: $showResetPasswordSheet) {
-            ResetPasswordView(viewModel: viewModel, onBack: { showResetPasswordSheet = false })
+            }
+        )) { sheetToken in
+            switch sheetToken.id {
+            case "help":
+                HelpInstructionSheet(isPresented: $showHelpSheet)
+            case "forgot":
+                ForgotPasswordSheet(
+                    initialEmail: forgotEmailInput,
+                    onSubmit: { email in
+                        viewModel.submitForgotPassword(for: email)
+                    },
+                    successMessage: viewModel.forgotPasswordSuccessMessage,
+                    cooldownSeconds: viewModel.forgotPasswordCooldownSec,
+                    isSubmitting: viewModel.isLoading
+                )
+            case "forcePwd":
+                ForceChangePasswordSheet(
+                    email: viewModel.forceChangePasswordEmail,
+                    onSubmit: { newPass in
+                        viewModel.submitForceChangePassword(newPass: newPass)
+                    }
+                )
+            default:
+                ResetPasswordView(viewModel: viewModel, onBack: { showResetPasswordSheet = false })
+            }
         }
         .onChange(of: viewModel.isAuthenticated) { authenticated in
             if authenticated {

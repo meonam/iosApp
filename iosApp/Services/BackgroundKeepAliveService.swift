@@ -16,6 +16,7 @@ public class BackgroundKeepAliveService: NSObject, AVAudioPlayerDelegate {
     private var silentPlayer: AVAudioPlayer?
     private var isRunning = false
     private let lock = NSRecursiveLock()
+    private let audioQueue = DispatchQueue(label: "com.saigoncoop.qltb.keepAliveAudio", qos: .utility)
 
     private override init() {
         super.init()
@@ -37,78 +38,80 @@ public class BackgroundKeepAliveService: NSObject, AVAudioPlayerDelegate {
     }
 
     public func resumeKeepAliveIfRunning() {
-        guard isRunning else { return }
-        // Không ghi đè AVAudioSession khi EdgeTtsClient đang đọc thông báo (tránh ngắt giọng giữa chừng)
-        if EdgeTtsClient.shared.isCurrentlyPlaying { return }
-        do {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            let running = self.isRunning
+            let player = self.silentPlayer
+            self.lock.unlock()
+            guard running else { return }
+            // Không ghi đè AVAudioSession khi EdgeTtsClient đang đọc thông báo (tránh ngắt giọng giữa chừng)
+            if EdgeTtsClient.shared.isCurrentlyPlaying { return }
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try? session.setActive(true)
-            if silentPlayer?.isPlaying != true {
-                silentPlayer?.play()
+            if player?.isPlaying != true {
+                player?.play()
                 print("[BackgroundKeepAlive] 🟢 Khôi phục âm thanh keep-alive sau gián đoạn")
             }
-        } catch {
-            print("[BackgroundKeepAlive] ❌ Lỗi khôi phục silent player: \(error)")
         }
     }
 
     public func start() {
-        if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in
-                self?.start()
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+
+            guard !self.isRunning || self.silentPlayer?.isPlaying != true else { return }
+
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try? session.setActive(true)
+
+                if self.silentPlayer == nil {
+                    let wavData = self.generateSilentWav()
+                    self.silentPlayer = try AVAudioPlayer(data: wavData)
+                    self.silentPlayer?.delegate = self
+                    self.silentPlayer?.volume = 0.01 // Âm lượng siêu nhỏ với dữ liệu PCM toàn số 0 (hoàn toàn im lặng tuyệt đối)
+                    self.silentPlayer?.numberOfLoops = -1 // Lặp vô hạn
+                    self.silentPlayer?.prepareToPlay()
+                }
+                let ok = self.silentPlayer?.play() ?? false
+                self.isRunning = ok
+                print("[BackgroundKeepAlive] 🟢 Bắt đầu duy trì tiến trình chạy nền 24/7 (Audio Keep-Alive - MixWithOthers): \(ok)")
+            } catch {
+                print("[BackgroundKeepAlive] ❌ Lỗi khởi động silent player: \(error)")
             }
-            return
-        }
-
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard !isRunning || silentPlayer?.isPlaying != true else { return }
-
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try? session.setActive(true)
-
-            if silentPlayer == nil {
-                let wavData = generateSilentWav()
-                silentPlayer = try AVAudioPlayer(data: wavData)
-                silentPlayer?.delegate = self
-                silentPlayer?.volume = 0.01 // Âm lượng siêu nhỏ với dữ liệu PCM toàn số 0 (hoàn toàn im lặng tuyệt đối)
-                silentPlayer?.numberOfLoops = -1 // Lặp vô hạn
-                silentPlayer?.prepareToPlay()
-            }
-            let ok = silentPlayer?.play() ?? false
-            isRunning = ok
-            print("[BackgroundKeepAlive] 🟢 Bắt đầu duy trì tiến trình chạy nền 24/7 (Audio Keep-Alive - MixWithOthers): \(ok)")
-        } catch {
-            print("[BackgroundKeepAlive] ❌ Lỗi khởi động silent player: \(error)")
         }
     }
 
     public func stop() {
-        if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in
-                self?.stop()
-            }
-            return
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+
+            guard self.isRunning else { return }
+
+            self.silentPlayer?.stop()
+            self.silentPlayer = nil
+            self.isRunning = false
+            print("[BackgroundKeepAlive] 🔴 Dừng duy trì tiến trình chạy nền")
         }
-
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard isRunning else { return }
-
-        silentPlayer?.stop()
-        silentPlayer = nil
-        isRunning = false
-        print("[BackgroundKeepAlive] 🔴 Dừng duy trì tiến trình chạy nền")
     }
 
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        if isRunning {
-            silentPlayer?.play()
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            let running = self.isRunning
+            let sp = self.silentPlayer
+            self.lock.unlock()
+            if running {
+                sp?.play()
+            }
         }
     }
 

@@ -570,12 +570,16 @@ public struct SystemNotificationsView: View {
         }
     }
 
+    private static let cachedNotifTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm dd/MM/yyyy"
+        return df
+    }()
+
     private func formatTime(_ ts: Int64) -> String {
         guard ts > 0 else { return "" }
         let date = Date(timeIntervalSince1970: TimeInterval(ts) / 1000.0)
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm dd/MM/yyyy"
-        return df.string(from: date)
+        return Self.cachedNotifTimeFormatter.string(from: date)
     }
 
     // MARK: - PREFERENCES (LƯU TRỮ TRẠNG THÁI ĐÃ ĐỌC & ĐÃ XÓA TRÊN THIẾT BỊ)

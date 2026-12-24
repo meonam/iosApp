@@ -8,7 +8,11 @@ import UserNotifications
 public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     public static let shared = VoiceNotificationHelper()
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private lazy var synthesizer: AVSpeechSynthesizer = {
+        let s = AVSpeechSynthesizer()
+        s.delegate = self
+        return s
+    }()
     private var vietnameseVoice: AVSpeechSynthesisVoice?
 
     // Thời điểm ứng dụng khởi chạy (ms) - Tránh đọc dồn thông báo cũ
@@ -74,14 +78,6 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
     private override init() {
         super.init()
-        synthesizer.delegate = self
-
-        // Khởi tạo giọng tiếng Việt & AudioSession trên luồng nền (không bao giờ block Main Thread khi mở app)
-        audioSessionQueue.async { [weak self] in
-            guard let self = self else { return }
-            let voices = AVSpeechSynthesisVoice.speechVoices()
-            self.vietnameseVoice = voices.first(where: { $0.language == "vi-VN" }) ?? AVSpeechSynthesisVoice(language: "vi-VN")
-        }
 
         sseConfigObserver = NotificationCenter.default.addObserver(
             forName: SseRealtimeClient.didReceiveChangeNotification,

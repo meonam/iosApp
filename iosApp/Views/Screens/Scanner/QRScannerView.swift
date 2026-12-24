@@ -150,6 +150,7 @@ public struct QRScannerView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 24)
+                    .allowsHitTesting(false)
                     .zIndex(100)
                 }
 
@@ -171,13 +172,27 @@ public struct QRScannerView: View {
                 vm.fetchDevices(isRefresh: false)
             }
         }
-        .sheet(isPresented: $showPhotoPicker) {
-            ImagePickerSheet(isPresented: $showPhotoPicker) { img in
-                detectBarcodesFromImage(img)
+        // Gộp 2 .sheet thành 1 trình điều phối đơn lẻ tránh xung đột modal trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showPhotoPicker { return ModalToken("photo") }
+                if showSettings { return ModalToken("settings") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showPhotoPicker = false
+                    showSettings = false
+                }
             }
-        }
-        .sheet(isPresented: $showSettings) {
-            ScannerSettingsView(onBack: { showSettings = false })
+        )) { token in
+            if token.id == "photo" {
+                ImagePickerSheet(isPresented: $showPhotoPicker) { img in
+                    detectBarcodesFromImage(img)
+                }
+            } else {
+                ScannerSettingsView(onBack: { showSettings = false })
+            }
         }
     }
 
@@ -585,28 +600,30 @@ public struct QRScannerView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: item)
     }
 
-    // MARK: - QUÉT MÃ TỪ ẢNH TRONG THƯ VIỆN (VISION FRAMEWORK)
+    // MARK: - QUÉT MÃ TỪ ẢNH TRONG THƯ VIỆN (VISION FRAMEWORK — CHẠY NGOÀI MAIN THREAD)
     private func detectBarcodesFromImage(_ image: UIImage) {
         guard let cgImage = image.cgImage else {
             showToastNotification("❌ Không thể đọc file ảnh")
             return
         }
-        let request = VNDetectBarcodesRequest { req, _ in
-            guard let results = req.results as? [VNBarcodeObservation],
-                  let first = results.first,
-                  let payload = first.payloadStringValue,
-                  !payload.isEmpty else {
-                Task { @MainActor in
-                    self.showToastNotification("Không nhận diện được mã QR/Barcode trong ảnh")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNDetectBarcodesRequest { req, _ in
+                guard let results = req.results as? [VNBarcodeObservation],
+                      let first = results.first,
+                      let payload = first.payloadStringValue,
+                      !payload.isEmpty else {
+                    Task { @MainActor in
+                        self.showToastNotification("Không nhận diện được mã QR/Barcode trong ảnh")
+                    }
+                    return
                 }
-                return
+                Task { @MainActor in
+                    self.handleScannedCode(payload)
+                }
             }
-            Task { @MainActor in
-                self.handleScannedCode(payload)
-            }
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            try? handler.perform([request])
         }
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-        try? handler.perform([request])
     }
 
     // Kiểm tra quyền Camera
@@ -647,77 +664,95 @@ struct CameraPreviewView: UIViewControllerRepresentable {
         uiViewController.updateCameraPosition(position: cameraPosition)
         uiViewController.isProcessing = isProcessing
     }
+
+    static func dismantleUIViewController(_ uiViewController: ScannerViewController, coordinator: ()) {
+        uiViewController.stopCamera()
+    }
 }
 
-// MARK: - SCANNER VIEW CONTROLLER (AVFOUNDATION)
+// MARK: - SCANNER VIEW CONTROLLER (AVFOUNDATION — CẤU HÌNH & DỪNG CAMERA NGOÀI MAIN THREAD)
 class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var captureSession: AVCaptureSession!
     var previewLayer: AVCaptureVideoPreviewLayer!
     var onScanResult: ((String) -> Void)?
     var isProcessing = false
+    private let cameraQueue = DispatchQueue(label: "com.saigoncoop.qltb.qrCamera", qos: .userInitiated)
+    private var lastFlashState: Bool? = nil
+    private var currentPosition: AVCaptureDevice.Position = .back
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black
         captureSession = AVCaptureSession()
+        previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
+        previewLayer.frame = view.layer.bounds
+        previewLayer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(previewLayer)
         setupCamera(position: .back)
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopCamera()
+    }
+
+    deinit {
+        stopCamera()
+    }
+
+    func stopCamera() {
+        guard let session = captureSession else { return }
+        cameraQueue.async {
+            if session.isRunning {
+                session.stopRunning()
+            }
+        }
+    }
+
     func setupCamera(position: AVCaptureDevice.Position) {
-        captureSession.beginConfiguration()
-        captureSession.inputs.forEach { captureSession.removeInput($0) }
-        captureSession.outputs.forEach { captureSession.removeOutput($0) }
-
-        guard let videoCaptureDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
-            captureSession.commitConfiguration()
-            return
+        currentPosition = position
+        let ud = UserDefaults.standard
+        var enabledTypes: [AVMetadataObject.ObjectType] = []
+        if ud.object(forKey: "enableQRCode") as? Bool ?? true { enabledTypes.append(.qr) }
+        if ud.object(forKey: "enableCode128") as? Bool ?? true { enabledTypes.append(.code128) }
+        if ud.object(forKey: "enableCode39") as? Bool ?? true { enabledTypes.append(.code39) }
+        if ud.object(forKey: "enableEAN13") as? Bool ?? true { enabledTypes.append(.ean13) }
+        if ud.object(forKey: "enableEAN8") as? Bool ?? true { enabledTypes.append(.ean8) }
+        if ud.object(forKey: "enableUPCA") as? Bool ?? true { enabledTypes.append(.upce) }
+        if ud.object(forKey: "enableDataMatrix") as? Bool ?? true { enabledTypes.append(.dataMatrix) }
+        if ud.object(forKey: "enablePDF417") as? Bool ?? true { enabledTypes.append(.pdf417) }
+        if enabledTypes.isEmpty {
+            enabledTypes = [.qr, .code128, .code39, .ean13, .ean8, .upce, .dataMatrix, .pdf417]
         }
 
-        guard let videoInput = try? AVCaptureDeviceInput(device: videoCaptureDevice) else {
-            captureSession.commitConfiguration()
-            return
-        }
+        cameraQueue.async { [weak self] in
+            guard let self = self, let session = self.captureSession else { return }
+            session.beginConfiguration()
+            session.inputs.forEach { session.removeInput($0) }
+            session.outputs.forEach { session.removeOutput($0) }
 
-        if captureSession.canAddInput(videoInput) {
-            captureSession.addInput(videoInput)
-        }
-
-        let metadataOutput = AVCaptureMetadataOutput()
-        if captureSession.canAddOutput(metadataOutput) {
-            captureSession.addOutput(metadataOutput)
-            metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
-
-            // Đọc cài đặt định dạng mã từ ScannerSettings
-            var enabledTypes: [AVMetadataObject.ObjectType] = []
-            let ud = UserDefaults.standard
-
-            if ud.object(forKey: "enableQRCode") as? Bool ?? true { enabledTypes.append(.qr) }
-            if ud.object(forKey: "enableCode128") as? Bool ?? true { enabledTypes.append(.code128) }
-            if ud.object(forKey: "enableCode39") as? Bool ?? true { enabledTypes.append(.code39) }
-            if ud.object(forKey: "enableEAN13") as? Bool ?? true { enabledTypes.append(.ean13) }
-            if ud.object(forKey: "enableEAN8") as? Bool ?? true { enabledTypes.append(.ean8) }
-            if ud.object(forKey: "enableUPCA") as? Bool ?? true { enabledTypes.append(.upce) }
-            if ud.object(forKey: "enableDataMatrix") as? Bool ?? true { enabledTypes.append(.dataMatrix) }
-            if ud.object(forKey: "enablePDF417") as? Bool ?? true { enabledTypes.append(.pdf417) }
-
-            if enabledTypes.isEmpty {
-                enabledTypes = [.qr, .code128, .code39, .ean13, .ean8, .upce, .dataMatrix, .pdf417]
+            guard let videoCaptureDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
+                  let videoInput = try? AVCaptureDeviceInput(device: videoCaptureDevice) else {
+                session.commitConfiguration()
+                return
             }
 
-            metadataOutput.metadataObjectTypes = enabledTypes
-        }
+            if session.canAddInput(videoInput) {
+                session.addInput(videoInput)
+            }
 
-        captureSession.commitConfiguration()
+            let metadataOutput = AVCaptureMetadataOutput()
+            if session.canAddOutput(metadataOutput) {
+                session.addOutput(metadataOutput)
+                metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+                let supported = enabledTypes.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
+                metadataOutput.metadataObjectTypes = supported.isEmpty ? metadataOutput.availableMetadataObjectTypes : supported
+            }
 
-        if previewLayer == nil {
-            previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
-            previewLayer.frame = view.layer.bounds
-            previewLayer.videoGravity = .resizeAspectFill
-            view.layer.addSublayer(previewLayer)
-        }
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.startRunning()
+            session.commitConfiguration()
+            if !session.isRunning {
+                session.startRunning()
+            }
         }
     }
 
@@ -739,17 +774,19 @@ class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDel
     }
 
     func updateFlash(isFlashOn: Bool) {
-        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-        try? device.lockForConfiguration()
-        device.torchMode = isFlashOn ? .on : .off
-        device.unlockForConfiguration()
+        guard lastFlashState != isFlashOn else { return }
+        lastFlashState = isFlashOn
+        cameraQueue.async {
+            guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
+            try? device.lockForConfiguration()
+            device.torchMode = isFlashOn ? .on : .off
+            device.unlockForConfiguration()
+        }
     }
 
     func updateCameraPosition(position: AVCaptureDevice.Position) {
-        guard let currentInput = captureSession?.inputs.first as? AVCaptureDeviceInput else { return }
-        if currentInput.device.position != position {
-            setupCamera(position: position)
-        }
+        guard currentPosition != position else { return }
+        setupCamera(position: position)
     }
 }
 
@@ -758,7 +795,8 @@ struct ScannerOverlayView: View {
     let isProcessing: Bool
     var batchCount: Int? = nil
 
-    @State private var scanLineOffset: CGFloat = -130
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isLaserAnimating: Bool = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -788,7 +826,7 @@ struct ScannerOverlayView: View {
                     .stroke(Color.appPrimaryPink, lineWidth: 4)
                     .frame(width: 260, height: 260)
 
-                // Tia Laser chạy quét
+                // Tia Laser chạy quét (scoped animation, tự dừng khi tắt màn hình / nền)
                 if !isProcessing {
                     Rectangle()
                         .fill(
@@ -799,11 +837,12 @@ struct ScannerOverlayView: View {
                             )
                         )
                         .frame(width: 260, height: 3)
-                        .offset(y: scanLineOffset)
-                        .onAppear {
-                            withAnimation(Animation.linear(duration: 2.0).repeatForever(autoreverses: true)) {
-                                scanLineOffset = 130
-                            }
+                        .offset(y: isLaserAnimating ? 130 : -130)
+                        .animation(isLaserAnimating ? .linear(duration: 2.0).repeatForever(autoreverses: true) : nil, value: isLaserAnimating)
+                        .onAppear { isLaserAnimating = (scenePhase == .active) }
+                        .onDisappear { isLaserAnimating = false }
+                        .onChange(of: scenePhase) { phase in
+                            isLaserAnimating = (phase == .active)
                         }
                 } else {
                     ProgressView()

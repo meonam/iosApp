@@ -186,39 +186,53 @@ public struct StaffSupportView: View {
                 supportVM.fetchTicketsSilently()
             }
         }
-        .sheet(isPresented: $showingCreateSheet) {
-            CreateTicketSheetView(
-                supportVM: supportVM,
-                authViewModel: authViewModel,
-                onSuccess: {
-                    supportVM.fetchTickets()
+        // Gộp 2 .sheet thành 1 trình điều phối đơn lẻ tránh kẹt UIPresentationController trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showingCreateSheet { return ModalToken("create") }
+                if let t = selectedTrackingTicket { return ModalToken("track:\(t.id)") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
                     showingCreateSheet = false
-                },
-                onCancel: {
-                    showingCreateSheet = false
+                    selectedTrackingTicket = nil
                 }
-            )
+            }
+        )) { token in
+            if token.id == "create" {
+                CreateTicketSheetView(
+                    supportVM: supportVM,
+                    authViewModel: authViewModel,
+                    onSuccess: {
+                        supportVM.fetchTickets()
+                        showingCreateSheet = false
+                    },
+                    onCancel: {
+                        showingCreateSheet = false
+                    }
+                )
+            } else if let ticket = selectedTrackingTicket {
+                LiveTrackingMapView(
+                    ticket: ticket,
+                    viewModel: supportVM,
+                    onDismiss: { selectedTrackingTicket = nil },
+                    onSelfResolved: {
+                        selectedTrackingTicket = nil
+                        supportVM.fetchTickets()
+                    },
+                    onTechResolve: {
+                        selectedTrackingTicket = nil
+                        supportVM.fetchTickets()
+                    }
+                )
+            }
         }
         .fullScreenCover(item: $selectedTicketForChat) { ticket in
             TicketChatDetailView(
                 viewModel: supportVM,
                 ticket: ticket,
                 onBack: { selectedTicketForChat = nil }
-            )
-        }
-        .sheet(item: $selectedTrackingTicket) { ticket in
-            LiveTrackingMapView(
-                ticket: ticket,
-                viewModel: supportVM,
-                onDismiss: { selectedTrackingTicket = nil },
-                onSelfResolved: {
-                    selectedTrackingTicket = nil
-                    supportVM.fetchTickets()
-                },
-                onTechResolve: {
-                    selectedTrackingTicket = nil
-                    supportVM.fetchTickets()
-                }
             )
         }
     }
@@ -605,51 +619,104 @@ public struct CreateTicketSheetView: View {
                     }
                 }
             )
-            .sheet(isPresented: $showCameraPicker) {
-                ChatCameraPicker { img in
-                    if pendingImages.count + pendingDocs.count < 5 {
-                        pendingImages.append(img)
+            // Gộp 4 .sheet trong CreateTicketSheetView vào 1 trình điều phối đơn lẻ tránh treo iOS 18/26
+            .sheet(item: Binding<ModalToken?>(
+                get: {
+                    if showCameraPicker { return ModalToken("camera") }
+                    if showImagePicker { return ModalToken("image") }
+                    if showDocPicker { return ModalToken("docPicker") }
+                    if let d = previewDocAttachment { return ModalToken("previewDoc:\(d.id)") }
+                    return nil
+                },
+                set: { newVal in
+                    if newVal == nil {
+                        showCameraPicker = false
+                        showImagePicker = false
+                        showDocPicker = false
+                        previewDocAttachment = nil
                     }
                 }
-            }
-            .sheet(isPresented: $showImagePicker) {
-                ChatImagePicker(maxSelection: max(1, 5 - (pendingImages.count + pendingDocs.count))) { images in
-                    for img in images {
+            )) { token in
+                switch token.id {
+                case "camera":
+                    ChatCameraPicker { img in
                         if pendingImages.count + pendingDocs.count < 5 {
                             pendingImages.append(img)
                         }
                     }
-                }
-            }
-            .sheet(isPresented: $showDocPicker) {
-                ChatDocumentPicker { urls in
-                    Task {
-                        for url in urls {
-                            let fileName = url.lastPathComponent
-                            let ext = url.pathExtension.lowercased()
-                            let data: Data? = await Task.detached(priority: .userInitiated) {
-                                guard url.startAccessingSecurityScopedResource() else { return nil }
-                                defer { url.stopAccessingSecurityScopedResource() }
-                                return try? Data(contentsOf: url)
-                            }.value
-                            if let data = data {
-                                if ["png", "jpg", "jpeg", "webp", "bmp", "heic"].contains(ext), let uiImg = UIImage(data: data) {
-                                    if pendingImages.count + pendingDocs.count < 5 {
-                                        pendingImages.append(uiImg)
-                                    }
-                                } else {
-                                    let attachment = ChatPendingAttachment(
-                                        data: data,
-                                        fileName: fileName,
-                                        fileSize: Int64(data.count),
-                                        type: ext.isEmpty ? "file" : ext
-                                    )
-                                    if pendingImages.count + pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
-                                        pendingDocs.append(attachment)
+                case "image":
+                    ChatImagePicker(maxSelection: max(1, 5 - (pendingImages.count + pendingDocs.count))) { images in
+                        for img in images {
+                            if pendingImages.count + pendingDocs.count < 5 {
+                                pendingImages.append(img)
+                            }
+                        }
+                    }
+                case "docPicker":
+                    ChatDocumentPicker { urls in
+                        Task {
+                            for url in urls {
+                                let fileName = url.lastPathComponent
+                                let ext = url.pathExtension.lowercased()
+                                let data: Data? = await Task.detached(priority: .userInitiated) {
+                                    guard url.startAccessingSecurityScopedResource() else { return nil }
+                                    defer { url.stopAccessingSecurityScopedResource() }
+                                    return try? Data(contentsOf: url)
+                                }.value
+                                if let data = data {
+                                    if ["png", "jpg", "jpeg", "webp", "bmp", "heic"].contains(ext), let uiImg = UIImage(data: data) {
+                                        if pendingImages.count + pendingDocs.count < 5 {
+                                            pendingImages.append(uiImg)
+                                        }
+                                    } else {
+                                        let attachment = ChatPendingAttachment(
+                                            data: data,
+                                            fileName: fileName,
+                                            fileSize: Int64(data.count),
+                                            type: ext.isEmpty ? "file" : ext
+                                        )
+                                        if pendingImages.count + pendingDocs.count < 5 && !pendingDocs.contains(where: { $0.fileName == attachment.fileName }) {
+                                            pendingDocs.append(attachment)
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                default:
+                    if let doc = previewDocAttachment {
+                        NavigationView {
+                            VStack(spacing: 16) {
+                                Image(systemName: "doc.text.fill")
+                                    .font(.system(size: 48))
+                                    .foregroundColor(Color.appSecondaryDarkBlue)
+                                Text(doc.fileName)
+                                    .font(.system(size: 16, weight: .bold))
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal)
+                                Text("Dung lượng: \(max(1, doc.fileSize / 1024)) KB")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.secondary)
+                                if let textPreview = String(data: doc.data.prefix(8192), encoding: .utf8),
+                                   ["txt", "log", "json", "csv", "xml", "html", "htm"].contains(doc.type.lowercased()) {
+                                    ScrollView {
+                                        Text(textPreview)
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding()
+                                    }
+                                    .background(Color(.secondarySystemBackground))
+                                    .cornerRadius(10)
+                                    .padding(.horizontal)
+                                }
+                                Spacer()
+                            }
+                            .padding(.top, 24)
+                            .navigationTitle("Xem tệp đính kèm")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .navigationBarItems(trailing: Button("Đóng") { previewDocAttachment = nil })
+                        }
+                        .navigationViewStyle(.stack)
                     }
                 }
             }
@@ -671,39 +738,6 @@ public struct CreateTicketSheetView: View {
                                 .padding(20)
                         }
                     }
-                }
-            }
-            .sheet(item: $previewDocAttachment) { doc in
-                NavigationView {
-                    VStack(spacing: 16) {
-                        Image(systemName: "doc.text.fill")
-                            .font(.system(size: 48))
-                            .foregroundColor(Color.appSecondaryDarkBlue)
-                        Text(doc.fileName)
-                            .font(.system(size: 16, weight: .bold))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                        Text("Dung lượng: \(max(1, doc.fileSize / 1024)) KB")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                        if let textPreview = String(data: doc.data.prefix(8192), encoding: .utf8),
-                           ["txt", "log", "json", "csv", "xml", "html", "htm"].contains(doc.type.lowercased()) {
-                            ScrollView {
-                                Text(textPreview)
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding()
-                            }
-                            .background(Color(.secondarySystemBackground))
-                            .cornerRadius(10)
-                            .padding(.horizontal)
-                        }
-                        Spacer()
-                    }
-                    .padding(.top, 24)
-                    .navigationTitle("Xem tệp đính kèm")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .navigationBarItems(trailing: Button("Đóng") { previewDocAttachment = nil })
                 }
             }
             .overlay {

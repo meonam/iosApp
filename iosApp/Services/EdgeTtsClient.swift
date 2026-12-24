@@ -35,6 +35,8 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     // Hàng đợi tuần tự cho speak() để 2 câu thông báo không cắt ngang nhau giữa chừng
     private var speechQueue: [(text: String, fallback: String?, voice: String)] = []
     private var isProcessingQueue: Bool = false
+    // Hàng đợi audio chuyên dụng ngoài Main Thread để tuyệt đối không chặn UI khi gọi XPC mediaserverd trên iOS 18/26
+    private let audioQueue = DispatchQueue(label: "com.saigoncoop.qltb.edgeTtsAudio", qos: .userInitiated)
 
     public var isCurrentlyPlaying: Bool {
         playerLock.lock()
@@ -44,7 +46,9 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
     private override init() {
         super.init()
-        clearTtsCache()
+        audioQueue.async { [weak self] in
+            self?.clearTtsCache()
+        }
     }
 
     public func clearTtsCache() {
@@ -89,9 +93,10 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             IncomingCallManager.shared.isCallPresented
     }
 
-    // Khôi phục AudioSession cho các app nền khác (YouTube, Spotify...) ngay khi dứt giọng đọc
+    // Khôi phục AudioSession cho các app nền khác (YouTube, Spotify...) ngay khi dứt giọng đọc — chạy ngoài Main Thread
     public func restoreNormalAudioSession() {
-        DispatchQueue.main.async {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
             // TUYỆT ĐỐI không chạm AudioSession khi đang có cuộc gọi WebRTC (tránh ngắt micro)
             if self.isVoiceCallActive() { return }
             let session = AVAudioSession.sharedInstance()
@@ -143,7 +148,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         return nil
     }
 
-    // MARK: - 1. PHÁT TỆP ÂM THANH GỐC VTV ĐÓNG GÓI SẴN TRONG BUNDLE
+    // MARK: - 1. PHÁT TỆP ÂM THANH GỐC VTV ĐÓNG GÓI SẴN TRONG BUNDLE (CHẠY NGOÀI MAIN THREAD)
     @discardableResult
     public func playBundledAudio(named name: String) -> Bool {
         guard let finalUrl = getBundledAudioUrl(named: name) else {
@@ -151,40 +156,37 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             return false
         }
 
-        if !Thread.isMainThread {
-            DispatchQueue.main.async {
-                self.playBundledAudio(named: name)
-            }
-            return true
-        }
-
         if isVoiceCallActive() {
             print("[EdgeTtsClient] 📞 Đang có cuộc gọi WebRTC -> bỏ qua phát giọng thông báo để bảo vệ micro.")
             return false
         }
 
-        playerLock.lock()
-        defer { playerLock.unlock() }
-
-        do {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            if self.isVoiceCallActive() { return }
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
             try? session.setActive(true)
 
-            audioPlayer?.stop()
-            audioPlayer = nil
-            audioPlayer = try AVAudioPlayer(contentsOf: finalUrl)
-            audioPlayer?.delegate = self
-            audioPlayer?.volume = 1.0
-            audioPlayer?.numberOfLoops = 0
-            audioPlayer?.prepareToPlay()
-            let started = audioPlayer?.play() ?? false
-            print("[EdgeTtsClient] 🎙️ ĐANG PHÁT GIỌNG GỐC VTV CHUẨN: '\(name).mp3' - Bắt đầu: \(started)")
-            return started
-        } catch {
-            print("[EdgeTtsClient] ❌ Lỗi phát tệp âm thanh gốc: \(error)")
-            return false
+            do {
+                let player = try AVAudioPlayer(contentsOf: finalUrl)
+                player.delegate = self
+                player.volume = 1.0
+                player.numberOfLoops = 0
+                player.prepareToPlay()
+
+                self.playerLock.lock()
+                self.audioPlayer?.stop()
+                self.audioPlayer = player
+                self.playerLock.unlock()
+
+                let started = player.play()
+                print("[EdgeTtsClient] 🎙️ ĐANG PHÁT GIỌNG GỐC VTV CHUẨN: '\(name).mp3' - Bắt đầu: \(started)")
+            } catch {
+                print("[EdgeTtsClient] ❌ Lỗi phát tệp âm thanh gốc: \(error)")
+            }
         }
+        return true
     }
 
     // MARK: - 2. TỔNG HỢP QUA SERVER BACKEND HOẶC MICROSOFT EDGE TTS (GIỌNG NỮ BTV VTV vi-VN-HoaiMyNeural)
@@ -417,10 +419,10 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — KHÔNG BAO GIỜ CẮT NGANG GIỮA CHỪNG)
+    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — CHẠY NGOÀI MAIN THREAD)
     public func playAudioFileSuspend(url: URL) async {
         await withCheckedContinuation { continuation in
-            DispatchQueue.main.async {
+            self.audioQueue.async {
                 self.playerLock.lock()
                 self.currentPlaybackToken &+= 1
                 let myToken = self.currentPlaybackToken
@@ -448,8 +450,6 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                     try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
                     try? session.setActive(true)
 
-                    self.audioPlayer?.stop()
-                    self.audioPlayer = nil
                     let player: AVAudioPlayer
                     if let p = try? AVAudioPlayer(contentsOf: url) {
                         player = p
@@ -462,11 +462,16 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                     player.numberOfLoops = 0
                     player.prepareToPlay()
                     let duration = player.duration
+
+                    self.playerLock.lock()
+                    self.audioPlayer?.stop()
                     self.audioPlayer = player
+                    self.playerLock.unlock()
+
                     if player.play() {
                         // Safety timeout gắn theo myToken và chỉ kích hoạt nếu player đã thực sự dừng (không bao giờ cắt ngang VBR MP3 đang đọc!)
                         let safetyDelay = max(duration + 4.0, 12.0)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + safetyDelay) {
+                        self.audioQueue.asyncAfter(deadline: .now() + safetyDelay) {
                             self.playerLock.lock()
                             guard self.currentPlaybackToken == myToken, self.playbackContinuation != nil else {
                                 self.playerLock.unlock()
@@ -475,7 +480,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                             if self.audioPlayer?.isPlaying == true {
                                 // Nếu player vẫn đang phát thực sự -> gia hạn thêm, tuyệt đối không ngắt
                                 self.playerLock.unlock()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+                                self.audioQueue.asyncAfter(deadline: .now() + 5.0) {
                                     self.playerLock.lock()
                                     if self.currentPlaybackToken == myToken, self.playbackContinuation != nil, self.audioPlayer?.isPlaying != true {
                                         let cont = self.playbackContinuation
@@ -737,25 +742,21 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     }
 
     public func stop() {
-        if !Thread.isMainThread {
-            DispatchQueue.main.async {
-                self.stop()
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.playerLock.lock()
+            self.audioPlayer?.stop()
+            self.audioPlayer = nil
+            let cont = self.playbackContinuation
+            self.playbackContinuation = nil
+            self.playerLock.unlock()
+
+            cont?.resume()
+
+            if self.fallbackSynthesizer?.isSpeaking == true {
+                self.fallbackSynthesizer?.stopSpeaking(at: .immediate)
             }
-            return
+            self.restoreNormalAudioSession()
         }
-
-        playerLock.lock()
-        audioPlayer?.stop()
-        audioPlayer = nil
-        let cont = playbackContinuation
-        playbackContinuation = nil
-        playerLock.unlock()
-
-        cont?.resume()
-
-        if fallbackSynthesizer?.isSpeaking == true {
-            fallbackSynthesizer?.stopSpeaking(at: .immediate)
-        }
-        restoreNormalAudioSession()
     }
 }

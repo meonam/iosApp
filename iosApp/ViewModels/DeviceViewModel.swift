@@ -87,8 +87,16 @@ public class DeviceViewModel: ObservableObject {
         self.errorMessage = nil
     }
 
+    // Cache filteredDevices tránh lọc & sắp xếp 4 lần mỗi frame SwiftUI
+    private var filteredCacheKey: String = ""
+    private var filteredCacheValue: [ThietBi] = []
+
     // Filtered devices with client-side sort & filter (Đồng bộ chuẩn 100% tất cả nền tảng)
     public var filteredDevices: [ThietBi] {
+        let key = "\(rawDevices.count)|\(rawDevices.first?.id ?? "")|\(rawDevices.last?.id ?? "")|\(searchQuery)|\(selectedStatusFilter)|\(selectedUnitFilter)|\(selectedDeptFilter)|\(filterType)|\(sortOption.rawValue)|\(managedDeviceDeptTokens.count)|\(selfDeptAliases.count)|\(user.email)|\(user.role)"
+        if key == filteredCacheKey {
+            return filteredCacheValue
+        }
         let r = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let d = user.departmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
@@ -215,6 +223,8 @@ public class DeviceViewModel: ObservableObject {
             }
         }
 
+        filteredCacheKey = key
+        filteredCacheValue = filtered
         return filtered
     }
 

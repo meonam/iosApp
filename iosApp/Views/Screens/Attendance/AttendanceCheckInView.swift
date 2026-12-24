@@ -134,17 +134,30 @@ public struct AttendanceCheckInView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .sheet(isPresented: $showGpsDetailSheet) {
-            gpsDetailSheetView
-        }
-        .sheet(isPresented: $showNoteSheet) {
-            noteEditorSheetView
-        }
-        .sheet(isPresented: $showEarlyCheckoutSheet) {
-            earlyCheckoutWarningSheetView
-        }
-        .sheet(isPresented: $showDeviceChangeSheet) {
-            deviceChangeRequestSheetView
+        // Gộp toàn bộ 4 .sheet vào 1 trình điều phối đơn lẻ (tránh xung đột UIPresentationController gây treo cảm ứng iOS 18/26)
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showGpsDetailSheet { return ModalToken("gps") }
+                if showNoteSheet { return ModalToken("note") }
+                if showEarlyCheckoutSheet { return ModalToken("early") }
+                if showDeviceChangeSheet { return ModalToken("device") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showGpsDetailSheet = false
+                    showNoteSheet = false
+                    showEarlyCheckoutSheet = false
+                    showDeviceChangeSheet = false
+                }
+            }
+        )) { sheetToken in
+            switch sheetToken.id {
+            case "gps": gpsDetailSheetView
+            case "note": noteEditorSheetView
+            case "early": earlyCheckoutWarningSheetView
+            default: deviceChangeRequestSheetView
+            }
         }
         .fullScreenCover(isPresented: $viewModel.showOnsiteNavMap) {
             OnsiteNavigationMapSheet(viewModel: viewModel)
@@ -160,21 +173,23 @@ public struct AttendanceCheckInView: View {
         }
         .onAppear {
             viewModel.loadInitialData()
-            isPulsing = true
+            isPulsing = (scenePhase == .active)
         }
         .onDisappear {
             isPulsing = false
         }
         .onChange(of: scenePhase) { newPhase in
-            if newPhase == .background {
-                wasInBackground = true
+            if newPhase == .background || newPhase == .inactive {
+                if newPhase == .background { wasInBackground = true }
                 isPulsing = false
-            } else if newPhase == .active && wasInBackground {
-                wasInBackground = false
+            } else if newPhase == .active {
                 isPulsing = true
-                // Giãn nhịp 0.4s sau khung chuyển cảnh rồi mới làm mới GPS để tránh khựng/đơ cảm ứng lúc mở lại app
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    viewModel.refreshLocation()
+                if wasInBackground {
+                    wasInBackground = false
+                    // Giãn nhịp 0.4s sau khung chuyển cảnh rồi mới làm mới GPS để tránh khựng/đơ cảm ứng lúc mở lại app
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        viewModel.refreshLocation()
+                    }
                 }
             }
         }
@@ -2970,59 +2985,72 @@ private struct OnsiteNavMKMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
-        map.removeOverlays(map.overlays)
-        map.removeAnnotations(map.annotations.filter { !($0 is MKUserLocation) })
+        // Chỉ xóa & vẽ lại overlays/pins khi dữ liệu tuyến thực sự thay đổi (tránh giật/treo MapKit Metal trên iOS 18/26)
+        let dataKey = "\(routeCoords.count)|\(liveTrail.count)|\(isReturning)|\(hubCoord?.latitude ?? 0),\(hubCoord?.longitude ?? 0)|\(destCoord?.latitude ?? 0),\(destCoord?.longitude ?? 0)|\(hubTitle)|\(destTitle)"
+        if context.coordinator.lastRenderKey != dataKey {
+            context.coordinator.lastRenderKey = dataKey
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations.filter { !($0 is MKUserLocation) })
 
-        if routeCoords.count >= 2 {
-            let poly = OnsiteNavPolyline(coordinates: routeCoords, count: routeCoords.count)
-            poly.isBreadcrumb = false
-            poly.isReturnMode = isReturning
-            map.addOverlay(poly)
-        }
-        if liveTrail.count >= 2 {
-            let trail = OnsiteNavPolyline(coordinates: liveTrail, count: liveTrail.count)
-            trail.isBreadcrumb = true
-            trail.isReturnMode = isReturning
-            map.addOverlay(trail)
-        }
+            if routeCoords.count >= 2 {
+                let poly = OnsiteNavPolyline(coordinates: routeCoords, count: routeCoords.count)
+                poly.isBreadcrumb = false
+                poly.isReturnMode = isReturning
+                map.addOverlay(poly)
+            }
+            if liveTrail.count >= 2 {
+                let trail = OnsiteNavPolyline(coordinates: liveTrail, count: liveTrail.count)
+                trail.isBreadcrumb = true
+                trail.isReturnMode = isReturning
+                map.addOverlay(trail)
+            }
 
-        if let h = hubCoord {
-            let ann = MKPointAnnotation()
-            ann.coordinate = h
-            ann.title = "Hub: \(hubTitle)"
-            map.addAnnotation(ann)
-        }
-        if let d = destCoord {
-            let ann = MKPointAnnotation()
-            ann.coordinate = d
-            ann.title = "Onsite: \(destTitle)"
-            map.addAnnotation(ann)
+            if let h = hubCoord {
+                let ann = MKPointAnnotation()
+                ann.coordinate = h
+                ann.title = "Hub: \(hubTitle)"
+                map.addAnnotation(ann)
+            }
+            if let d = destCoord {
+                let ann = MKPointAnnotation()
+                ann.coordinate = d
+                ann.title = "Onsite: \(destTitle)"
+                map.addAnnotation(ann)
+            }
         }
 
         if isFollowMe {
-            if map.userTrackingMode != .followWithHeading {
-                map.setUserTrackingMode(.followWithHeading, animated: true)
-            }
-        } else if context.coordinator.lastFitTrigger != fitTrigger {
-            context.coordinator.lastFitTrigger = fitTrigger
-            map.setUserTrackingMode(.none, animated: false)
-            var pts: [CLLocationCoordinate2D] = routeCoords
-            if let u = userCoord, u.latitude != 0 { pts.append(u) }
-            if let h = hubCoord { pts.append(h) }
-            if let d = destCoord { pts.append(d) }
-            if !pts.isEmpty {
-                var rect = MKMapRect.null
-                for c in pts {
-                    let mp = MKMapPoint(c)
-                    rect = rect.union(MKMapRect(x: mp.x, y: mp.y, width: 1, height: 1))
+            if context.coordinator.lastFollowMe != true {
+                context.coordinator.lastFollowMe = true
+                if map.userTrackingMode != .followWithHeading {
+                    map.setUserTrackingMode(.followWithHeading, animated: true)
                 }
-                map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 150, left: 40, bottom: 230, right: 40), animated: true)
+            }
+        } else {
+            context.coordinator.lastFollowMe = false
+            if context.coordinator.lastFitTrigger != fitTrigger {
+                context.coordinator.lastFitTrigger = fitTrigger
+                map.setUserTrackingMode(.none, animated: false)
+                var pts: [CLLocationCoordinate2D] = routeCoords
+                if let u = userCoord, u.latitude != 0 { pts.append(u) }
+                if let h = hubCoord { pts.append(h) }
+                if let d = destCoord { pts.append(d) }
+                if !pts.isEmpty {
+                    var rect = MKMapRect.null
+                    for c in pts {
+                        let mp = MKMapPoint(c)
+                        rect = rect.union(MKMapRect(x: mp.x, y: mp.y, width: 1, height: 1))
+                    }
+                    map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 150, left: 40, bottom: 230, right: 40), animated: true)
+                }
             }
         }
     }
 
     class Coordinator: NSObject, MKMapViewDelegate {
         var lastFitTrigger: Int = 0
+        var lastRenderKey: String = ""
+        var lastFollowMe: Bool = false
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let poly = overlay as? OnsiteNavPolyline {
                 let r = MKPolylineRenderer(polyline: poly)

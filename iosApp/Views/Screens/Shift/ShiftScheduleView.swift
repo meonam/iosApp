@@ -156,39 +156,52 @@ public struct ShiftScheduleView: View {
                 }
             }
         }
-        // Sheet duyệt OT nhanh
-        .sheet(isPresented: $showingOtApprovalSheet) {
-            let activeMonth = viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? {
-                let df = DateFormatter()
-                df.dateFormat = "yyyy-MM"
-                return df.string(from: Date())
-            }()
-            OvertimeQuickApprovalSheet(
-                companyId: viewModel.companyId,
-                idToken: viewModel.freshIdToken,
-                initialMonth: activeMonth,
-                onDecisionSuccess: {
-                    viewModel.loadApprovedOtBadges()
+        // Gộp toàn bộ 5 .sheet vào 1 trình điều phối đơn lẻ tránh treo cảm ứng UIPresentationController trên iOS 18/26
+        .sheet(item: Binding<ModalToken?>(
+            get: {
+                if showingOtApprovalSheet { return ModalToken("ot") }
+                if showingEditSheet { return ModalToken("edit") }
+                if showingAddKtvSheet { return ModalToken("addKtv") }
+                if showingQuickAssignSheet { return ModalToken("quickAssign") }
+                if showingShareSheet { return ModalToken("share") }
+                return nil
+            },
+            set: { newVal in
+                if newVal == nil {
+                    showingOtApprovalSheet = false
+                    showingEditSheet = false
+                    showingAddKtvSheet = false
+                    showingQuickAssignSheet = false
+                    showingShareSheet = false
                 }
-            )
-        }
-        // Sheet sửa ca của 1 ô
-        .sheet(isPresented: $showingEditSheet) {
-            if let cell = selectedCell {
-                editShiftCellSheet(cell: cell)
             }
-        }
-        // Sheet thêm KTV mới
-        .sheet(isPresented: $showingAddKtvSheet) {
-            addKtvSheetView
-        }
-        // Sheet gán ca nhanh
-        .sheet(isPresented: $showingQuickAssignSheet) {
-            quickAssignSheetView
-        }
-        // Sheet chia sẻ / xuất Excel/CSV
-        .sheet(isPresented: $showingShareSheet) {
-            ActivityViewController(activityItems: [shareText])
+        )) { token in
+            switch token.id {
+            case "ot":
+                let activeMonth = viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? {
+                    let df = DateFormatter()
+                    df.dateFormat = "yyyy-MM"
+                    return df.string(from: Date())
+                }()
+                OvertimeQuickApprovalSheet(
+                    companyId: viewModel.companyId,
+                    idToken: viewModel.freshIdToken,
+                    initialMonth: activeMonth,
+                    onDecisionSuccess: {
+                        viewModel.loadApprovedOtBadges()
+                    }
+                )
+            case "edit":
+                if let cell = selectedCell {
+                    editShiftCellSheet(cell: cell)
+                }
+            case "addKtv":
+                addKtvSheetView
+            case "quickAssign":
+                quickAssignSheetView
+            default:
+                ActivityViewController(activityItems: [shareText])
+            }
         }
         // Alert xác nhận sao chép tuần trước
         .alert("Sao chép phân ca tuần trước?", isPresented: $showingConfirmCopyAlert) {

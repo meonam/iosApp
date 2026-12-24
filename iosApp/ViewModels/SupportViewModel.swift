@@ -622,7 +622,8 @@ public class SupportViewModel: ObservableObject {
                         let parts = col.components(separatedBy: "/")
                         if let idx = parts.firstIndex(where: { $0.lowercased() == "support_tickets" }), idx + 1 < parts.count {
                             let tid = parts[idx + 1]
-                            if !tid.isEmpty {
+                            // CHỈ tải tin nhắn khi đúng ticket đang mở xem (tránh nạp & ghi đè messages của phiếu khác)
+                            if !tid.isEmpty && self.currentTicket?.id == tid {
                                 self.fetchMessages(for: tid)
                             }
                         }
@@ -915,6 +916,25 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
+    /// Chuẩn hóa mã cụm tốc độ cao O(1) không dùng Regex (tránh biên dịch 3.000+ NSRegularExpression trên Main Thread)
+    private static func fastNormCluster(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        let lower = s.lowercased()
+        let prefixes = ["khu vực", "khu vuc", "cluster", "cụm", "cum", "vùng", "vung", "kv"]
+        for p in prefixes {
+            if lower.hasPrefix(p) {
+                s = String(s.dropFirst(p.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                while let first = s.first, first == ":" || first == "-" || first == "_" {
+                    s.removeFirst()
+                }
+                s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        return s.uppercased()
+    }
+
     // MARK: - SCOPED TICKETS FILTERING (ĐỒNG BỘ 1:1 VỚI isTicketVisible TRONG ADMINSUPPORTVIEWMODEL.KT)
     public var scopedTickets: [SupportTicket] {
         let cleanEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -925,6 +945,9 @@ public class SupportViewModel: ObservableObject {
         if user.isAdmin || user.isSuperAdmin || user.isHelpDesk {
             return rawTickets
         }
+
+        let myCluster = Self.fastNormCluster(user.maKhuVuc)
+        let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
 
         return rawTickets.filter { ticket in
             let tCreator = ticket.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -953,19 +976,9 @@ public class SupportViewModel: ObservableObject {
             // 3b. KTV địa bàn / Trưởng cụm:
             // - Trưởng cụm: thấy toàn bộ phiếu thuộc Cụm cha & các nhóm con của mình để điều phối thủ công
             // - KTV thường: thấy ticket điều phối về Cụm/Nhóm con của mình (khớp chính xác === theo từng token, khi chưa chỉ định cá nhân)
-            func normCluster(_ raw: String) -> String {
-                let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                let cleaned = s.replacingOccurrences(
-                    of: "^(cụm|cum|khu vực|khu vuc|kv|cluster|vùng|vung)\\s*[:\\-_]?\\s*",
-                    with: "",
-                    options: [.regularExpression, .caseInsensitive]
-                )
-                return cleaned.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            }
-            let tClusterTokens = ticket.assignedCluster.components(separatedBy: ",").map { normCluster($0) }.filter { !$0.isEmpty }
+            let tClusterTokens: [String] = ticket.assignedCluster.isEmpty ? [] :
+                ticket.assignedCluster.components(separatedBy: ",").map { Self.fastNormCluster($0) }.filter { !$0.isEmpty }
             if user.isTechnician || user.isClusterLeader {
-                let myCluster = normCluster(user.maKhuVuc)
-                let myParent = myCluster.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? myCluster
                 if user.isClusterLeader && !myParent.isEmpty && !tClusterTokens.isEmpty {
                     if tClusterTokens.contains(where: { tok in
                         let tp = tok.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? tok
@@ -1175,13 +1188,22 @@ public class SupportViewModel: ObservableObject {
     // MARK: - FILTERED TICKETS BY STATUS, CHANNEL & SEARCH
     public var filteredTickets: [SupportTicket] { resolveDerivedCache().filtered }
 
-    // MARK: - DATE GROUPING HELPER (ĐỒNG BỘ GROUPED BY "Hôm nay", "Hôm qua", "dd/MM/yyyy")
+    // MARK: - DATE GROUPING HELPER (ĐƯỢC CACHE THEO KEY ĐỂ KHÔNG TÍNH LẠI MỖI FRAME SWIFTUI)
+    private var groupedTicketsCacheKey: String = ""
+    private var groupedTicketsCacheValue: [(dateGroup: String, tickets: [SupportTicket])] = []
+
     public func groupedTicketsByDate() -> [(dateGroup: String, tickets: [SupportTicket])] {
+        let items = filteredTickets
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
+        let cacheKey = "\(ticketsRevision)|\(items.count)|\(items.first?.id ?? "")|\(items.last?.id ?? "")|\(Int(today.timeIntervalSince1970))"
+        if cacheKey == groupedTicketsCacheKey {
+            return groupedTicketsCacheValue
+        }
+
         let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
 
-        let grouped = Dictionary(grouping: filteredTickets) { ticket -> String in
+        let grouped = Dictionary(grouping: items) { ticket -> String in
             let tDate = Date(timeIntervalSince1970: Double(ticket.effectiveSortTime) / 1000.0)
             let startOfTDate = cal.startOfDay(for: tDate)
 
@@ -1205,10 +1227,13 @@ public class SupportViewModel: ObservableObject {
             return t1 > t2
         }
 
-        return sortedKeys.map { key in
+        let result = sortedKeys.map { key in
             let sortedInGroup = (grouped[key] ?? []).sorted { $0.createdAt > $1.createdAt }
             return (dateGroup: key, tickets: sortedInGroup)
         }
+        groupedTicketsCacheKey = cacheKey
+        groupedTicketsCacheValue = result
+        return result
     }
 
     // MARK: - REAL-TIME TICKET AUTO POLLING (TỐI ƯU HÓA TIẾT KIỆM BỘ ĐỌC & PIN)

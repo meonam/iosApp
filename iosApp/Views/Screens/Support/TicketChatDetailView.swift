@@ -18,6 +18,7 @@ public enum ActiveChatSheet: Identifiable {
     case imagePicker
     case documentPicker
     case objectiveExclusion
+    case emailHtml
 
     public var id: String {
         switch self {
@@ -32,6 +33,21 @@ public enum ActiveChatSheet: Identifiable {
         case .imagePicker: return "imagePicker"
         case .documentPicker: return "documentPicker"
         case .objectiveExclusion: return "objectiveExclusion"
+        case .emailHtml: return "emailHtml"
+        }
+    }
+}
+
+public enum ActiveChatFullScreen: Identifiable {
+    case dispatch
+    case previewDoc(PreviewDocTarget)
+    case callView
+
+    public var id: String {
+        switch self {
+        case .dispatch: return "dispatch"
+        case .previewDoc(let doc): return "doc_\(doc.id)"
+        case .callView: return "callView"
         }
     }
 }
@@ -44,14 +60,11 @@ public struct TicketChatDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var showCloseTicketAlert: Bool = false
-    @State private var showEmailHtmlSheet: Bool = false
     @State private var showSelfResolvedAlert: Bool = false
     @State private var activeSheet: ActiveChatSheet? = nil
-    @State private var showDispatchScreen: Bool = false
-    @State private var showCallView: Bool = false
+    @State private var activeFullScreen: ActiveChatFullScreen? = nil
     @State private var selfResolvedReason: String = ""
     @State private var selectedPreviewImageUrl: String? = nil
-    @State private var selectedPreviewDoc: PreviewDocTarget? = nil
     @State private var techResolutionNote: String = ""
     @State private var reopenReason: String = ""
     @State private var selectedRating: Int = 0
@@ -358,7 +371,7 @@ public struct TicketChatDetailView: View {
                             }
                             Spacer(minLength: 4)
                             if canDispatch {
-                                Button(action: { showDispatchScreen = true }) {
+                                Button(action: { activeFullScreen = .dispatch }) {
                                     Text("⚡ Điều phối lại")
                                         .font(.system(size: 11, weight: .bold))
                                         .foregroundColor(.white)
@@ -401,21 +414,6 @@ public struct TicketChatDetailView: View {
                 if let previewUrl = selectedPreviewImageUrl {
                     fullscreenImageOverlay(previewUrl)
                 }
-
-                // Overlay Cuộc gọi đến khi đang ở màn hình Ticket
-                if let incomingCall = IncomingCallManager.shared.activeIncomingCall {
-                    IncomingCallBannerView(
-                        call: incomingCall,
-                        onAccept: {
-                            IncomingCallManager.shared.acceptCall()
-                            showCallView = true
-                        },
-                        onReject: {
-                            IncomingCallManager.shared.rejectCall()
-                        }
-                    )
-                    .zIndex(99)
-                }
             }
             .ignoresSafeArea(edges: .top)
         }
@@ -438,28 +436,24 @@ public struct TicketChatDetailView: View {
                 viewModel.fetchTicketsSilent()
             }
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24, coordinateSpace: .local)
-                .onEnded { value in
-                    if value.startLocation.x < 30 && value.translation.width > 80 && abs(value.translation.height) < 60 {
-                        onBack()
-                    }
-                }
-        )
         .onDisappear {
             chatPollTimer?.invalidate()
             chatPollTimer = nil
         }
-        // Màn hình Điều phối dạng toàn màn hình thường (không dùng sheet để tránh xung đột cử chỉ vuốt)
-        .fullScreenCover(isPresented: $showDispatchScreen) {
-            DispatchTicketSheet(ticket: currentTicket, viewModel: viewModel, onDismiss: {
-                showDispatchScreen = false
-            })
-        }
-        .fullScreenCover(item: $selectedPreviewDoc) { doc in
-            IosDocumentPreviewSheet(url: doc.url, fileName: doc.name, onDismiss: {
-                selectedPreviewDoc = nil
-            })
+        // ĐIỀU PHỐI FULLSCREEN COVER ĐƠN LẺ (KHÔNG CHỒNG NHIỀU .fullScreenCover TRÊN CÙNG 1 VIEW TRÁNH TREO iOS 18/26)
+        .fullScreenCover(item: $activeFullScreen) { cover in
+            switch cover {
+            case .dispatch:
+                DispatchTicketSheet(ticket: currentTicket, viewModel: viewModel, onDismiss: {
+                    activeFullScreen = nil
+                })
+            case .previewDoc(let doc):
+                IosDocumentPreviewSheet(url: doc.url, fileName: doc.name, onDismiss: {
+                    activeFullScreen = nil
+                })
+            case .callView:
+                CallView()
+            }
         }
         // ĐIỀU PHỐI SHEET ĐƠN LẺ CHÍNH THỨC TRÊN SWIFTUI (TRÁNH XUNG ĐỘT)
         .sheet(item: $activeSheet) { sheet in
@@ -549,10 +543,20 @@ public struct TicketChatDetailView: View {
                         }
                     }
                 }
+            case .emailHtml:
+                NavigationView {
+                    EmailHtmlSheetWebView(html: currentTicket.emailBodyHtml)
+                        .navigationTitle("Định dạng Email gốc")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Đóng") { activeSheet = nil }
+                                    .foregroundColor(.white)
+                            }
+                        }
+                }
+                .navigationViewStyle(.stack)
             }
-        }
-        .fullScreenCover(isPresented: $showCallView) {
-            CallView()
         }
         .alert(isPresented: $showCloseTicketAlert) {
             Alert(
@@ -586,7 +590,9 @@ public struct TicketChatDetailView: View {
             Button("Hủy", role: .cancel) {}
         }
         .onReceive(WebRtcCallManager.shared.$isCallPresented) { presented in
-            showCallView = presented
+            if !presented, case .callView = activeFullScreen {
+                activeFullScreen = nil
+            }
         }
     }
 
@@ -596,7 +602,7 @@ public struct TicketChatDetailView: View {
             Color.clear.frame(height: safeAreaTop)
 
             HStack(spacing: 6) {
-                // Nút quay lại với Hit Target 48x48 và High Priority Gesture
+                // Nút quay lại với Hit Target 48x48 (không lồng highPriorityGesture gây gọi onBack 2 lần)
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .bold))
@@ -604,7 +610,6 @@ public struct TicketChatDetailView: View {
                         .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }
-                .highPriorityGesture(TapGesture().onEnded { onBack() })
                 .padding(.leading, 4)
 
                 // Tiêu đề TopBar gọn: chỉ hiện mã phiếu "#APP-..." để không bị cắt chữ
@@ -686,7 +691,7 @@ public struct TicketChatDetailView: View {
                                         callerRole: viewModel.user.role,
                                         ticketId: currentTicket.id
                                     )
-                                    showCallView = true
+                                    activeFullScreen = .callView
                                 }) {
                                     Label("Gọi \(techLabel) (\(techName))", systemImage: "wrench.and.screwdriver.fill")
                                 }
@@ -704,7 +709,7 @@ public struct TicketChatDetailView: View {
                                         callerRole: viewModel.user.role,
                                         ticketId: currentTicket.id
                                     )
-                                    showCallView = true
+                                    activeFullScreen = .callView
                                 }) {
                                     Label("Gọi Người gửi (\(creatorName))", systemImage: "phone.fill")
                                 }
@@ -722,7 +727,7 @@ public struct TicketChatDetailView: View {
                                         ticketId: ticket.id,
                                         targetGroup: "HELPDESK"
                                     )
-                                    showCallView = true
+                                    activeFullScreen = .callView
                                 }) {
                                     Label("Gọi HelpDesk", systemImage: "headphones")
                                 }
@@ -740,7 +745,7 @@ public struct TicketChatDetailView: View {
                                         ticketId: ticket.id,
                                         targetGroup: "ADMIN"
                                     )
-                                    showCallView = true
+                                    activeFullScreen = .callView
                                 }) {
                                     Label("Gọi Admin", systemImage: "shield.lefthalf.filled")
                                 }
@@ -778,7 +783,7 @@ public struct TicketChatDetailView: View {
                 // 5. Nút Điều phối KTV (Admin/HelpDesk hoặc Trưởng cụm) - Mở màn hình thường (Full Screen), KHÔNG gọi fetchKtvTechnicians() nặng 4MB
                 if isOpen && canDispatch {
                     Button(action: {
-                        showDispatchScreen = true
+                        activeFullScreen = .dispatch
                     }) {
                         let isAssigned = !currentTicket.assignedToEmail.isEmpty || !currentTicket.assignedToName.isEmpty || !currentTicket.assignedCluster.isEmpty || !currentTicket.assignedGroupEmails.isEmpty
                         let techDisplay = !currentTicket.assignedToName.isEmpty ? currentTicket.assignedToName : (!currentTicket.assignedToEmail.isEmpty ? currentTicket.assignedToEmail.components(separatedBy: "@").first ?? "" : "Điều phối")
@@ -1061,7 +1066,7 @@ public struct TicketChatDetailView: View {
         LiveSlaCountdownBarView(
             createdAtMs: currentTicket.createdAt,
             slaTargetMinutes: currentTicket.slaTargetMinutes,
-            isPaused: isTicketDone || showDispatchScreen || activeSheet != nil,
+            isPaused: isTicketDone || activeFullScreen != nil || activeSheet != nil,
             priorityText: priorityLabel(currentTicket.priority),
             priorityBg: priorityColor(currentTicket.priority),
             canChangePriority: !isTicketDone && isAdminOrHelpDesk,
@@ -1949,7 +1954,7 @@ public struct TicketChatDetailView: View {
                                 .foregroundColor(Color(hex: "#D97706"))
                             Spacer(minLength: 4)
                             if !currentTicket.emailBodyHtml.isEmpty {
-                                Button(action: { showEmailHtmlSheet = true }) {
+                                Button(action: { activeSheet = .emailHtml }) {
                                     Text("📧 Xem Email gốc")
                                         .font(.system(size: 10, weight: .bold))
                                         .foregroundColor(Color(hex: "#0284C7"))
@@ -1974,19 +1979,6 @@ public struct TicketChatDetailView: View {
                                     Label("Sao chép", systemImage: "doc.on.doc")
                                 }
                             }
-                    }
-                    .sheet(isPresented: $showEmailHtmlSheet) {
-                        NavigationView {
-                            EmailHtmlSheetWebView(html: currentTicket.emailBodyHtml)
-                                .navigationTitle("Định dạng Email gốc")
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbar {
-                                    ToolbarItem(placement: .navigationBarTrailing) {
-                                        Button("Đóng") { showEmailHtmlSheet = false }
-                                            .foregroundColor(.white)
-                                    }
-                                }
-                        }
                     }
                 }
             }
@@ -2060,7 +2052,7 @@ public struct TicketChatDetailView: View {
                                 Button(action: {
                                     guard !isInfected else { return }
                                     if canPreviewDoc {
-                                        selectedPreviewDoc = PreviewDocTarget(url: att.url, name: att.name)
+                                        activeFullScreen = .previewDoc(PreviewDocTarget(url: att.url, name: att.name))
                                     } else if let url = URL(string: att.url) {
                                         UIApplication.shared.open(url)
                                     }
@@ -2438,7 +2430,7 @@ public struct TicketChatDetailView: View {
                                     ticketId: currentTicket.id
                                 )
                             }
-                            showCallView = true
+                            activeFullScreen = .callView
                         }) {
                             Text("Gọi lại")
                                 .font(.system(size: 13.5, weight: .bold))

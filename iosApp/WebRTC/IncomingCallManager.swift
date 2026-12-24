@@ -35,6 +35,7 @@ public class IncomingCallManager: NSObject, ObservableObject {
     private var lastPollTimestamp: TimeInterval = 0
     private var vibrateTimer: Timer?
     private var ringAudioPlayer: AVAudioPlayer?
+    private let ringAudioQueue = DispatchQueue(label: "com.saigoncoop.qltb.ringAudio", qos: .userInitiated)
 
     private var currentUserEmail: String = ""
     private var isUserHelpDesk: Bool = false
@@ -45,7 +46,9 @@ public class IncomingCallManager: NSObject, ObservableObject {
 
     private override init() {
         super.init()
-        prepareAudioPlayer()
+        ringAudioQueue.async { [weak self] in
+            self?.prepareAudioPlayer()
+        }
     }
 
     private func prepareAudioPlayer() {
@@ -412,19 +415,22 @@ public class IncomingCallManager: NSObject, ObservableObject {
             return
         }
 
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            print("[IncomingCallManager] Audio session error: \(error)")
-        }
+        ringAudioQueue.async { [weak self] in
+            guard let self = self else { return }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .default, options: [.duckOthers])
+                try session.setActive(true)
+            } catch {
+                print("[IncomingCallManager] Audio session error: \(error)")
+            }
 
-        if ringAudioPlayer == nil {
-            prepareAudioPlayer()
+            if self.ringAudioPlayer == nil {
+                self.prepareAudioPlayer()
+            }
+            self.ringAudioPlayer?.currentTime = 0
+            self.ringAudioPlayer?.play()
         }
-        ringAudioPlayer?.currentTime = 0
-        ringAudioPlayer?.play()
 
         // Rung máy định kỳ mỗi 1.2s với điều kiện an toàn
         vibrateTimer?.invalidate()
@@ -454,10 +460,19 @@ public class IncomingCallManager: NSObject, ObservableObject {
     }
 
     public func stopRinging() {
-        ringAudioPlayer?.stop()
-        ringAudioPlayer?.currentTime = 0
-        vibrateTimer?.invalidate()
-        vibrateTimer = nil
+        ringAudioQueue.async { [weak self] in
+            self?.ringAudioPlayer?.stop()
+            self?.ringAudioPlayer?.currentTime = 0
+        }
+        if Thread.isMainThread {
+            vibrateTimer?.invalidate()
+            vibrateTimer = nil
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.vibrateTimer?.invalidate()
+                self?.vibrateTimer = nil
+            }
+        }
 
         if let call = activeIncomingCall {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["INCOMING_CALL_\(call.id)"])

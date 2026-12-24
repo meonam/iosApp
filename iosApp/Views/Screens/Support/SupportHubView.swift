@@ -456,13 +456,16 @@ public struct SupportHubView: View {
                             )
                         }
                         .onAppear {
-                            returnedPulse = hasPendingReturned
+                            returnedPulse = (scenePhase == .active && hasPendingReturned)
                         }
                         .onDisappear {
                             returnedPulse = false
                         }
                         .onChange(of: viewModel.returnedCount) { newVal in
-                            returnedPulse = newVal > 0
+                            returnedPulse = (scenePhase == .active && newVal > 0)
+                        }
+                        .onChange(of: scenePhase) { phase in
+                            returnedPulse = (phase == .active && viewModel.returnedCount > 0)
                         }
                     }
                 }
