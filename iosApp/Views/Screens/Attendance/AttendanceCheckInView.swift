@@ -160,15 +160,18 @@ public struct AttendanceCheckInView: View {
         }
         .onAppear {
             viewModel.loadInitialData()
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
+            isPulsing = true
+        }
+        .onDisappear {
+            isPulsing = false
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .background {
                 wasInBackground = true
+                isPulsing = false
             } else if newPhase == .active && wasInBackground {
                 wasInBackground = false
+                isPulsing = true
                 // Giãn nhịp 0.4s sau khung chuyển cảnh rồi mới làm mới GPS để tránh khựng/đơ cảm ứng lúc mở lại app
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     viewModel.refreshLocation()
@@ -818,6 +821,10 @@ public struct AttendanceCheckInView: View {
                         .fill(primaryColor.opacity(isPulsing ? 0.06 : 0.26))
                         .frame(width: 170, height: 170)
                         .scaleEffect(isPulsing ? 1.12 : 1.0)
+                        .animation(
+                            isPulsing ? .easeInOut(duration: 1.6).repeatForever(autoreverses: true) : nil,
+                            value: isPulsing
+                        )
                 }
 
                 Circle()

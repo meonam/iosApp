@@ -449,25 +449,20 @@ public struct SupportHubView: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: 16)
                                     .stroke(Color(hex: "#7C3AED").opacity(hasPendingReturned && returnedPulse ? 0.35 : 0.9), lineWidth: 1.2)
+                                    .animation(
+                                        returnedPulse ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true) : nil,
+                                        value: returnedPulse
+                                    )
                             )
                         }
                         .onAppear {
-                            if hasPendingReturned {
-                                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
-                                    returnedPulse = true
-                                }
-                            }
+                            returnedPulse = hasPendingReturned
+                        }
+                        .onDisappear {
+                            returnedPulse = false
                         }
                         .onChange(of: viewModel.returnedCount) { newVal in
-                            if newVal > 0 {
-                                withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
-                                    returnedPulse = true
-                                }
-                            } else {
-                                withAnimation(.default) {
-                                    returnedPulse = false
-                                }
-                            }
+                            returnedPulse = newVal > 0
                         }
                     }
                 }

@@ -116,6 +116,11 @@ public class HomeViewModel: ObservableObject {
                     await self.fetchUserProfileRealtime()
                     return
                 }
+                if lower == "companies" {
+                    // Luôn cập nhật ngay cấu hình doanh nghiệp / Banner / Bảo trì (không bị nuốt bởi throttle từ ticket/user)
+                    await self.fetchCompanyBanner()
+                    return
+                }
                 if now.timeIntervalSince(self.lastSseRefreshAt) < 1.5 { return }
                 self.lastSseRefreshAt = now
                 if lower.contains("support_tickets") {
@@ -178,6 +183,7 @@ public class HomeViewModel: ObservableObject {
         guard let url = URL(string: urlStr) else { return }
 
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if !idToken.isEmpty {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
@@ -216,6 +222,7 @@ public class HomeViewModel: ObservableObject {
         guard let url = URL(string: urlStr) else { return }
 
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if !idToken.isEmpty {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
@@ -240,6 +247,7 @@ public class HomeViewModel: ObservableObject {
         guard let url = URL(string: urlStr) else { return }
 
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if !idToken.isEmpty {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }

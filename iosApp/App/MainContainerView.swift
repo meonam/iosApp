@@ -209,18 +209,29 @@ private struct IosOtaUpdateOverlayView: View {
     }
 }
 
+// Bộ giữ vòng đời ViewModel con KHÔNG phát @Published lên MainContainerView
+// -> Ngăn việc polling/SSE từ SupportViewModel, DeviceViewModel, AdminViewModel, ShiftViewModel làm vẽ lại toàn bộ khung điều hướng gốc & gây đơ cảm ứng trên iOS 18/26
+@MainActor
+private final class SessionViewModelsHolder: ObservableObject {
+    let supportViewModel = SupportViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    let adminViewModel = AdminViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    let deviceViewModel = DeviceViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    let shiftViewModel = ShiftViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+}
+
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
 public struct MainContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var authViewModel = AuthViewModel()
     @StateObject private var homeViewModel = HomeViewModel(user: User(), companyId: "SGCOOP", idToken: "")
-    @StateObject private var supportViewModel = SupportViewModel(user: User(), companyId: "SGCOOP", idToken: "")
-    @StateObject private var adminViewModel = AdminViewModel(user: User(), companyId: "SGCOOP", idToken: "")
-    @StateObject private var deviceViewModel = DeviceViewModel(user: User(), companyId: "SGCOOP", idToken: "")
-    @StateObject private var shiftViewModel = ShiftViewModel(user: User(), companyId: "SGCOOP", idToken: "")
+    @StateObject private var sessionVMs = SessionViewModelsHolder()
     @StateObject private var networkMonitor = IosNetworkMonitor()
     @StateObject private var otaUpdateManager = IosOtaUpdateManager()
     @StateObject private var incomingCallManager = IncomingCallManager.shared
+    private var supportViewModel: SupportViewModel { sessionVMs.supportViewModel }
+    private var adminViewModel: AdminViewModel { sessionVMs.adminViewModel }
+    private var deviceViewModel: DeviceViewModel { sessionVMs.deviceViewModel }
+    private var shiftViewModel: ShiftViewModel { sessionVMs.shiftViewModel }
     @State private var currentDestination: DrawerDestination = .home
     @State private var isDrawerOpen: Bool = false
     @State private var selectedTicketForChat: SupportTicket? = nil
@@ -316,25 +327,11 @@ public struct MainContainerView: View {
                             // MÀN HÌNH CHÍNH THEO DESTINATION + BOTTOM BAR + FAB
                             ZStack(alignment: .bottomTrailing) {
                                 VStack(spacing: 0) {
-                                    // Nội dung màn hình (cắt gọn trong khung, không để background ignoresSafeArea tràn xuống đè bottom bar)
+                                    // Nội dung màn hình (cắt gọn trong khung, không gắn DragGesture toàn màn hình tránh xung đột cảm ứng với nút & ScrollView trên iOS 18/26)
                                     destinationView(for: currentDestination, user: user, compId: compId, token: token)
                                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                                         .clipped()
                                         .zIndex(0)
-                                        .simultaneousGesture(
-                                            DragGesture(minimumDistance: 20)
-                                                .onEnded { value in
-                                                    guard isMainTab, !isDrawerOpen else { return }
-                                                    let startX = value.startLocation.x
-                                                    let dx = value.translation.width
-                                                    let dy = value.translation.height
-                                                    if startX <= 120 && dx > 50 && abs(dx) > abs(dy) * 2.0 {
-                                                        withAnimation(.easeInOut(duration: 0.25)) {
-                                                            isDrawerOpen = true
-                                                        }
-                                                    }
-                                                }
-                                        )
 
                                     // 1. THANH ĐIỀU HƯỚNG DƯỚI (PRO BOTTOM NAVIGATION BAR - LUÔN NẰM TRÊN CÙNG, KHÔNG BỊ CHE TOUCH)
                                     if isMainTab {
@@ -344,6 +341,28 @@ public struct MainContainerView: View {
                                     }
                                 }
                                 .disabled(isDrawerOpen)
+                            }
+
+                            // Vùng vuốt mở Drawer chỉ ở mép trái 20pt (tuyệt đối không che bất kỳ nút bấm nào ở giữa/dưới màn hình)
+                            if isMainTab && !isDrawerOpen {
+                                Color.clear
+                                    .frame(width: 20)
+                                    .contentShape(Rectangle())
+                                    .padding(.top, SafeAreaHelper.top(geometry) + 56)
+                                    .padding(.bottom, 84)
+                                    .gesture(
+                                        DragGesture(minimumDistance: 16)
+                                            .onEnded { value in
+                                                let dx = value.translation.width
+                                                let dy = value.translation.height
+                                                if dx > 40 && abs(dx) > abs(dy) * 1.5 {
+                                                    withAnimation(.easeInOut(duration: 0.25)) {
+                                                        isDrawerOpen = true
+                                                    }
+                                                }
+                                            }
+                                    )
+                                    .zIndex(12)
                             }
 
                         // 3. NỀN MỜ VÀ THANH BÊN DRAWER TRƯỢT TỪ BÊN TRÁI
@@ -447,9 +466,13 @@ public struct MainContainerView: View {
                             )
                         }
                     }
-                    .fullScreenCover(isPresented: $incomingCallManager.isCallPresented) {
-                        CallView()
-                    }
+                    // Tách riêng 2 fullScreenCover lên 2 tầng view độc lập (tránh lỗi SwiftUI khóa cảm ứng khi xếp chồng 2 fullScreenCover cùng 1 View)
+                    .background(
+                        Color.clear
+                            .fullScreenCover(isPresented: $incomingCallManager.isCallPresented) {
+                                CallView()
+                            }
+                    )
                     .fullScreenCover(item: $selectedTicketForChat) { ticket in
                         TicketChatDetailView(
                             viewModel: supportViewModel,
@@ -599,6 +622,7 @@ public struct MainContainerView: View {
                                 guard !Task.isCancelled, authViewModel.isAuthenticated else { return }
                                 SseRealtimeClient.shared.start(idToken: activeTok)
                                 homeViewModel.startRealtimeSync(startSse: false)
+                                await homeViewModel.fetchCompanyBanner()
                                 incomingCallManager.startListening(user: user, companyId: activeComp, idToken: activeTok)
 
                                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -617,8 +641,9 @@ public struct MainContainerView: View {
                                 otaUpdateManager.checkForUpdate(companyId: activeComp, idToken: activeTok)
                             }
                         case .background:
-                            // Background: Hủy mọi tác vụ đang dở, đóng sạch socket SSE & xả HTTP/2 pool để lần mở lại hoàn toàn sạch sẽ không bị đơ
+                            // Background: Hủy mọi tác vụ đang dở, đóng sạch socket SSE, reset drawer tránh kẹt .disabled(isDrawerOpen) & xả HTTP/2 pool
                             wasInBackground = true
+                            if isDrawerOpen { isDrawerOpen = false }
                             resumeTask?.cancel()
                             resumeTask = nil
                             SseRealtimeClient.shared.stop()
@@ -648,8 +673,8 @@ public struct MainContainerView: View {
                             supportViewModel.fetchTickets()
                         }
                     }
-                    // Theo dõi biến đếm phiên bản danh sách ticket (Int — O(1), tránh so sánh sâu mảng 1.500 struct trên Main Thread)
-                    .onChange(of: supportViewModel.ticketsRevision) { _ in
+                    // Theo dõi biến đếm phiên bản danh sách ticket qua Publisher (không ép MainContainerView re-render mỗi lần danh sách ticket cập nhật)
+                    .onReceive(supportViewModel.$ticketsRevision) { _ in
                         if let tid = pendingNavTicketId,
                            let found = supportViewModel.tickets.first(where: { $0.id == tid }) {
                             pendingNavTicketId = nil

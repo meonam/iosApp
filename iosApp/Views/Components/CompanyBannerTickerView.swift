@@ -12,9 +12,11 @@ public struct CompanyBannerTickerView: View {
     var type: BannerType
     var isActive: Bool
 
-    @State private var offset: CGFloat = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isAnimating: Bool = false
     @State private var textWidth: CGFloat = 0
     @State private var containerWidth: CGFloat = 0
+    @State private var activeAnimKey: String = ""
 
     public init(
         text: String = "",
@@ -76,6 +78,14 @@ public struct CompanyBannerTickerView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var shouldScroll: Bool {
+        textWidth > containerWidth + 2 && containerWidth > 0
+    }
+
+    private var scrollDuration: Double {
+        max(4.0, Double(textWidth + containerWidth) / 45.0)
+    }
+
     public var body: some View {
         if isActive && !cleanedText.isEmpty {
             HStack(spacing: 8) {
@@ -99,23 +109,54 @@ public struct CompanyBannerTickerView: View {
                                     )
                                 }
                             )
-                            .offset(x: offset)
+                            // Cô lập animation hoàn toàn vào Text (không dùng withAnimation toàn cục gây rò transaction làm đơ điều hướng trên iOS 18/26)
+                            .offset(x: shouldScroll ? (isAnimating ? -textWidth : containerWidth) : 0)
+                            .animation(
+                                shouldScroll && isAnimating
+                                    ? Animation.linear(duration: scrollDuration).repeatForever(autoreverses: false)
+                                    : nil,
+                                value: isAnimating
+                            )
                     }
                     .frame(width: w, alignment: .leading)
                     .clipped()
                     .onAppear {
-                        containerWidth = w
+                        if abs(containerWidth - w) > 2 { containerWidth = w }
                         startAnimationIfNeeded()
                     }
-                    .onChange(of: w) { newWidth in
-                        containerWidth = newWidth
-                        startAnimationIfNeeded()
+                    .onChange(of: Int(w)) { newWInt in
+                        let newW = CGFloat(newWInt)
+                        if abs(containerWidth - newW) > 2 {
+                            containerWidth = newW
+                            startAnimationIfNeeded()
+                        }
                     }
                 }
                 .frame(height: 18)
                 .onPreferenceChange(TickerTextWidthPreferenceKey.self) { newTextWidth in
-                    textWidth = newTextWidth
+                    if abs(textWidth - newTextWidth) > 2 {
+                        textWidth = newTextWidth
+                        startAnimationIfNeeded()
+                    }
+                }
+                .onChange(of: cleanedText) { _ in
+                    activeAnimKey = ""
+                    isAnimating = false
                     startAnimationIfNeeded()
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active {
+                        activeAnimKey = ""
+                        isAnimating = false
+                        startAnimationIfNeeded()
+                    } else {
+                        isAnimating = false
+                        activeAnimKey = ""
+                    }
+                }
+                .onDisappear {
+                    isAnimating = false
+                    activeAnimKey = ""
                 }
             }
             .padding(.horizontal, 12)
@@ -126,25 +167,23 @@ public struct CompanyBannerTickerView: View {
                 Rectangle()
                     .stroke(borderColor, lineWidth: 1)
             )
+            .allowsHitTesting(false)
         }
     }
 
     private func startAnimationIfNeeded() {
-        guard textWidth > containerWidth && containerWidth > 0 else {
-            offset = 0
+        guard shouldScroll else {
+            isAnimating = false
+            activeAnimKey = ""
             return
         }
-
-        let totalDistance = textWidth + containerWidth
-        let duration = Double(totalDistance) / 45.0 // Tốc độ trôi chữ ~45pt/giây
-
-        offset = containerWidth
-        withAnimation(
-            Animation.linear(duration: duration)
-                .repeatForever(autoreverses: false)
-                .delay(0.5)
-        ) {
-            offset = -textWidth
+        let key = "\(cleanedText)|\(Int(textWidth))|\(Int(containerWidth))"
+        guard key != activeAnimKey else { return }
+        activeAnimKey = key
+        isAnimating = false
+        DispatchQueue.main.async {
+            guard self.activeAnimKey == key else { return }
+            self.isAnimating = true
         }
     }
 }

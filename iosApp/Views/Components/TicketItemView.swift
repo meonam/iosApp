@@ -387,23 +387,20 @@ public struct TicketItemView: View {
                         let st = statusStyle
                         badgeItem(text: st.label, bgColor: st.bg, textColor: st.fg, borderColor: st.border)
                             .opacity(ticket.isReturnedToHelpdesk && returnedBadgePulse ? 0.45 : 1.0)
+                            .animation(
+                                ticket.isReturnedToHelpdesk && returnedBadgePulse
+                                    ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true)
+                                    : nil,
+                                value: returnedBadgePulse
+                            )
                             .onAppear {
-                                if ticket.isReturnedToHelpdesk {
-                                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
-                                        returnedBadgePulse = true
-                                    }
-                                }
+                                returnedBadgePulse = ticket.isReturnedToHelpdesk
+                            }
+                            .onDisappear {
+                                returnedBadgePulse = false
                             }
                             .onChange(of: ticket.isReturnedToHelpdesk) { isRet in
-                                if isRet {
-                                    withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
-                                        returnedBadgePulse = true
-                                    }
-                                } else {
-                                    withAnimation(.default) {
-                                        returnedBadgePulse = false
-                                    }
-                                }
+                                returnedBadgePulse = isRet
                             }
                     }
                 }
