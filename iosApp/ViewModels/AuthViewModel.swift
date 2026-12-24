@@ -160,6 +160,7 @@ public class AuthViewModel: ObservableObject {
                     u.mustChangePassword = false
                     self.currentUser = u
                 }
+                self.password = newPass
                 self.showForceChangePasswordModal = false
                 self.isAuthenticated = true
                 self.saveSession()
@@ -209,9 +210,11 @@ public class AuthViewModel: ObservableObject {
         self.currentIdToken = ""
         self.currentRefreshToken = ""
         if !rememberPassword {
+            self.email = ""
             self.password = ""
             KeychainHelper.delete(key: "saved_auth_password")
             UserDefaults.standard.removeObject(forKey: "saved_auth_password")
+            UserDefaults.standard.removeObject(forKey: "saved_auth_email")
         } else {
             if let savedPass = KeychainHelper.load(key: "saved_auth_password") {
                 self.password = savedPass
@@ -259,75 +262,34 @@ public class AuthViewModel: ObservableObject {
         let isRemember = UserDefaults.standard.object(forKey: "saved_remember_password") as? Bool ?? true
         self.rememberPassword = isRemember
 
-        if let savedEmail = UserDefaults.standard.string(forKey: "saved_auth_email"), !savedEmail.isEmpty {
-            self.email = savedEmail
+        // Khi vuốt tắt app và mở lại (cold start): luôn hiển thị màn hình Đăng nhập,
+        // KHÔNG tự động đăng nhập thẳng vào trang chủ.
+        // - Nếu người dùng bật "Ghi nhớ mật khẩu": điền sẵn tài khoản & mật khẩu để bấm "Đăng nhập" ngay.
+        // - Nếu không ghi nhớ: để trống để người dùng tự nhập tài khoản & mật khẩu.
+        self.isAuthenticated = false
+        self.currentUser = nil
+        self.currentIdToken = ""
+        self.currentRefreshToken = ""
+
+        if isRemember {
+            if let savedEmail = UserDefaults.standard.string(forKey: "saved_auth_email"), !savedEmail.isEmpty {
+                self.email = savedEmail
+            }
             let savedComp = UserDefaults.standard.string(forKey: "saved_auth_company_id") ?? "SGCOOP"
             self.currentCompanyId = normalizeCompanyId(savedComp)
-            self.currentIdToken = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
-            self.currentRefreshToken = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
 
-            if isRemember {
-                // 1. Đọc mật khẩu bảo vệ từ Secure Keychain
-                if let securePass = KeychainHelper.load(key: "saved_auth_password"), !securePass.isEmpty {
-                    self.password = securePass
-                } else if let legacyPass = UserDefaults.standard.string(forKey: "saved_auth_password"), !legacyPass.isEmpty {
-                    // Tự động chuyển đổi bảo mật (Migration) từ UserDefaults sang Keychain
-                    self.password = legacyPass
-                    KeychainHelper.save(key: "saved_auth_password", data: legacyPass)
-                    UserDefaults.standard.removeObject(forKey: "saved_auth_password")
-                }
+            if let securePass = KeychainHelper.load(key: "saved_auth_password"), !securePass.isEmpty {
+                self.password = securePass
+            } else if let legacyPass = UserDefaults.standard.string(forKey: "saved_auth_password"), !legacyPass.isEmpty {
+                self.password = legacyPass
+                KeychainHelper.save(key: "saved_auth_password", data: legacyPass)
+                UserDefaults.standard.removeObject(forKey: "saved_auth_password")
             }
-            
-            if let data = UserDefaults.standard.data(forKey: "saved_auth_user_data"),
-               let savedUser = try? JSONDecoder().decode(User.self, from: data) {
-                self.currentUser = savedUser
-                self.isAuthenticated = true
-                PresenceHelper.shared.startHeartbeat(
-                    companyId: self.currentCompanyId,
-                    email: savedUser.email,
-                    idToken: self.currentIdToken
-                )
-                OnsiteBackgroundTracker.shared.syncWithServer(
-                    companyId: self.currentCompanyId,
-                    idToken: self.currentIdToken,
-                    force: true
-                )
-            }
-
-            // Tự động làm mới ID Token nếu có Refresh Token hợp lệ
-            if !currentRefreshToken.isEmpty && !currentRefreshToken.starts(with: "refresh_") {
-                Task {
-                    if let refreshed = await AuthService.shared.refreshToken(refreshToken: self.currentRefreshToken) {
-                        await MainActor.run {
-                            self.currentIdToken = refreshed.idToken
-                            self.currentRefreshToken = refreshed.newRefreshToken
-                            self.saveSession()
-                            PresenceHelper.shared.startHeartbeat(
-                                companyId: self.currentCompanyId,
-                                email: self.currentUser?.email ?? savedEmail,
-                                idToken: refreshed.idToken
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Luôn đồng bộ lại thông tin profile mới nhất từ Firestore để cập nhật phòng ban/đơn vị (chỉ gán nếu thực sự thay đổi)
-            Task {
-                let (compId, freshUser) = await AuthService.shared.resolveUserProfile(email: savedEmail, idToken: self.currentIdToken)
-                if let u = freshUser {
-                    await MainActor.run {
-                        let normComp = compId.isEmpty ? self.currentCompanyId : self.normalizeCompanyId(compId)
-                        if self.currentUser != u {
-                            self.currentUser = u
-                        }
-                        if self.currentCompanyId != normComp {
-                            self.currentCompanyId = normComp
-                        }
-                        self.saveSession()
-                    }
-                }
-            }
+        } else {
+            self.email = ""
+            self.password = ""
+            KeychainHelper.delete(key: "saved_auth_password")
+            UserDefaults.standard.removeObject(forKey: "saved_auth_password")
         }
     }
 }
