@@ -591,6 +591,43 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         fallbackSynthesizer?.speak(utterance)
     }
 
+    private var playedBroadcastIds: Set<String> = []
+
+    /// Đọc giọng Hoài My VTV (/api/tts) khi người dùng nhận Thông báo phát sóng có bật enableVoiceRead
+    public func speakBroadcastNotification(notifId: String, title: String, message: String, type: String = "INFO") {
+        let mode = (UserDefaults.standard.string(forKey: "key_voice_notification_mode") ?? "REPEAT").uppercased()
+        if mode == "OFF" { return }
+        if isVoiceCallActive() { return }
+
+        let cleanId = notifId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanId.isEmpty {
+            playerLock.lock()
+            let inserted = playedBroadcastIds.insert(cleanId).inserted
+            playerLock.unlock()
+            if !inserted { return }
+        }
+
+        func cleanSpeech(_ raw: String) -> String {
+            var s = raw.replacingOccurrences(of: "https?://\\S+", with: "", options: [.regularExpression, .caseInsensitive])
+            s = s.unicodeScalars.filter { !($0.value >= 0x1F300 && $0.value <= 0x1FAFF) && !($0.value >= 0x2600 && $0.value <= 0x27BF) }.map { String($0) }.joined()
+            return s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let upper = type.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let prefix: String
+        switch upper {
+        case "WARNING": prefix = "Cảnh báo từ hệ thống"
+        case "MAINTENANCE": prefix = "Thông báo bảo trì hệ thống"
+        default: prefix = "Thông báo từ hệ thống"
+        }
+
+        let parts = [prefix, cleanSpeech(title), cleanSpeech(message)].filter { !$0.isEmpty }
+        let combined = parts.joined(separator: ". ").replacingOccurrences(of: "\\.\\s*\\.", with: ".", options: .regularExpression)
+        guard !combined.isEmpty else { return }
+        let speech = combined.count > 280 ? String(combined.prefix(277)) + "..." : combined
+        speak(text: speech)
+    }
+
     public func stop() {
         if !Thread.isMainThread {
             DispatchQueue.main.async {

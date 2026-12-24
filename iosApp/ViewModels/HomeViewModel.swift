@@ -704,7 +704,7 @@ public class HomeViewModel: ObservableObject {
         let deletedIds = Set(UserDefaults.standard.stringArray(forKey: "notification_deleted_ids") ?? [])
         let myEmail = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        let unread = documents.filter { doc in
+        let unreadDocs = documents.filter { doc in
             guard let name = doc["name"] as? String,
                   let fields = doc["fields"] as? [String: Any] else { return false }
             let id = name.components(separatedBy: "/").last ?? ""
@@ -780,13 +780,33 @@ public class HomeViewModel: ObservableObject {
             if !myEmail.isEmpty && msg.contains(myEmail) { return true }
 
             return false
-        }.count
+        }
 
+        let unread = unreadDocs.count
         self.unreadNotificationCount = unread
         if #available(iOS 16.0, *) {
             UNUserNotificationCenter.current().setBadgeCount(unread) { _ in }
         }
         UIApplication.shared.applicationIconBadgeNumber = unread
+
+        // Đọc giọng Hoài My VTV cho thông báo phát sóng mới (<= 120s) có bật enableVoiceRead
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        for doc in unreadDocs {
+            guard let name = doc["name"] as? String,
+                  let fields = doc["fields"] as? [String: Any] else { continue }
+            let id = name.components(separatedBy: "/").last ?? ""
+            let enableVoice = DatabaseHelper.getBool(fields["enableVoiceRead"] as? [String: Any], defaultValue: false)
+            guard enableVoice else { continue }
+            let tp = DatabaseHelper.getString(fields["type"] as? [String: Any]).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if tp == "PASSWORD_RESET_REQUEST" || tp == "JOIN_REQUEST" || tp == "DELETE_REQUEST" || tp.hasPrefix("TRACKING_") { continue }
+            var ts = DatabaseHelper.getInt64(fields["timestamp"] as? [String: Any])
+            if ts <= 0 { ts = DatabaseHelper.getInt64(fields["createdAt"] as? [String: Any]) }
+            guard ts > 0 && (nowMs - ts) <= 120_000 else { continue }
+            let rawTitle = DatabaseHelper.getString(fields["title"] as? [String: Any])
+            let rawMsg = DatabaseHelper.getString(fields["message"] as? [String: Any])
+            let effectiveMsg = rawMsg.isEmpty ? DatabaseHelper.getString(fields["body"] as? [String: Any]) : rawMsg
+            EdgeTtsClient.shared.speakBroadcastNotification(notifId: id, title: rawTitle, message: effectiveMsg, type: tp)
+        }
     }
 
     // MARK: - 6. KIỂM TRA SỐ ĐIỆN THOẠI TRÙNG LẶP QUA SERVER SQL API

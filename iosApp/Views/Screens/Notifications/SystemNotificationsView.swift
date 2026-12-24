@@ -840,6 +840,7 @@ public struct BroadcastNotificationSheetView: View {
     @State private var message: String = ""
     @State private var announceType: String = "INFO"
     @State private var targetGroup: String = "ALL"
+    @State private var enableVoiceRead: Bool = true
     @State private var departmentsList: [String] = []
     @State private var isSending: Bool = false
     @State private var sendErrorMessage: String? = nil
@@ -1061,6 +1062,29 @@ public struct BroadcastNotificationSheetView: View {
                     .font(.system(size: 12))
                     .foregroundColor(.red)
             }
+
+            // Công tắc Bật/Tắt đọc giọng nói Hoài My VTV khi người dùng nhận
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("🔊 Đọc giọng nói khi người dùng nhận")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(Color.appTextPrimary)
+                    Text("Tự động phát giọng Hoài My VTV trên Web, Desktop, Android & iOS")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color.appTextSecondary)
+                }
+                Spacer()
+                Toggle("", isOn: $enableVoiceRead)
+                    .labelsHidden()
+                    .tint(Color(hex: "#16A34A"))
+            }
+            .padding(12)
+            .background(Color.appSurface)
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.appCardBorder, lineWidth: 1)
+            )
 
             // Nút Gửi thông báo
             Button(action: sendBroadcastNotification) {
@@ -1287,6 +1311,7 @@ public struct BroadcastNotificationSheetView: View {
                 "timestamp": ["integerValue": String(now)],
                 "createdAt": ["integerValue": String(now)],
                 "type": ["stringValue": announceType],
+                "enableVoiceRead": ["booleanValue": enableVoiceRead],
                 "readBy": ["arrayValue": ["values": []]]
             ]
         ]
