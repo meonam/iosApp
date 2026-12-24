@@ -845,16 +845,20 @@ public struct ShiftScheduleView: View {
                         .cornerRadius(6)
                 }
                 if !onsiteUnit.isEmpty {
-                    let shortOnsite = onsiteUnit
-                        .replacingOccurrences(of: "^\\d+\\s*-\\s*", with: "", options: .regularExpression)
-                        .replacingOccurrences(of: "^Co\\.opmart\\s+", with: "CM ", options: [.regularExpression, .caseInsensitive])
-                    Text("📍\(shortOnsite)")
+                    let upOnsite = onsiteUnit.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                    let isMissingSpecificUnit = upOnsite == "ONSITE" || upOnsite == "ONSITE_CHUNG" || upOnsite == "TẠI ĐIỂM BÁN" || upOnsite == "TAI DIEM BAN"
+                    let shortOnsite = isMissingSpecificUnit
+                        ? "Chưa chọn ĐV"
+                        : onsiteUnit
+                            .replacingOccurrences(of: "^\\d+\\s*-\\s*", with: "", options: .regularExpression)
+                            .replacingOccurrences(of: "^Co\\.opmart\\s+", with: "CM ", options: [.regularExpression, .caseInsensitive])
+                    Text(isMissingSpecificUnit ? "⚠️ Chưa chọn ĐV" : "📍\(shortOnsite)")
                         .font(.system(size: 7.5, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                         .padding(.horizontal, 3)
                         .padding(.vertical, 0.5)
-                        .background(Color(hex: "#0F766E"))
+                        .background(isMissingSpecificUnit ? Color(hex: "#D97706") : Color(hex: "#0F766E"))
                         .cornerRadius(3)
                 }
                 if otHours > 0 {

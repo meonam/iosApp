@@ -921,7 +921,11 @@ public class ShiftViewModel: ObservableObject {
                         }) : nil)
                     if let pe = matchedPrev {
                         currentEntries[idx].days = pe.days
-                        if !pe.onsiteUnits.isEmpty { currentEntries[idx].onsiteUnits = pe.onsiteUnits }
+                        let cleanedOnsite = pe.onsiteUnits.filter { _, val in
+                            let up = val.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                            return !up.isEmpty && up != "ONSITE" && up != "ONSITE_CHUNG" && up != "TẠI ĐIỂM BÁN" && up != "TAI DIEM BAN"
+                        }
+                        currentEntries[idx].onsiteUnits = cleanedOnsite
                     }
                 }
                 self.currentWeekSchedule?.entries = currentEntries
@@ -937,6 +941,22 @@ public class ShiftViewModel: ObservableObject {
     // MARK: - LƯU PHÂN CA TUẦN LÊN FIRESTORE
     public func saveSchedule() async {
         guard let entries = self.currentWeekSchedule?.entries else { return }
+        var missingNames: [String] = []
+        for entry in entries {
+            if isScopedLeaderEditor && !canEditEntry(entry) { continue }
+            for (_, v) in entry.onsiteUnits {
+                let up = v.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if up == "ONSITE" || up == "ONSITE_CHUNG" || up == "TẠI ĐIỂM BÁN" || up == "TAI DIEM BAN" {
+                    if !missingNames.contains(entry.employeeName) {
+                        missingNames.append(entry.employeeName)
+                    }
+                }
+            }
+        }
+        if !missingNames.isEmpty {
+            self.errorMessage = "⚠️ Còn ca Onsite chưa chọn đơn vị cụ thể (\(missingNames.prefix(3).joined(separator: ", "))). Vui lòng chọn siêu thị tại các ô cảnh báo cam trước khi lưu!"
+            return
+        }
         isSaving = true
         errorMessage = nil
 
