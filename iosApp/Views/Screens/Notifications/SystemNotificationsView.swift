@@ -790,6 +790,9 @@ public struct SystemNotificationsView: View {
         saveDeletedPreferences()
         notifications.removeAll { $0.id == id }
 
+        // Chỉ Admin mới xóa vĩnh viễn khỏi Database chung; người dùng thường chỉ ẩn cục bộ trên máy mình
+        guard isAdmin else { return }
+
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !cleanComp.isEmpty else { return }
 
