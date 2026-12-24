@@ -38,12 +38,12 @@ public enum ActiveChatSheet: Identifiable {
     }
 }
 
-public enum ActiveChatFullScreen: Identifiable {
+enum ActiveChatFullScreen: Identifiable {
     case dispatch
     case previewDoc(PreviewDocTarget)
     case callView
 
-    public var id: String {
+    var id: String {
         switch self {
         case .dispatch: return "dispatch"
         case .previewDoc(let doc): return "doc_\(doc.id)"

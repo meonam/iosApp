@@ -273,7 +273,7 @@ struct KtvGoogleMapView: UIViewRepresentable {
         // Chỉ vẽ lại annotations khi danh sách KTV / toạ độ / người đang chọn thực sự thay đổi (chặn vòng lặp didSelect <-> updateUIView)
         let selectedId = selectedTech?.id ?? ""
         let sig = ktvs.filter { $0.latitude != 0 && $0.longitude != 0 }
-            .map { "\($0.id):\(Int($0.latitude * 10000)),\(Int($0.longitude * 10000)),\($0.isOnline),\($0.activeTicketCount)" }
+            .map { "\($0.id):\(Int($0.latitude * 10000)),\(Int($0.longitude * 10000)),\($0.isOnline),\($0.trackingStatus),\($0.activeTicketId)" }
             .joined(separator: ";") + "|sel=\(selectedId)"
 
         if context.coordinator.lastAnnotationSig != sig {
