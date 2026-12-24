@@ -972,6 +972,33 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 stopAlert(ticketId: ticketId)
             }
 
+        case "SYSTEM_NOTIFICATION":
+            let senderEmail = extractString("senderEmail").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isFromMe = !senderEmail.isEmpty && senderEmail == myEmail
+            let enableVoiceStr = extractString("enableVoiceRead").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let enableVoice = enableVoiceStr == "true" || enableVoiceStr == "1"
+            let notifId = extractString("notifId").trimmingCharacters(in: .whitespacesAndNewlines)
+            let notifType = extractString("notifType").isEmpty ? "INFO" : extractString("notifType")
+            let voiceSpeech = extractString("voiceSpeech").trimmingCharacters(in: .whitespacesAndNewlines)
+            var pushTitle = extractString("title")
+            var pushBody = extractString("body")
+            if (pushTitle.isEmpty || pushBody.isEmpty),
+               let aps = userInfo["aps"] as? [String: Any],
+               let alert = aps["alert"] as? [String: Any] {
+                if pushTitle.isEmpty, let t = alert["title"] as? String { pushTitle = t }
+                if pushBody.isEmpty, let b = alert["body"] as? String { pushBody = b }
+            }
+            print("[VoiceNotificationHelper] 📢 SYSTEM_NOTIFICATION notifId=\(notifId) enableVoice=\(enableVoice) isFromMe=\(isFromMe) hasSpeech=\(!voiceSpeech.isEmpty)")
+            if !isFromMe && enableVoice && (!voiceSpeech.isEmpty || !pushTitle.isEmpty || !pushBody.isEmpty) {
+                EdgeTtsClient.shared.speakBroadcastNotification(
+                    notifId: notifId,
+                    title: pushTitle,
+                    message: pushBody,
+                    type: notifType,
+                    prewarmedSpeech: voiceSpeech.isEmpty ? nil : voiceSpeech
+                )
+            }
+
         default:
             break
         }

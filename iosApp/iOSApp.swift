@@ -160,7 +160,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             NotificationCenter.default.post(name: Notification.Name("QLTB_BackgroundFetch"), object: nil)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+        let isBroadcastVoice = (userInfo["type"] as? String)?.uppercased() == "SYSTEM_NOTIFICATION"
+            && String(describing: userInfo["enableVoiceRead"] ?? "").lowercased() == "true"
+        let bgWait: Double = isBroadcastVoice ? 15.0 : 5.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + bgWait) {
             completionHandler(.newData)
         }
     }

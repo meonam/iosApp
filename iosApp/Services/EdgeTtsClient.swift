@@ -188,42 +188,90 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     }
 
     // MARK: - 2. TỔNG HỢP QUA SERVER BACKEND HOẶC MICROSOFT EDGE TTS (GIỌNG NỮ BTV VTV vi-VN-HoaiMyNeural)
-    public func fetchTtsFromServer(text: String, outputFile: URL, voice: String = "vi-VN-HoaiMyNeural") async -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+    public struct ServerTtsResult {
+        public let success: Bool
+        public let fileUrl: URL?
+        public let isTemporaryFallback: Bool
+    }
 
-        guard let encodedText = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let encodedVoice = voice.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-            return false
+    private func fetchTtsFromServerDetailed(
+        text: String,
+        permanentMp3File: URL,
+        voice: String = "vi-VN-HoaiMyNeural"
+    ) async -> ServerTtsResult {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ServerTtsResult(success: false, fileUrl: nil, isTemporaryFallback: false) }
+
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?#")
+        guard let encodedText = trimmed.addingPercentEncoding(withAllowedCharacters: allowed),
+              let encodedVoice = voice.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            return ServerTtsResult(success: false, fileUrl: nil, isTemporaryFallback: false)
         }
 
-        // Gọi Backend server QLTB (có sẵn edge-tts và cache trên Backend)
+        // Gọi Backend server QLTB (/api/tts: ưu tiên Hoài My VTV + fallback nữ Việt offline khi Microsoft 1006)
         let serverUrlStr = "\(ServerConfig.serverBaseUrl)/api/tts?text=\(encodedText)&voice=\(encodedVoice)"
-        guard let url = URL(string: serverUrlStr) else { return false }
+        guard let url = URL(string: serverUrlStr) else {
+            return ServerTtsResult(success: false, fileUrl: nil, isTemporaryFallback: false)
+        }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 8.0
+        request.timeoutInterval = 15.0
 
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200, data.count > 500 {
-                let contentType = (httpResp.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-                if !contentType.isEmpty && !contentType.hasPrefix("audio/") {
-                    return false
+        for attempt in 1...2 {
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let httpResp = response as? HTTPURLResponse, httpResp.statusCode == 200, data.count > 500 {
+                    let contentType = (httpResp.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+                    if !contentType.isEmpty && !contentType.hasPrefix("audio/") {
+                        return ServerTtsResult(success: false, fileUrl: nil, isTemporaryFallback: false)
+                    }
+                    let engine = (httpResp.value(forHTTPHeaderField: "X-TTS-Engine") ?? "").lowercased()
+                    let isWav = contentType.contains("wav") || (data.count >= 4 && data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46)
+                    let isFallback = isWav || (!engine.isEmpty && !engine.hasPrefix("vtv-neural"))
+
+                    let parent = permanentMp3File.deletingLastPathComponent()
+                    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+
+                    // Lưu đúng đuôi .wav cho fallback để AVAudioPlayer nhận diện chuẩn codec RIFF/WAVE và không ghi đè cache vtv_*.mp3
+                    let targetUrl: URL
+                    if isFallback {
+                        let ext = isWav ? "wav" : "mp3"
+                        targetUrl = parent.appendingPathComponent("fallback_\(UUID().uuidString.prefix(8)).\(ext)")
+                    } else {
+                        targetUrl = permanentMp3File
+                    }
+                    let tmpFile = parent.appendingPathComponent("\(targetUrl.lastPathComponent).tmp")
+                    try data.write(to: tmpFile)
+                    if FileManager.default.fileExists(atPath: targetUrl.path) {
+                        try FileManager.default.removeItem(at: targetUrl)
+                    }
+                    try FileManager.default.moveItem(at: tmpFile, to: targetUrl)
+                    print("[EdgeTtsClient] 🎙️ Tải giọng đọc thành công qua Server (\(data.count) bytes, engine=\(engine.isEmpty ? "vtv" : engine), wav=\(isWav))")
+                    return ServerTtsResult(success: true, fileUrl: targetUrl, isTemporaryFallback: isFallback)
                 }
-                let parent = outputFile.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-                let tmpFile = parent.appendingPathComponent("\(outputFile.lastPathComponent).tmp")
-                try data.write(to: tmpFile)
-                if FileManager.default.fileExists(atPath: outputFile.path) {
-                    try FileManager.default.removeItem(at: outputFile)
+                if attempt == 1 {
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    continue
                 }
-                try FileManager.default.moveItem(at: tmpFile, to: outputFile)
-                print("[EdgeTtsClient] 🎙️ Tổng hợp giọng VTV thành công qua Server Backend (\(data.count) bytes)")
-                return true
+            } catch {
+                print("[EdgeTtsClient] ⚠️ Server TTS error (attempt \(attempt)): \(error.localizedDescription)")
+                if attempt == 1 {
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                }
             }
-        } catch {
-            print("[EdgeTtsClient] ⚠️ Server TTS error: \(error.localizedDescription)")
+        }
+        return ServerTtsResult(success: false, fileUrl: nil, isTemporaryFallback: false)
+    }
+
+    public func fetchTtsFromServer(text: String, outputFile: URL, voice: String = "vi-VN-HoaiMyNeural") async -> Bool {
+        let res = await fetchTtsFromServerDetailed(text: text, permanentMp3File: outputFile, voice: voice)
+        if res.success, let actual = res.fileUrl {
+            if actual.path != outputFile.path {
+                try? FileManager.default.removeItem(at: outputFile)
+                try? FileManager.default.moveItem(at: actual, to: outputFile)
+            }
+            return true
         }
         return false
     }
@@ -402,7 +450,13 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
                     self.audioPlayer?.stop()
                     self.audioPlayer = nil
-                    let player = try AVAudioPlayer(contentsOf: url)
+                    let player: AVAudioPlayer
+                    if let p = try? AVAudioPlayer(contentsOf: url) {
+                        player = p
+                    } else {
+                        let rawData = try Data(contentsOf: url)
+                        player = try AVAudioPlayer(data: rawData)
+                    }
                     player.delegate = self
                     player.volume = 1.0
                     player.numberOfLoops = 0
@@ -501,13 +555,18 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             }
         }
 
-        // 1. ƯU TIÊN SỐ 1: Tổng hợp giọng Nữ BTV Hoài My Neural (Đọc rõ ràng cụ thể tên đơn vị & nội dung)
-        if !hasAudio {
-            hasAudio = await synthesizeToFile(text: clean, outputFile: audioFile, voice: voice)
-        }
-
+        // 1. ƯU TIÊN SỐ 1: Tổng hợp giọng Nữ BTV Hoài My Neural (hoặc giọng nữ Việt offline khi Microsoft 1006)
         if hasAudio && FileManager.default.fileExists(atPath: audioFile.path) {
             await playAudioFileSuspend(url: audioFile)
+            return
+        }
+
+        let serverRes = await fetchTtsFromServerDetailed(text: clean, permanentMp3File: audioFile, voice: voice)
+        if serverRes.success, let playUrl = serverRes.fileUrl, FileManager.default.fileExists(atPath: playUrl.path) {
+            await playAudioFileSuspend(url: playUrl)
+            if serverRes.isTemporaryFallback {
+                try? FileManager.default.removeItem(at: playUrl)
+            }
             return
         }
 
@@ -593,8 +652,16 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
     private var playedBroadcastIds: Set<String> = []
 
-    /// Đọc giọng Hoài My VTV (/api/tts) khi người dùng nhận Thông báo phát sóng có bật enableVoiceRead
-    public func speakBroadcastNotification(notifId: String, title: String, message: String, type: String = "INFO") {
+    /// Đọc giọng Hoài My VTV (/api/tts) khi người dùng nhận Thông báo phát sóng có bật enableVoiceRead.
+    /// Hỗ trợ nguyên văn `prewarmedSpeech` từ Server APNs push để trúng cache ngay lập tức (~65ms)
+    /// và tự gỡ khỏi `playedBroadcastIds` nếu lần đầu lỗi mạng để kênh còn lại (Push/Polling) đọc bù.
+    public func speakBroadcastNotification(
+        notifId: String,
+        title: String,
+        message: String,
+        type: String = "INFO",
+        prewarmedSpeech: String? = nil
+    ) {
         let mode = (UserDefaults.standard.string(forKey: "key_voice_notification_mode") ?? "REPEAT").uppercased()
         if mode == "OFF" { return }
         if isVoiceCallActive() { return }
@@ -607,25 +674,66 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             if !inserted { return }
         }
 
-        func cleanSpeech(_ raw: String) -> String {
-            var s = raw.replacingOccurrences(of: "https?://\\S+", with: "", options: [.regularExpression, .caseInsensitive])
-            s = s.unicodeScalars.filter { !($0.value >= 0x1F300 && $0.value <= 0x1FAFF) && !($0.value >= 0x2600 && $0.value <= 0x27BF) }.map { String($0) }.joined()
-            return s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrewarmed = (prewarmedSpeech ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let speech: String
+        if !trimmedPrewarmed.isEmpty {
+            speech = trimmedPrewarmed
+        } else {
+            func cleanSpeech(_ raw: String) -> String {
+                var s = raw.replacingOccurrences(of: "https?://\\S+", with: "", options: [.regularExpression, .caseInsensitive])
+                s = s.unicodeScalars.filter { !($0.value >= 0x1F300 && $0.value <= 0x1FAFF) && !($0.value >= 0x2600 && $0.value <= 0x27BF) }.map { String($0) }.joined()
+                return s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let upper = type.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let prefix: String
+            switch upper {
+            case "WARNING": prefix = "Cảnh báo từ hệ thống"
+            case "MAINTENANCE": prefix = "Thông báo bảo trì hệ thống"
+            default: prefix = "Thông báo từ hệ thống"
+            }
+
+            let parts = [prefix, cleanSpeech(title), cleanSpeech(message)].filter { !$0.isEmpty }
+            let combined = parts.joined(separator: ". ").replacingOccurrences(of: "\\.\\s*\\.", with: ".", options: .regularExpression)
+            speech = combined.count > 280 ? String(combined.prefix(277)) + "..." : combined
         }
 
-        let upper = type.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let prefix: String
-        switch upper {
-        case "WARNING": prefix = "Cảnh báo từ hệ thống"
-        case "MAINTENANCE": prefix = "Thông báo bảo trì hệ thống"
-        default: prefix = "Thông báo từ hệ thống"
+        guard !speech.isEmpty else {
+            if !cleanId.isEmpty {
+                playerLock.lock()
+                playedBroadcastIds.remove(cleanId)
+                playerLock.unlock()
+            }
+            return
         }
 
-        let parts = [prefix, cleanSpeech(title), cleanSpeech(message)].filter { !$0.isEmpty }
-        let combined = parts.joined(separator: ". ").replacingOccurrences(of: "\\.\\s*\\.", with: ".", options: .regularExpression)
-        guard !combined.isEmpty else { return }
-        let speech = combined.count > 280 ? String(combined.prefix(277)) + "..." : combined
-        speak(text: speech)
+        Task {
+            let md5 = Insecure.MD5.hash(data: Data(speech.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+            let ttsDir = cacheDir.appendingPathComponent("tts_cache")
+            try? FileManager.default.createDirectory(at: ttsDir, withIntermediateDirectories: true)
+            let permanentFile = ttsDir.appendingPathComponent("vtv_\(md5).mp3")
+
+            if FileManager.default.fileExists(atPath: permanentFile.path),
+               let attrs = try? FileManager.default.attributesOfItem(atPath: permanentFile.path),
+               let size = attrs[.size] as? Int64, size > 500 {
+                await self.playAudioFileSuspend(url: permanentFile)
+                return
+            }
+
+            let res = await self.fetchTtsFromServerDetailed(text: speech, permanentMp3File: permanentFile, voice: "vi-VN-HoaiMyNeural")
+            if res.success, let playUrl = res.fileUrl, FileManager.default.fileExists(atPath: playUrl.path) {
+                await self.playAudioFileSuspend(url: playUrl)
+                if res.isTemporaryFallback {
+                    try? FileManager.default.removeItem(at: playUrl)
+                }
+            } else if !cleanId.isEmpty {
+                // Cho phép thử lại ở lần poll/push kế tiếp nếu mạng lỗi tạm thời
+                self.playerLock.lock()
+                self.playedBroadcastIds.remove(cleanId)
+                self.playerLock.unlock()
+            }
+        }
     }
 
     public func stop() {
