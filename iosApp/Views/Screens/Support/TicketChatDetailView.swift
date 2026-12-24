@@ -762,8 +762,17 @@ public struct TicketChatDetailView: View {
                     }
                 }
 
-                // 4. Nút Bàn giao ca / Chuyển ticket (dành cho KTV / Chuyên viên được phân công)
-                if isAssignedOrAckTech && !isClosed && !isResolved {
+                // 4. Nút Bàn giao ca / Chuyển ticket (KTV/Chuyên viên được phân công HOẶC Trưởng cụm điều chuyển hộ trong Cụm mình)
+                let isClusterLeaderProxyHandover: Bool = {
+                    guard !isAssignedOrAckTech, !isClosed, !isResolved, !isCreator, !isEndUserOrStaffRole else { return false }
+                    guard !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && !viewModel.user.isHelpDesk else { return false }
+                    guard viewModel.user.isClusterLeader else { return false }
+                    if currentTicket.isSpecialistAssigned || currentTicket.assignedRole.uppercased() == "SPECIALIST" || currentTicket.assignedDepartmentId.uppercased().hasPrefix("TO_") {
+                        return false
+                    }
+                    return isAssignedCluster || currentTicket.assignedGroupLeaderEmail.caseInsensitiveCompare(myEmail) == .orderedSame
+                }()
+                if (isAssignedOrAckTech || isClusterLeaderProxyHandover) && !isClosed && !isResolved {
                     Button(action: {
                         viewModel.fetchKtvTechnicians()
                         activeSheet = .handover

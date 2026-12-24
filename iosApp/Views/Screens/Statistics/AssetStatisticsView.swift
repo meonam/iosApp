@@ -262,6 +262,9 @@ public struct AssetStatisticsView: View {
             .ignoresSafeArea(edges: .top)
             .task {
                 await loadServerDevicesSummary()
+                if viewModel.devices.isEmpty {
+                    await viewModel.fetchDevices(summaryOnly: false)
+                }
             }
         }
     }

@@ -219,6 +219,18 @@ private final class SessionViewModelsHolder: ObservableObject {
     let shiftViewModel = ShiftViewModel(user: User(), companyId: "SGCOOP", idToken: "")
 }
 
+private enum MainFullScreenCover: Identifiable {
+    case call
+    case ticketChat(SupportTicket)
+
+    var id: String {
+        switch self {
+        case .call: return "incoming_call_cover"
+        case .ticketChat(let t): return "ticket_chat_\(t.id)"
+        }
+    }
+}
+
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
 public struct MainContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -227,7 +239,7 @@ public struct MainContainerView: View {
     @StateObject private var sessionVMs = SessionViewModelsHolder()
     @StateObject private var networkMonitor = IosNetworkMonitor()
     @StateObject private var otaUpdateManager = IosOtaUpdateManager()
-    @StateObject private var incomingCallManager = IncomingCallManager.shared
+    @ObservedObject private var incomingCallManager = IncomingCallManager.shared
     private var supportViewModel: SupportViewModel { sessionVMs.supportViewModel }
     private var adminViewModel: AdminViewModel { sessionVMs.adminViewModel }
     private var deviceViewModel: DeviceViewModel { sessionVMs.deviceViewModel }
@@ -235,6 +247,7 @@ public struct MainContainerView: View {
     @State private var currentDestination: DrawerDestination = .home
     @State private var isDrawerOpen: Bool = false
     @State private var selectedTicketForChat: SupportTicket? = nil
+    @State private var activeFullScreenCover: MainFullScreenCover? = nil
     @State private var pendingNavTicketId: String? = nil   // Điều hướng từ notification "Tiếp nhận"
     @State private var wasInBackground: Bool = false       // Chỉ phục hồi phiên khi thực sự từ nền trở lại (tránh bão khi kéo Control Center)
     @State private var resumeTask: Task<Void, Never>? = nil
@@ -343,27 +356,7 @@ public struct MainContainerView: View {
                                 .disabled(isDrawerOpen)
                             }
 
-                            // Vùng vuốt mở Drawer chỉ ở mép trái 20pt (tuyệt đối không che bất kỳ nút bấm nào ở giữa/dưới màn hình)
-                            if isMainTab && !isDrawerOpen {
-                                Color.clear
-                                    .frame(width: 20)
-                                    .contentShape(Rectangle())
-                                    .padding(.top, SafeAreaHelper.top(geometry) + 56)
-                                    .padding(.bottom, 84)
-                                    .gesture(
-                                        DragGesture(minimumDistance: 16)
-                                            .onEnded { value in
-                                                let dx = value.translation.width
-                                                let dy = value.translation.height
-                                                if dx > 40 && abs(dx) > abs(dy) * 1.5 {
-                                                    withAnimation(.easeInOut(duration: 0.25)) {
-                                                        isDrawerOpen = true
-                                                    }
-                                                }
-                                            }
-                                    )
-                                    .zIndex(12)
-                            }
+                            // (Đã gỡ bỏ lớp Color.clear + DragGesture mép trái để tuyệt đối không cản cảm ứng tab/card trên iOS 18/26; mở menu qua nút ☰ trên TopBar)
 
                         // 3. NỀN MỜ VÀ THANH BÊN DRAWER TRƯỢT TỪ BÊN TRÁI
                         if isDrawerOpen {
@@ -466,24 +459,54 @@ public struct MainContainerView: View {
                             )
                         }
                     }
-                    // Tách riêng 2 fullScreenCover lên 2 tầng view độc lập (tránh lỗi SwiftUI khóa cảm ứng khi xếp chồng 2 fullScreenCover cùng 1 View)
-                    .background(
-                        Color.clear
-                            .fullScreenCover(isPresented: $incomingCallManager.isCallPresented) {
-                                CallView()
+                    // Hợp nhất 1 trình quản lý fullScreenCover duy nhất (tuyệt đối không gắn fullScreenCover trên .background(Color.clear) gây kẹt UIPresentationController/đơ cảm ứng trên iOS 18/26)
+                    .fullScreenCover(item: $activeFullScreenCover, onDismiss: {
+                        if incomingCallManager.isCallPresented {
+                            incomingCallManager.isCallPresented = false
+                        }
+                        if selectedTicketForChat != nil {
+                            selectedTicketForChat = nil
+                        }
+                    }) { cover in
+                        switch cover {
+                        case .call:
+                            CallView()
+                        case .ticketChat(let ticket):
+                            TicketChatDetailView(
+                                viewModel: supportViewModel,
+                                ticket: ticket,
+                                onBack: {
+                                    selectedTicketForChat = nil
+                                    activeFullScreenCover = nil
+                                }
+                            )
+                        }
+                    }
+                    .onChange(of: incomingCallManager.isCallPresented) { presented in
+                        if presented {
+                            activeFullScreenCover = .call
+                        } else if case .call = activeFullScreenCover {
+                            if let pendingTicket = selectedTicketForChat {
+                                activeFullScreenCover = .ticketChat(pendingTicket)
+                            } else {
+                                activeFullScreenCover = nil
                             }
-                    )
-                    .fullScreenCover(item: $selectedTicketForChat) { ticket in
-                        TicketChatDetailView(
-                            viewModel: supportViewModel,
-                            ticket: ticket,
-                            onBack: { selectedTicketForChat = nil }
-                        )
+                        }
+                    }
+                    .onChange(of: selectedTicketForChat) { ticket in
+                        if let t = ticket {
+                            if !incomingCallManager.isCallPresented {
+                                activeFullScreenCover = .ticketChat(t)
+                            }
+                        } else if case .ticketChat = activeFullScreenCover {
+                            activeFullScreenCover = nil
+                        }
                     }
                     .onChange(of: authViewModel.isAuthenticated) { authenticated in
                         if !authenticated {
                             isDrawerOpen = false
                             selectedTicketForChat = nil
+                            activeFullScreenCover = nil
                             showAddDeviceSheet = false
                         }
                     }

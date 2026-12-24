@@ -80,9 +80,12 @@ public struct HandoverTicketSheetView: View {
     private var availableTechs: [KtvOnlineLocation] {
         guard canHandoverTicket else { return [] }
         let cleanMy = myEmail
+        let currentHolder = ticket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isClProxyHandover = isClusterLeaderUser && !currentHolder.isEmpty && currentHolder != cleanMy
         let baseCandidates = viewModel.ktvTechnicians.filter { tech in
             let em = tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if em.isEmpty || em == cleanMy { return false }
+            let isExcluded = isClProxyHandover ? (em == currentHolder) : (em == cleanMy)
+            if em.isEmpty || isExcluded { return false }
             let role = tech.role.lowercased()
             let isExcluded = role == "user" || role == "admin" || role == "superadmin" || role == "super_admin" || role == "helpdesk" || role == "hd" ||
                 role.contains("admin") || role.contains("helpdesk") || role.contains("nhan vien") || role.contains("nhanvien") || role.contains("nhân viên")

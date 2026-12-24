@@ -67,6 +67,8 @@ public class HomeViewModel: ObservableObject {
     private var syncTimer: Timer? = nil
     private var sseObserver: NSObjectProtocol? = nil
     private var lastSseRefreshAt: Date = .distantPast
+    private var isLoadingDashboardTask: Bool = false
+    private var lastDashboardLoadedAt: Date = .distantPast
 
     public init(user: User, companyId: String, idToken: String) {
         self.user = user
@@ -159,20 +161,31 @@ public class HomeViewModel: ObservableObject {
     }
 
     // MARK: - TẢI TOÀN BỘ DỮ LIỆU DASHBOARD TRANG CHỦ
-    public func loadDashboardData() {
+    public func loadDashboardData(force: Bool = true) {
+        if isLoadingDashboardTask { return }
+        if !force && Date().timeIntervalSince(lastDashboardLoadedAt) < 12.0 {
+            return
+        }
+        isLoadingDashboardTask = true
+        lastDashboardLoadedAt = Date()
         isLoading = true
         Task {
+            defer {
+                self.isLoading = false
+                self.isLoadingDashboardTask = false
+            }
             await fetchUserProfileRealtime()
             await fetchCompanyBanner()
             await fetchSystemToggleConfig()
             await fetchGlobalControls()
             if self.enableDeviceManagement {
-                await fetchDevices()
+                await fetchDevices(summaryOnly: true)
             }
             await fetchOpenTickets()
             await fetchUnreadNotifications()
-            self.isLoading = false
-            self.startRealtimeSync()
+            if self.sseObserver == nil {
+                self.startRealtimeSync()
+            }
         }
     }
 
@@ -416,29 +429,39 @@ public class HomeViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 2. TẢI DANH SÁCH THIẾT BỊ (ƯU TIÊN SERVER REST API + FALLBACK FIRESTORE)
-    private func fetchDevices() async {
+    // MARK: - 2. TẢI DANH SÁCH THIẾT BỊ (ƯU TIÊN SERVER REST API + GIẢI MÃ JSON NGOÀI MAIN THREAD)
+    public func fetchDevices(summaryOnly: Bool = false) async {
         let isFullAccess = user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isWarehouse
         let cleanComp = (companyId.isEmpty ? "SGCOOP" : companyId).uppercased()
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
-        // 1. Lấy tổng số lượng chuẩn RBAC từ /devices/summary
+        // 1. Lấy tổng số lượng chuẩn RBAC từ /devices/summary (~200 byte, không cần tải 20 trang thiết bị khi chỉ ở Trang chủ!)
         var summaryTotal: Int? = nil
         if let sUrl = URL(string: "\(base)/api/companies/\(cleanComp)/devices/summary") {
             var sReq = URLRequest(url: sUrl)
             sReq.setValue("application/json", forHTTPHeaderField: "Accept")
             if !idToken.isEmpty { sReq.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             if let (sData, sResp) = await DatabaseHelper.executeSafeRequest(sReq),
-               sResp.statusCode == 200,
-               let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
-               (sJson["success"] as? Bool) == true,
-               let tot = (sJson["total"] as? NSNumber)?.intValue {
-                summaryTotal = tot
+               sResp.statusCode == 200 {
+                let parsedTotal: Int? = await Task.detached(priority: .userInitiated) {
+                    guard let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                          (sJson["success"] as? Bool) == true,
+                          let tot = (sJson["total"] as? NSNumber)?.intValue else { return nil }
+                    return tot
+                }.value
+                summaryTotal = parsedTotal
             }
         }
 
-        // 2. Lấy danh sách thiết bị từ Server API /devices?page=..&limit=200 (không bị giới hạn Firestore)
-        var restItems: [[String: Any]] = []
+        if summaryOnly, let summaryTotal = summaryTotal {
+            if self.totalDevicesCount != summaryTotal {
+                self.totalDevicesCount = summaryTotal
+            }
+            return
+        }
+
+        // 2. Lấy danh sách thiết bị từ Server API /devices?page=..&limit=200 (giải mã & ánh xạ hoàn toàn ngoài Main Thread)
+        var rawPages: [Data] = []
         var page = 1
         var totalPages = 1
         var restOk = false
@@ -448,54 +471,70 @@ public class HomeViewModel: ObservableObject {
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
-               resp.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               (json["success"] as? Bool) == true,
-               let items = json["items"] as? [[String: Any]] {
-                restOk = true
-                restItems.append(contentsOf: items)
-                totalPages = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
-                if items.isEmpty { break }
-                page += 1
+               resp.statusCode == 200 {
+                let pageMeta: (Bool, Int, Int) = await Task.detached(priority: .userInitiated) {
+                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          (json["success"] as? Bool) == true,
+                          let items = json["items"] as? [[String: Any]] else { return (false, 1, 0) }
+                    let tp = max(1, (json["totalPages"] as? NSNumber)?.intValue ?? 1)
+                    return (true, tp, items.count)
+                }.value
+                if pageMeta.0 {
+                    restOk = true
+                    rawPages.append(data)
+                    totalPages = pageMeta.1
+                    if pageMeta.2 == 0 { break }
+                    page += 1
+                } else {
+                    break
+                }
             } else {
                 break
             }
         } while page <= totalPages && page <= 20
 
         if restOk {
-            let parsedDevices: [ThietBi] = restItems.compactMap { d in
-                let id = (d["id"] as? String) ?? ""
-                guard !id.isEmpty else { return nil }
-                let ca: Int64 = {
-                    if let n = d["createdAt"] as? NSNumber { return n.int64Value }
-                    if let n = d["updatedAt"] as? NSNumber { return n.int64Value }
-                    return 0
-                }()
-                return ThietBi(
-                    id: id,
-                    ten: (d["ten"] as? String) ?? (d["name"] as? String) ?? id,
-                    tenDonVi: (d["tenDonVi"] as? String) ?? (d["donVi"] as? String) ?? "",
-                    trangThai: (d["trangThai"] as? String) ?? (d["status"] as? String) ?? "",
-                    createdAt: ca,
-                    role: (d["role"] as? String) ?? "",
-                    loai: (d["loai"] as? String) ?? (d["type"] as? String) ?? "",
-                    phongBan: (d["phongBan"] as? String) ?? (d["departmentId"] as? String) ?? "",
-                    moTa: (d["moTa"] as? String) ?? (d["description"] as? String) ?? "",
-                    createdBy: (d["createdBy"] as? String) ?? "",
-                    companyId: (d["companyId"] as? String) ?? cleanComp,
-                    synced: true,
-                    donViMuon: (d["donViMuon"] as? String) ?? "",
-                    phongBanMuon: (d["phongBanMuon"] as? String) ?? "",
-                    nguoiMuon: (d["nguoiMuon"] as? String) ?? "",
-                    ngayMuon: (d["ngayMuon"] as? String) ?? "",
-                    ngayHenTra: (d["ngayHenTra"] as? String) ?? ""
-                )
-            }
+            let capturedComp = cleanComp
+            let parsedDevices: [ThietBi] = await Task.detached(priority: .userInitiated) {
+                var result: [ThietBi] = []
+                for data in rawPages {
+                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let items = json["items"] as? [[String: Any]] else { continue }
+                    for d in items {
+                        let id = (d["id"] as? String) ?? ""
+                        guard !id.isEmpty else { continue }
+                        let ca: Int64 = {
+                            if let n = d["createdAt"] as? NSNumber { return n.int64Value }
+                            if let n = d["updatedAt"] as? NSNumber { return n.int64Value }
+                            return 0
+                        }()
+                        result.append(ThietBi(
+                            id: id,
+                            ten: (d["ten"] as? String) ?? (d["name"] as? String) ?? id,
+                            tenDonVi: (d["tenDonVi"] as? String) ?? (d["donVi"] as? String) ?? "",
+                            trangThai: (d["trangThai"] as? String) ?? (d["status"] as? String) ?? "",
+                            createdAt: ca,
+                            role: (d["role"] as? String) ?? "",
+                            loai: (d["loai"] as? String) ?? (d["type"] as? String) ?? "",
+                            phongBan: (d["phongBan"] as? String) ?? (d["departmentId"] as? String) ?? "",
+                            moTa: (d["moTa"] as? String) ?? (d["description"] as? String) ?? "",
+                            createdBy: (d["createdBy"] as? String) ?? "",
+                            companyId: (d["companyId"] as? String) ?? capturedComp,
+                            synced: true,
+                            donViMuon: (d["donViMuon"] as? String) ?? "",
+                            phongBanMuon: (d["phongBanMuon"] as? String) ?? "",
+                            nguoiMuon: (d["nguoiMuon"] as? String) ?? "",
+                            ngayMuon: (d["ngayMuon"] as? String) ?? "",
+                            ngayHenTra: (d["ngayHenTra"] as? String) ?? ""
+                        ))
+                    }
+                }
+                return result
+            }.value
             self.devices = parsedDevices
-            if let summaryTotal = summaryTotal {
-                self.totalDevicesCount = summaryTotal
-            } else {
-                self.totalDevicesCount = parsedDevices.count
+            let nextCount = summaryTotal ?? parsedDevices.count
+            if self.totalDevicesCount != nextCount {
+                self.totalDevicesCount = nextCount
             }
             return
         }

@@ -284,7 +284,7 @@ public struct HomeScreenView: View {
             }
         }
         .onAppear {
-            viewModel.loadDashboardData()
+            viewModel.loadDashboardData(force: false)
         }
         // Alert Xác nhận đăng xuất
         .alert("Đăng xuất", isPresented: $showLogoutConfirmDialog) {
