@@ -84,8 +84,8 @@ public struct HandoverTicketSheetView: View {
         let isClProxyHandover = isClusterLeaderUser && !currentHolder.isEmpty && currentHolder != cleanMy
         let baseCandidates = viewModel.ktvTechnicians.filter { tech in
             let em = tech.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let isExcluded = isClProxyHandover ? (em == currentHolder) : (em == cleanMy)
-            if em.isEmpty || isExcluded { return false }
+            let isSelfOrHolder = isClProxyHandover ? (em == currentHolder) : (em == cleanMy)
+            if em.isEmpty || isSelfOrHolder { return false }
             let role = tech.role.lowercased()
             let isExcluded = role == "user" || role == "admin" || role == "superadmin" || role == "super_admin" || role == "helpdesk" || role == "hd" ||
                 role.contains("admin") || role.contains("helpdesk") || role.contains("nhan vien") || role.contains("nhanvien") || role.contains("nhân viên")
