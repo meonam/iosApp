@@ -3,6 +3,8 @@ name: Build & Deploy iOS App (.IPA -> TestFlight)
 on:
   push:
     branches: [ "main", "master", "sgcoop-handover" ]
+    paths-ignore:
+      - ".github/workflows/ios-simulator-appetize.yml"
     tags: [ "v*" ]
   workflow_dispatch:
 
