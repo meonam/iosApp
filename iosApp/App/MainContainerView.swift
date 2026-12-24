@@ -231,10 +231,23 @@ private enum MainFullScreenCover: Identifiable {
     }
 }
 
+// Bộ định tuyến điều hướng độc lập dùng ObservableObject (@Published) thay vì @State trên Root View:
+// Miễn nhiễm 100% với lỗi đơ @State tầng gốc trên iOS 18/26/27 khi vuốt tắt app mở lại (auto-login).
+@MainActor
+private final class AppNavigationRouter: ObservableObject {
+    @Published var currentDestination: DrawerDestination = .home
+    @Published var isDrawerOpen: Bool = false
+    @Published var selectedTicketForChat: SupportTicket? = nil
+    @Published var activeFullScreenCover: MainFullScreenCover? = nil
+    @Published var pendingNavTicketId: String? = nil
+    @Published var showAddDeviceSheet: Bool = false
+}
+
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
 public struct MainContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var authViewModel = AuthViewModel()
+    @StateObject private var router = AppNavigationRouter()
     @StateObject private var homeViewModel = HomeViewModel(user: User(), companyId: "SGCOOP", idToken: "")
     @StateObject private var sessionVMs = SessionViewModelsHolder()
     @StateObject private var networkMonitor = IosNetworkMonitor()
@@ -244,16 +257,32 @@ public struct MainContainerView: View {
     private var adminViewModel: AdminViewModel { sessionVMs.adminViewModel }
     private var deviceViewModel: DeviceViewModel { sessionVMs.deviceViewModel }
     private var shiftViewModel: ShiftViewModel { sessionVMs.shiftViewModel }
-    @State private var currentDestination: DrawerDestination = .home
-    @State private var isDrawerOpen: Bool = false
-    @State private var selectedTicketForChat: SupportTicket? = nil
-    @State private var activeFullScreenCover: MainFullScreenCover? = nil
-    @State private var pendingNavTicketId: String? = nil   // Điều hướng từ notification "Tiếp nhận"
+    private var currentDestination: DrawerDestination {
+        get { router.currentDestination }
+        nonmutating set { router.currentDestination = newValue }
+    }
+    private var isDrawerOpen: Bool {
+        get { router.isDrawerOpen }
+        nonmutating set { router.isDrawerOpen = newValue }
+    }
+    private var selectedTicketForChat: SupportTicket? {
+        get { router.selectedTicketForChat }
+        nonmutating set { router.selectedTicketForChat = newValue }
+    }
+    private var activeFullScreenCover: MainFullScreenCover? {
+        get { router.activeFullScreenCover }
+        nonmutating set { router.activeFullScreenCover = newValue }
+    }
+    private var pendingNavTicketId: String? {
+        get { router.pendingNavTicketId }
+        nonmutating set { router.pendingNavTicketId = newValue }
+    }
+    private var showAddDeviceSheet: Bool {
+        get { router.showAddDeviceSheet }
+        nonmutating set { router.showAddDeviceSheet = newValue }
+    }
     @State private var wasInBackground: Bool = false       // Chỉ phục hồi phiên khi thực sự từ nền trở lại (tránh bão khi kéo Control Center)
     @State private var resumeTask: Task<Void, Never>? = nil
-
-    // Sheets mở từ khắp nơi
-    @State private var showAddDeviceSheet: Bool = false
 
     public init() {}
 
@@ -270,7 +299,19 @@ public struct MainContainerView: View {
     public var body: some View {
         GeometryReader { geometry in
             Group {
-                if !authViewModel.isAuthenticated {
+                if authViewModel.isBootstrappingSession {
+                    VStack(spacing: 14) {
+                        Image("logo_app")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 72, height: 72)
+                            .cornerRadius(16)
+                        ProgressView()
+                            .tint(.white)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(hex: "#0F172A").ignoresSafeArea())
+                } else if !authViewModel.isAuthenticated {
                     LoginView(viewModel: authViewModel) {
                         currentDestination = .home
                     }
@@ -460,7 +501,7 @@ public struct MainContainerView: View {
                         }
                     }
                     // Hợp nhất 1 trình quản lý fullScreenCover duy nhất (tuyệt đối không gắn fullScreenCover trên .background(Color.clear) gây kẹt UIPresentationController/đơ cảm ứng trên iOS 18/26)
-                    .fullScreenCover(item: $activeFullScreenCover, onDismiss: {
+                    .fullScreenCover(item: $router.activeFullScreenCover, onDismiss: {
                         if incomingCallManager.isCallPresented {
                             incomingCallManager.isCallPresented = false
                         }
@@ -720,6 +761,9 @@ public struct MainContainerView: View {
                     }
                 }
             }
+            .task {
+                await authViewModel.bootstrapSavedSessionIfNeeded()
+            }
         }
         .ignoresSafeArea()
     }
@@ -847,7 +891,7 @@ public struct MainContainerView: View {
                     onNavigateToAdd: { showAddDeviceSheet = true },
                     onNavigateToPrint: { currentDestination = .printBarcode }
                 )
-                .sheet(isPresented: $showAddDeviceSheet) {
+                .sheet(isPresented: $router.showAddDeviceSheet) {
                     AddDeviceView(
                         viewModel: deviceViewModel,
                         onDismiss: {

@@ -15,6 +15,8 @@ public class AuthViewModel: ObservableObject {
     @Published public var currentIdToken: String = ""
     @Published public var currentRefreshToken: String = ""
     @Published public var isAuthenticated: Bool = false
+    @Published public var isBootstrappingSession: Bool = true
+    private var hasBootstrappedSession: Bool = false
 
     // State đổi mật khẩu bắt buộc
     @Published public var showForceChangePasswordModal: Bool = false
@@ -38,8 +40,18 @@ public class AuthViewModel: ObservableObject {
     }
 
     public init() {
-        // Tải session đã lưu từ UserDefaults nếu có
+        // Không đột biến @Published / khởi tạo dịch vụ nền đồng bộ trong init() của @StateObject trên frame 0
+        // (ngăn lỗi đơ @State/tầng điều hướng gốc trên iOS 18/26/27 khi vuốt tắt app mở lại).
+        // Phiên đăng nhập đã lưu sẽ được khôi phục trong bootstrapSavedSessionIfNeeded() ngay sau khi WindowGroup gắn xong (~40ms).
+    }
+
+    public func bootstrapSavedSessionIfNeeded() async {
+        guard !hasBootstrappedSession else { return }
+        hasBootstrappedSession = true
+        // Nhường 1 nhịp (~40ms) để UIWindow & đồ thị SwiftUI DynamicProperty cài đặt hoàn tất trước khi chuyển vào shell chính
+        try? await Task.sleep(nanoseconds: 40_000_000)
         loadSavedSession()
+        isBootstrappingSession = false
     }
 
     public func login() {
@@ -300,13 +312,18 @@ public class AuthViewModel: ObservableObject {
                 }
             }
 
-            // Luôn đồng bộ lại thông tin profile mới nhất từ Firestore để cập nhật phòng ban/đơn vị
+            // Luôn đồng bộ lại thông tin profile mới nhất từ Firestore để cập nhật phòng ban/đơn vị (chỉ gán nếu thực sự thay đổi)
             Task {
                 let (compId, freshUser) = await AuthService.shared.resolveUserProfile(email: savedEmail, idToken: self.currentIdToken)
                 if let u = freshUser {
                     await MainActor.run {
-                        self.currentUser = u
-                        if !compId.isEmpty { self.currentCompanyId = self.normalizeCompanyId(compId) }
+                        let normComp = compId.isEmpty ? self.currentCompanyId : self.normalizeCompanyId(compId)
+                        if self.currentUser != u {
+                            self.currentUser = u
+                        }
+                        if self.currentCompanyId != normComp {
+                            self.currentCompanyId = normComp
+                        }
                         self.saveSession()
                     }
                 }
