@@ -356,6 +356,32 @@ public struct SupportRatingReportView: View {
                                 .cornerRadius(12)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
 
+                                // Thống kê Phản hồi KH (Tự ĐG vs Auto 5★ 24h — Nội bộ)
+                                if canViewAllReports {
+                                    let ratedOnly = tickets.filter { $0.rating > 0 }
+                                    let autoCnt = ratedOnly.filter { $0.isAutoRated }.count
+                                    let manualCnt = max(0, ratedOnly.count - autoCnt)
+                                    let manualPct = ratedOnly.isEmpty ? 0.0 : (Double(manualCnt) * 100.0 / Double(ratedOnly.count))
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("⭐ PHẢN HỒI KHÁCH HÀNG (NỘI BỘ)")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .foregroundColor(Color(hex: "92400E"))
+                                        HStack {
+                                            Text("✅ Tự ĐG: \(String(format: "%.0f%%", manualPct)) (\(manualCnt))")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundColor(Color(hex: "047857"))
+                                            Spacer()
+                                            Text("🤖 Auto 5★ (24h): \(autoCnt)")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundColor(Color(hex: "0369A1"))
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(Color(hex: "FFFBEB"))
+                                    .cornerRadius(12)
+                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "FDE68A"), lineWidth: 1))
+                                }
+
                                 // KTV Leaderboard (chỉ hiển thị toàn công ty khi có quyền Admin/HelpDesk; KTV/Chuyên viên chỉ xem kết quả cá nhân)
                                 VStack(alignment: .leading, spacing: 12) {
                                     Text(canViewAllReports ? "BẢNG XẾP HẠNG KỸ THUẬT VIÊN" : "HIỆU SUẤT CÁ NHÂN")
