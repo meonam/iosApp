@@ -63,6 +63,8 @@ public struct User: Identifiable, Codable, Hashable {
     public var onDutyShift: String
     public var onDutySource: String
     public var onDutySince: Int64
+    public var customerRatingTag: String?
+    public var customerTagNote: String?
 
     public init(
         maNhanVien: String = "",
@@ -100,7 +102,9 @@ public struct User: Identifiable, Codable, Hashable {
         isOnDuty: Bool = false,
         onDutyShift: String = "",
         onDutySource: String = "",
-        onDutySince: Int64 = 0
+        onDutySince: Int64 = 0,
+        customerRatingTag: String? = nil,
+        customerTagNote: String? = nil
     ) {
         self.maNhanVien = maNhanVien
         self.email = email
@@ -138,6 +142,8 @@ public struct User: Identifiable, Codable, Hashable {
         self.onDutyShift = onDutyShift
         self.onDutySource = onDutySource
         self.onDutySince = onDutySince
+        self.customerRatingTag = customerRatingTag
+        self.customerTagNote = customerTagNote
     }
 
     // Computed Properties phân quyền chuẩn xác 1:1 theo User.kt

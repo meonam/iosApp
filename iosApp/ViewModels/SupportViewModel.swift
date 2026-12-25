@@ -4506,6 +4506,8 @@ public class SupportViewModel: ObservableObject {
             let onDutyShift = DatabaseHelper.getString(fields["onDutyShift"] as? [String: Any])
             let onDutySource = DatabaseHelper.getString(fields["onDutySource"] as? [String: Any])
             let onDutySince = DatabaseHelper.getInt64(fields["onDutySince"] as? [String: Any])
+            let customerRatingTag = DatabaseHelper.getString(fields["customerRatingTag"] as? [String: Any])
+            let customerTagNote = DatabaseHelper.getString(fields["customerTagNote"] as? [String: Any])
             let onlineWindowMs = Int64(max(1, self.ktvOfflineViolationMinutes)) * 60 * 1000
             let isOnline = rawOnline && (lastActiveAt > 0) && (nowMs - lastActiveAt <= onlineWindowMs)
 
@@ -4531,7 +4533,9 @@ public class SupportViewModel: ObservableObject {
                 isOnDuty: isOnDuty,
                 onDutyShift: onDutyShift,
                 onDutySource: onDutySource,
-                onDutySince: onDutySince
+                onDutySince: onDutySince,
+                customerRatingTag: customerRatingTag.isEmpty ? nil : customerRatingTag,
+                customerTagNote: customerTagNote.isEmpty ? nil : customerTagNote
             )
         }
     }
