@@ -1,13 +1,13 @@
 import SwiftUI
 
 public struct SettingsView: View {
-    // Barcode symbologies
+    // Barcode symbologies (mặc định khớp 100% Android SettingsFragment)
     @AppStorage("pref_ean13") private var ean13: Bool = true
     @AppStorage("pref_ean8") private var ean8: Bool = true
     @AppStorage("pref_upca") private var upca: Bool = true
-    @AppStorage("pref_code128") private var code128: Bool = true
+    @AppStorage("pref_code128") private var code128: Bool = false
     @AppStorage("pref_code39") private var code39: Bool = true
-    @AppStorage("pref_qrcode") private var qrcode: Bool = true
+    @AppStorage("pref_qrcode") private var qrcode: Bool = false
     
     // Scanner feedback
     @AppStorage("pref_beep") private var enableBeep: Bool = true
@@ -169,6 +169,10 @@ public struct SettingsView: View {
                 
                 // Button Lưu
                 Button(action: {
+                    if !(ean13 || ean8 || upca || code128 || code39 || qrcode) {
+                        ean13 = true
+                    }
+                    NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil)
                     showSavedAlert = true
                 }) {
                     Text("LƯU CÀI ĐẶT")
@@ -184,6 +188,12 @@ public struct SettingsView: View {
             }
         }
         .background(Color(UIColor.systemGroupedBackground))
+        .onChange(of: ean13) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
+        .onChange(of: ean8) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
+        .onChange(of: upca) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
+        .onChange(of: code128) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
+        .onChange(of: code39) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
+        .onChange(of: qrcode) { _ in NotificationCenter.default.post(name: .barcodeSettingsDidChange, object: nil) }
         .alert(isPresented: $showSavedAlert) {
             Alert(
                 title: Text("Thông báo"),

@@ -603,7 +603,7 @@ public struct WifiSyncView: View {
     private var uidScannerSheet: some View {
         NavigationView {
             ZStack {
-                CameraScannerView(isTorchOn: isUidTorchOn) { code in
+                CameraScannerView(isTorchOn: isUidTorchOn, allowAllTypes: true) { code in
                     let clean = code.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !clean.isEmpty {
                         let oldUid = uidNumber

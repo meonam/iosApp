@@ -99,7 +99,7 @@ public struct InfoView: View {
                 
                 // Copyright & Support
                 VStack(spacing: 4) {
-                    Text("BarcodeScanner © 2026")
+                    Text("Huyền Hân © 2026")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary)
                     Text("Hỗ trợ: barcodescanner0101@gmail.com")

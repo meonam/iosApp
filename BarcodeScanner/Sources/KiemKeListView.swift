@@ -21,7 +21,6 @@ public struct ShareSheetPresenter {
             
             let activityVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
             
-            // Cấu hình Popover cho iPad để không bao giờ bị crash hoặc mất dialog
             if let popover = activityVC.popoverPresentationController {
                 popover.sourceView = topController.view
                 popover.sourceRect = CGRect(x: topController.view.bounds.midX, y: topController.view.bounds.midY, width: 0, height: 0)
@@ -34,43 +33,58 @@ public struct ShareSheetPresenter {
 }
 
 public struct KiemKeListView: View {
+    private enum FieldFocus: Hashable {
+        case barcode
+        case quantity
+    }
+    
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var focusedField: FieldFocus?
+    
     @State private var items: [InventoryItem] = []
     @State private var totalCount: Int = 0
     @State private var barcodeText: String = ""
-    @State private var quantityText: String = "1"
+    @State private var quantityText: String = ""
     
     // Camera Scanning State
     @State private var isCameraActive: Bool = false
     @State private var isTorchOn: Bool = false
     @State private var bannerMessage: String = ""
+    @State private var bannerColor: Color = .green
     @State private var showBanner: Bool = false
     @State private var lastScannedCode: String = ""
     @State private var lastScannedTime: Date = Date.distantPast
     
-    // Checkboxes
-    @State private var isNoProductsChecked: Bool = false
-    @State private var isPLUChecked: Bool = false
+    // Checkboxes (Mặc định khớp 100% Android KiemKeFragment)
+    @State private var isNoProductsChecked: Bool = true
+    @State private var isPLUChecked: Bool = true
     @State private var isQty1Checked: Bool = false
     
-    // Edit Item Sheet / Alert
+    // Edit Item Sheet
     @State private var editingItem: InventoryItem? = nil
     @State private var editBarcode: String = ""
     @State private var editQuantity: String = ""
     @State private var showEditDialog: Bool = false
     
-    // Delete All Confirmation
-    @State private var showDeleteAllAlert: Bool = false
+    // Add Product Name Sheet (khi bỏ check "Không SP" và mã chưa có trong danh mục)
+    @State private var showAddProductSheet: Bool = false
+    @State private var pendingProductBarcode: String = ""
+    @State private var pendingProductQuantity: Double? = nil
+    @State private var newProductName: String = ""
     
-    // Alert khi không có dữ liệu để xuất file
+    // Alerts
+    @State private var showDeleteAllAlert: Bool = false
     @State private var showNoDataAlert: Bool = false
     
     private let db = DatabaseHelper.shared
+    private let pinkColor = Color(red: 237/255, green: 6/255, blue: 119/255)
+    private let usbSyncTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
     
     public init() {}
     
     public var body: some View {
         VStack(spacing: 0) {
-            // Header Top
+            // TopBar giống Android: nền hồng, tiêu đề "Quét mã", không có "Tổng"
             headerSection
             
             // Camera Preview Section (Chỉ hiện khi bấm nút "Quét mã")
@@ -78,14 +92,14 @@ public struct KiemKeListView: View {
                 cameraPreviewSection
             }
             
-            // Floating Success Banner
+            // Floating Banner
             if showBanner {
                 Text(bannerMessage)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
-                    .background(Color.green)
+                    .background(bannerColor)
                     .cornerRadius(8)
                     .padding(.top, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -94,11 +108,8 @@ public struct KiemKeListView: View {
             // Input Card
             inputCardSection
             
-            // Checkboxes & Actions Row (Nút Xuất file chia sẻ + Checkboxes)
+            // Checkboxes & Share Row
             optionsRowSection
-            
-            // Scan Button (Quét mã / Dừng) tương tự như Android
-            scanControlButton
             
             // Table Header
             tableHeaderView
@@ -124,10 +135,18 @@ public struct KiemKeListView: View {
                                 .frame(width: 40, alignment: .center)
                                 .foregroundColor(.primary)
                             
-                            Text(item.barcode)
-                                .font(.system(size: 14, weight: .medium, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.barcode)
+                                    .font(.system(size: 14, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
+                                if !isNoProductsChecked {
+                                    Text(item.productName ?? "Chưa có tên")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(pinkColor)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             
                             Text(item.formattedQuantity)
                                 .font(.system(size: 14, weight: .semibold))
@@ -160,30 +179,63 @@ public struct KiemKeListView: View {
                 }
                 .listStyle(PlainListStyle())
             }
+            
+            // Nút Quét mã / Dừng nằm ở cuối giống Android KiemKeScreen
+            scanControlButton
         }
         .background(Color(UIColor.systemGroupedBackground))
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Button("Đóng") {
+                    focusedField = nil
+                }
+                Spacer()
+                Button(action: {
+                    confirmManualEntry()
+                }) {
+                    Text("Lưu")
+                        .fontWeight(.bold)
+                        .foregroundColor(.blue)
+                }
+            }
+        }
         .onAppear {
+            db.checkExternalChangeAndNotify()
             loadData()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .inventoryDidClearRemotely)) { _ in
-            loadData()
-            bannerMessage = "Máy tính đã xoá sạch dữ liệu kiểm kê!"
-            withAnimation { showBanner = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                withAnimation { showBanner = false }
+        .onReceive(usbSyncTimer) { _ in
+            // Tự động phát hiện khi PC xóa HH.db qua cáp USB để clear lưới & mở lại kết nối ngay
+            db.checkExternalChangeAndNotify()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                db.checkExternalChangeAndNotify()
+                loadData()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .inventoryDidClearRemotely)) { _ in
+            lastScannedCode = ""
+            lastScannedTime = Date.distantPast
+            barcodeText = ""
+            quantityText = isQty1Checked ? "1" : ""
+            focusedField = nil
+            loadData()
+            showToast("Máy tính đã xóa sạch dữ liệu kiểm kê!", color: .green)
         }
         .sheet(isPresented: $showEditDialog) {
             editItemSheet
         }
+        .sheet(isPresented: $showAddProductSheet) {
+            addProductSheet
+        }
         .alert(isPresented: $showDeleteAllAlert) {
             Alert(
-                title: Text("Xác nhận xoá tất cả"),
-                message: Text("Bạn có chắc chắn muốn xoá toàn bộ dữ liệu kiểm kê trong máy không? Thao tác này không thể hoàn tác."),
-                primaryButton: .destructive(Text("Xoá sạch")) {
+                title: Text("Xác nhận xóa tất cả"),
+                message: Text("Bạn có chắc chắn muốn xóa toàn bộ dữ liệu kiểm kê trong máy không? Thao tác này không thể hoàn tác."),
+                primaryButton: .destructive(Text("Xóa sạch")) {
                     deleteAllData()
                 },
-                secondaryButton: .cancel(Text("Huỷ"))
+                secondaryButton: .cancel(Text("Hủy"))
             )
         }
         .alert(isPresented: $showNoDataAlert) {
@@ -198,30 +250,22 @@ public struct KiemKeListView: View {
     // MARK: - Subviews
     
     private var headerSection: some View {
-        HStack {
-            Text("KIỂM KÊ KHO")
+        ZStack {
+            pinkColor
+                .frame(height: 50)
+            Text("Quét mã")
                 .font(.system(size: 18, weight: .bold))
-                .foregroundColor(.primary)
-            Spacer()
-            Text("Tổng: \(totalCount)")
-                .font(.system(size: 14, weight: .bold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Color.blue.opacity(0.15))
-                .foregroundColor(.blue)
-                .cornerRadius(8)
+                .foregroundColor(.white)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
     }
     
     private var cameraPreviewSection: some View {
         ZStack {
-            CameraScannerView(isTorchOn: isTorchOn) { code in
+            CameraScannerView(isTorchOn: isTorchOn, allowAllTypes: false) { code in
                 handleCameraScanned(code: code)
             }
-            .frame(height: 140)
+            .frame(height: 120)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
@@ -233,7 +277,6 @@ public struct KiemKeListView: View {
                     .frame(height: 2)
             )
             
-            // Nút bật/tắt đèn Flash
             VStack {
                 HStack {
                     Spacer()
@@ -251,7 +294,7 @@ public struct KiemKeListView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4)
+        .padding(.top, 6)
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
     
@@ -259,32 +302,65 @@ public struct KiemKeListView: View {
         VStack(spacing: 8) {
             // Barcode Row
             HStack(spacing: 8) {
-                Text("Mã hàng:")
+                Text("Barcode:")
                     .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(pinkColor)
                     .frame(width: 75, alignment: .leading)
                 
-                TextField("Nhập hoặc quét mã...", text: $barcodeText)
+                TextField("Nhập mã vạch", text: $barcodeText)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .font(.system(size: 14))
+                    .focused($focusedField, equals: .barcode)
+                    .submitLabel(isQty1Checked ? .done : .next)
                     .onSubmit {
-                        addBarcodeManually()
+                        if isQty1Checked {
+                            confirmManualEntry()
+                        } else {
+                            quantityText = ""
+                            focusedField = .quantity
+                        }
                     }
             }
             
-            // Quantity Row (Không cần nút Thêm ngay số lượng, nhấn Return để thêm)
+            // Quantity Row
             HStack(spacing: 8) {
                 Text("Số lượng:")
                     .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(pinkColor)
                     .frame(width: 75, alignment: .leading)
                 
-                TextField("1", text: $quantityText)
+                TextField(isQty1Checked ? "1" : "Nhập số lượng", text: $quantityText)
                     .keyboardType(.decimalPad)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .font(.system(size: 14))
                     .disabled(isQty1Checked)
-                    .onSubmit {
-                        addBarcodeManually()
+                    .focused($focusedField, equals: .quantity)
+                    .onChange(of: quantityText) { newVal in
+                        guard !isQty1Checked else { return }
+                        let digitsOnly = newVal.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: ".", with: "")
+                        let numericVal = Double(newVal.replacingOccurrences(of: ",", with: ".")) ?? 0
+                        if digitsOnly.count >= 6 || numericVal > 99999 {
+                            quantityText = ""
+                            showToast("Không được scan mã vạch vào ô số lượng!", color: .red)
+                        }
                     }
+                    .onSubmit {
+                        confirmManualEntry()
+                    }
+                
+                if !isQty1Checked && !barcodeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button(action: {
+                        confirmManualEntry()
+                    }) {
+                        Text("Lưu")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Color.blue)
+                            .cornerRadius(6)
+                    }
+                }
             }
             
             // Ghi chú phía trên nút Delete giống Android
@@ -292,8 +368,7 @@ public struct KiemKeListView: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(Color.red)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
+                .padding(.top, 2)
             
             // Nút Delete nhỏ gọn giống Android
             Button(action: {
@@ -304,7 +379,7 @@ public struct KiemKeListView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 7)
-                    .background(Color.red)
+                    .background(Color.blue)
                     .cornerRadius(6)
             }
             .frame(maxWidth: .infinity, alignment: .center)
@@ -314,27 +389,26 @@ public struct KiemKeListView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.blue)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 2)
         }
-        .padding(12)
+        .padding(10)
         .background(Color(UIColor.secondarySystemGroupedBackground))
         .cornerRadius(12)
         .padding(.horizontal, 12)
+        .padding(.top, 6)
         .shadow(color: Color.black.opacity(0.04), radius: 3, x: 0, y: 1)
     }
     
     private var optionsRowSection: some View {
-        HStack(spacing: 12) {
-            // Nút Xuất file / Chia sẻ (Zalo, Mail, Tệp, Tin nhắn...) chuẩn như Android
+        HStack(spacing: 10) {
             Button(action: handleShareData) {
                 HStack(spacing: 4) {
                     Image(systemName: "square.and.arrow.up.fill")
-                        .font(.system(size: 13, weight: .bold))
-                    Text("Xuất file")
                         .font(.system(size: 12, weight: .bold))
+                    Text("Xuất file")
+                        .font(.system(size: 11, weight: .bold))
                 }
                 .foregroundColor(.white)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 6)
                 .background(Color.blue)
                 .cornerRadius(8)
@@ -343,21 +417,27 @@ public struct KiemKeListView: View {
             Spacer()
             
             ToggleCheck(title: "Không SP", isChecked: $isNoProductsChecked)
+                .onChange(of: isNoProductsChecked) { _ in
+                    loadData()
+                }
             ToggleCheck(title: "PLU", isChecked: $isPLUChecked)
-            ToggleCheck(title: "SL = 1", isChecked: $isQty1Checked)
+            ToggleCheck(title: "SL 1", isChecked: $isQty1Checked)
                 .onChange(of: isQty1Checked) { newValue in
                     if newValue {
                         quantityText = "1"
+                        focusedField = nil
+                    } else {
+                        quantityText = ""
                     }
                 }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 6)
     }
     
-    // Nút Quét mã tương tự Android (nằm ngay trên tiêu đề bảng)
     private var scanControlButton: some View {
         Button(action: {
+            focusedField = nil
             withAnimation(.easeInOut(duration: 0.25)) {
                 isCameraActive.toggle()
             }
@@ -370,25 +450,25 @@ public struct KiemKeListView: View {
             }
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
+            .frame(height: 42)
             .background(isCameraActive ? Color.orange : Color(red: 0.12, green: 0.58, blue: 0.28))
             .cornerRadius(8)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
     
     private var tableHeaderView: some View {
         HStack(spacing: 8) {
             Text("STT")
                 .frame(width: 40, alignment: .center)
-            Text("Mã hàng")
+            Text("Barcode")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Số lượng")
+            Text("Qty")
                 .frame(width: 60, alignment: .trailing)
-            Text("Sửa")
+            Text("Edit")
                 .frame(width: 36, alignment: .center)
-            Text("Xoá")
+            Text("Del")
                 .frame(width: 36, alignment: .center)
         }
         .font(.system(size: 12, weight: .bold))
@@ -426,7 +506,7 @@ public struct KiemKeListView: View {
             }
             .navigationBarTitle("Chỉnh sửa bản ghi", displayMode: .inline)
             .navigationBarItems(
-                leading: Button("Huỷ") {
+                leading: Button("Hủy") {
                     showEditDialog = false
                 },
                 trailing: Button("Lưu") {
@@ -437,61 +517,177 @@ public struct KiemKeListView: View {
         }
     }
     
-    // MARK: - Actions
-    
-    private func loadData() {
-        items = db.getAllItems()
-        totalCount = db.getCount()
+    private var addProductSheet: some View {
+        NavigationView {
+            Form {
+                Section(header: Text("Sản phẩm chưa có trong danh mục")) {
+                    HStack {
+                        Text("Mã vạch:")
+                            .foregroundColor(.gray)
+                        Spacer()
+                        Text(pendingProductBarcode)
+                            .font(.system(.body, design: .monospaced))
+                            .fontWeight(.bold)
+                    }
+                    TextField("Nhập tên sản phẩm", text: $newProductName)
+                }
+            }
+            .navigationBarTitle("Thêm tên sản phẩm", displayMode: .inline)
+            .navigationBarItems(
+                leading: Button("Hủy") {
+                    showAddProductSheet = false
+                    newProductName = ""
+                    pendingProductBarcode = ""
+                    pendingProductQuantity = nil
+                },
+                trailing: Button("Lưu") {
+                    let trimmedName = newProductName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let code = pendingProductBarcode
+                    let autoQty = pendingProductQuantity
+                    if !trimmedName.isEmpty && !code.isEmpty {
+                        db.saveProductName(barcode: code, name: trimmedName)
+                    }
+                    showAddProductSheet = false
+                    newProductName = ""
+                    pendingProductBarcode = ""
+                    pendingProductQuantity = nil
+                    
+                    if !code.isEmpty {
+                        finishScannedBarcode(barcode: code, autoSaveQty: autoQty)
+                    }
+                }
+                .font(.headline)
+            )
+        }
     }
     
-    private func addBarcodeManually() {
+    // MARK: - Actions
+    
+    private func showToast(_ message: String, color: Color = .green) {
+        bannerMessage = message
+        bannerColor = color
+        withAnimation { showBanner = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation { showBanner = false }
+        }
+    }
+    
+    private func loadData() {
+        var loaded = db.getAllItems()
+        if !isNoProductsChecked {
+            for idx in loaded.indices {
+                loaded[idx].productName = db.getProductName(barcode: loaded[idx].barcode)
+            }
+        }
+        items = loaded
+        totalCount = loaded.count
+    }
+    
+    private func confirmManualEntry() {
         let trimmed = barcodeText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            showToast("Vui lòng nhập mã vạch!", color: .red)
+            return
+        }
         
         let qty: Double
         if isQty1Checked {
             qty = 1.0
         } else {
-            qty = Double(quantityText.replacingOccurrences(of: ",", with: ".")) ?? 1.0
+            let parsed = Double(quantityText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")) ?? -1.0
+            if parsed <= 0 {
+                showToast("Số lượng phải là số lớn hơn 0!", color: .red)
+                focusedField = .quantity
+                return
+            }
+            if parsed > 99999 {
+                showToast("Số lượng tối đa là 99999!", color: .red)
+                return
+            }
+            qty = parsed
         }
         
         if db.insertItem(barcode: trimmed, quantity: qty) {
             barcodeText = ""
-            if !isQty1Checked {
-                quantityText = "1"
-            }
+            quantityText = isQty1Checked ? "1" : ""
+            focusedField = nil
             loadData()
+            showToast("Đã lưu: \(trimmed) (SL: \(formatQty(qty)))", color: .green)
+        } else {
+            showToast("Lỗi lưu CSDL, vui lòng thử lại!", color: .red)
         }
     }
     
     private func handleCameraScanned(code: String) {
+        let rawCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawCode.isEmpty else { return }
+        
         let now = Date()
-        if code == lastScannedCode && now.timeIntervalSince(lastScannedTime) < 1.2 {
+        if rawCode == lastScannedCode && now.timeIntervalSince(lastScannedTime) < 1.2 {
             return
         }
-        lastScannedCode = code
+        lastScannedCode = rawCode
         lastScannedTime = now
         
-        let qty: Double
-        if isQty1Checked {
-            qty = 1.0
-        } else {
-            qty = Double(quantityText.replacingOccurrences(of: ",", with: ".")) ?? 1.0
+        // 1. Xử lý PLU giống Android: mã 13 số bắt đầu bằng "29" -> 7 ký tự đầu là mã hàng, 5 ký tự tiếp theo / 1000 là trọng lượng (kg)
+        var finalBarcode = rawCode
+        var autoSaveQty: Double? = nil
+        
+        if isPLUChecked && rawCode.hasPrefix("29") && rawCode.count == 13 {
+            let prefix7 = String(rawCode.prefix(7))
+            let weightDigits = String(rawCode.dropFirst(7).prefix(5))
+            let weightQty = (Double(weightDigits) ?? 1000.0) / 1000.0
+            finalBarcode = prefix7
+            autoSaveQty = weightQty
+        } else if isQty1Checked {
+            autoSaveQty = 1.0
         }
         
-        if db.insertItem(barcode: code, quantity: qty) {
-            bannerMessage = "Đã lưu: \(code) (SL: \(qty))"
-            withAnimation {
-                showBanner = true
-            }
-            loadData()
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                withAnimation {
-                    showBanner = false
-                }
+        // 2. Xử lý "Không SP": nếu bỏ chọn Không SP thì kiểm tra danh mục Products
+        if !isNoProductsChecked {
+            let existingName = db.getProductName(barcode: finalBarcode)
+            if existingName == nil {
+                pendingProductBarcode = finalBarcode
+                pendingProductQuantity = autoSaveQty
+                newProductName = ""
+                showAddProductSheet = true
+                return
             }
         }
+        
+        finishScannedBarcode(barcode: finalBarcode, autoSaveQty: autoSaveQty)
+    }
+    
+    private func finishScannedBarcode(barcode: String, autoSaveQty: Double?) {
+        if let qty = autoSaveQty {
+            // Trường hợp check SL 1 hoặc tem PLU -> tự động lưu ngay như Android
+            if db.insertItem(barcode: barcode, quantity: qty) {
+                barcodeText = ""
+                quantityText = isQty1Checked ? "1" : ""
+                focusedField = nil
+                loadData()
+                showToast("Đã lưu: \(barcode) (SL: \(formatQty(qty)))", color: .green)
+            } else {
+                showToast("Lỗi lưu dữ liệu, vui lòng thử lại!", color: .red)
+            }
+        } else {
+            // Không check SL 1 -> điền mã vào ô Barcode và nhảy con trỏ sang ô Số lượng để người dùng nhập SL
+            barcodeText = barcode
+            quantityText = ""
+            focusedField = .quantity
+            showToast("Đã quét: \(barcode) — Vui lòng nhập số lượng", color: .blue)
+        }
+    }
+    
+    private func formatQty(_ qty: Double) -> String {
+        if qty.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(format: "%.0f", qty)
+        }
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = 3
+        return f.string(from: NSNumber(value: qty)) ?? String(format: "%.3f", qty)
     }
     
     private func startEditing(item: InventoryItem) {
@@ -519,10 +715,12 @@ public struct KiemKeListView: View {
     
     private func deleteAllData() {
         _ = db.clearAll()
+        lastScannedCode = ""
+        barcodeText = ""
+        quantityText = isQty1Checked ? "1" : ""
         loadData()
     }
     
-    /// Xuất file dữ liệu kiểm kê và mở hộp thoại chia sẻ hệ thống iOS (Zalo, Mail, Tệp, Tin nhắn...)
     private func handleShareData() {
         guard !items.isEmpty else {
             showNoDataAlert = true
@@ -538,13 +736,11 @@ public struct KiemKeListView: View {
         let timestamp = Int(Date().timeIntervalSince1970)
         let fileName = "KiemKe_\(timestamp).txt"
         
-        // 1. Lưu file vào Documents để có thể xem trong ứng dụng Tệp (Files app)
         if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             let docFileDated = documents.appendingPathComponent(fileName)
             try? content.write(to: docFileDated, atomically: true, encoding: .utf8)
         }
         
-        // 2. Lưu file vào Temporary để chia sẻ qua Zalo, Messenger, Mail, AirDrop, v.v.
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         do {
             try content.write(to: tempURL, atomically: true, encoding: .utf8)
