@@ -66,6 +66,10 @@ public struct TicketChatDetailView: View {
     @State private var selfResolvedReason: String = ""
     @State private var selectedPreviewImageUrl: String? = nil
     @State private var techResolutionNote: String = ""
+    @State private var techResolutionPhotos: [ChatPendingAttachment] = []
+    @State private var isUploadingResolvePhotos: Bool = false
+    @State private var showResolvePhotoPicker: Bool = false
+    @State private var showResolveCameraPicker: Bool = false
     @State private var reopenReason: String = ""
     @State private var selectedRating: Int = 0
     @State private var ratingComment: String = ""
@@ -3086,21 +3090,153 @@ public struct TicketChatDetailView: View {
                         .frame(minHeight: 100)
                         .font(.system(size: 13.5))
                 }
-                Section(footer: Text("Sau khi báo cáo, hệ thống sẽ thông báo tới người tạo để nghiệm thu và đánh giá dịch vụ.")) {
-                    EmptyView()
+                Section(
+                    header: HStack {
+                        Text("Ảnh hiện trường sau xử lý (không bắt buộc)")
+                        Spacer()
+                        Text("\(techResolutionPhotos.count)/5")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                ) {
+                    HStack(spacing: 12) {
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button(action: { showResolveCameraPicker = true }) {
+                                Label("Chụp ảnh", systemImage: "camera.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isUploadingResolvePhotos || techResolutionPhotos.count >= 5)
+                        }
+                        Button(action: { showResolvePhotoPicker = true }) {
+                            Label("Thư viện", systemImage: "photo.on.rectangle.angled")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isUploadingResolvePhotos || techResolutionPhotos.count >= 5)
+                    }
+
+                    if !techResolutionPhotos.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(techResolutionPhotos) { item in
+                                    ZStack(alignment: .topTrailing) {
+                                        if let uiImg = UIImage(data: item.data) {
+                                            Image(uiImage: uiImg)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 68, height: 68)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        }
+                                        Button(action: {
+                                            techResolutionPhotos.removeAll { $0.id == item.id }
+                                        }) {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(.red)
+                                                .background(Color.white.clipShape(Circle()))
+                                        }
+                                        .offset(x: 4, y: -4)
+                                        .disabled(isUploadingResolvePhotos)
+                                    }
+                                    .padding(.top, 4)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+                Section(footer: Text("Sau khi báo cáo, hệ thống sẽ gửi thông báo kèm ảnh hiện trường (nếu có) vào khung chat và Email nghiệm thu để khách hàng đánh giá dịch vụ.")) {
+                    if isUploadingResolvePhotos {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Đang tải ảnh hiện trường lên máy chủ...")
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 }
             }
             .navigationTitle("Báo cáo đã xử lý xong")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(
-                leading: Button("Hủy") { activeSheet = nil },
-                trailing: Button("Xác nhận") {
-                    viewModel.markTicketResolved(ticketId: ticket.id, note: techResolutionNote) { success in
-                        if success { activeSheet = nil }
+                leading: Button("Hủy") {
+                    if !isUploadingResolvePhotos { activeSheet = nil }
+                },
+                trailing: Button(isUploadingResolvePhotos ? "Đang gửi..." : "Xác nhận") {
+                    guard !isUploadingResolvePhotos else { return }
+                    let photosSnapshot = techResolutionPhotos
+                    let noteSnapshot = techResolutionNote
+                    if photosSnapshot.isEmpty {
+                        viewModel.markTicketResolved(ticketId: ticket.id, note: noteSnapshot) { success in
+                            if success { activeSheet = nil }
+                        }
+                    } else {
+                        isUploadingResolvePhotos = true
+                        Task {
+                            let compId = currentTicket.companyId.isEmpty ? viewModel.companyId : currentTicket.companyId
+                            var uploaded: [[String: Any]] = []
+                            for att in photosSnapshot {
+                                let mime = FirebaseStorageService.resolveMimeType(fileName: att.fileName, customMime: "image")
+                                if let url = await FirebaseStorageService.uploadTicketAttachment(
+                                    data: att.data,
+                                    companyId: compId,
+                                    ticketId: ticket.id,
+                                    fileName: att.fileName,
+                                    mimeType: mime,
+                                    idToken: viewModel.idToken
+                                ) {
+                                    uploaded.append([
+                                        "name": att.fileName,
+                                        "url": url,
+                                        "type": "image",
+                                        "size": att.fileSize
+                                    ])
+                                }
+                            }
+                            await MainActor.run {
+                                viewModel.markTicketResolved(
+                                    ticketId: ticket.id,
+                                    note: noteSnapshot,
+                                    resolutionAttachments: uploaded
+                                ) { success in
+                                    isUploadingResolvePhotos = false
+                                    if success {
+                                        techResolutionPhotos = []
+                                        activeSheet = nil
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                .disabled(isUploadingResolvePhotos)
                 .font(.system(size: 14, weight: .bold))
             )
+            .sheet(isPresented: $showResolvePhotoPicker) {
+                ChatImagePicker(maxSelection: max(1, 5 - techResolutionPhotos.count)) { images in
+                    for img in images {
+                        if techResolutionPhotos.count >= 5 { break }
+                        if let data = img.jpegData(compressionQuality: 0.8) {
+                            let fileName = "done_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
+                            techResolutionPhotos.append(
+                                ChatPendingAttachment(data: data, fileName: fileName, fileSize: Int64(data.count), type: "image")
+                            )
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showResolveCameraPicker) {
+                ChatCameraPicker { img in
+                    if techResolutionPhotos.count < 5, let data = img.jpegData(compressionQuality: 0.8) {
+                        let fileName = "done_cam_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).jpg"
+                        techResolutionPhotos.append(
+                            ChatPendingAttachment(data: data, fileName: fileName, fileSize: Int64(data.count), type: "image")
+                        )
+                    }
+                }
+            }
         }
     }
 

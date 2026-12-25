@@ -83,6 +83,48 @@ public struct ChatImagePicker: UIViewControllerRepresentable {
     }
 }
 
+// MARK: - CHAT CAMERA PICKER (UIImagePickerController .camera wrapped for SwiftUI)
+public struct ChatCameraPicker: UIViewControllerRepresentable {
+    public var onCapture: (UIImage) -> Void
+
+    public init(onCapture: @escaping (UIImage) -> Void) {
+        self.onCapture = onCapture
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture)
+    }
+
+    public func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    public func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    public class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onCapture: (UIImage) -> Void
+
+        init(onCapture: @escaping (UIImage) -> Void) {
+            self.onCapture = onCapture
+        }
+
+        public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            picker.dismiss(animated: true)
+            if let img = info[.originalImage] as? UIImage {
+                onCapture(img)
+            }
+        }
+
+        public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            picker.dismiss(animated: true)
+        }
+    }
+}
+
 // MARK: - CHAT DOCUMENT PICKER (UIDocumentPickerViewController wrapped for SwiftUI)
 /// Cho phép chọn bất kỳ loại tệp nào (PDF, Word, Excel, ZIP, APK, v.v.)
 public struct ChatDocumentPicker: UIViewControllerRepresentable {

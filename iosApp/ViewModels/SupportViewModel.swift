@@ -2658,11 +2658,14 @@ public class SupportViewModel: ObservableObject {
     }
 
     // MARK: - KTV BÁO CÁO HOÀN THÀNH XỬ LÝ (markTicketResolved)
-    public func markTicketResolved(ticketId: String, note: String, completion: ((Bool) -> Void)? = nil) {
+    public func markTicketResolved(ticketId: String, note: String, resolutionAttachments: [[String: Any]] = [], completion: ((Bool) -> Void)? = nil) {
         if IosTripTrackingManager.shared.isActive(for: ticketId) { IosTripTrackingManager.shared.stop() }
         Task {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?updateMask.fieldPaths=status&updateMask.fieldPaths=resolvedAt&updateMask.fieldPaths=resolvedBy&updateMask.fieldPaths=resolvedByName&updateMask.fieldPaths=resolutionNote"
+            var urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?updateMask.fieldPaths=status&updateMask.fieldPaths=resolvedAt&updateMask.fieldPaths=resolvedBy&updateMask.fieldPaths=resolvedByName&updateMask.fieldPaths=resolutionNote"
+            if !resolutionAttachments.isEmpty {
+                urlStr += "&updateMask.fieldPaths=resolutionAttachments"
+            }
             guard let url = URL(string: urlStr) else { completion?(false); return }
 
             var request = URLRequest(url: url)
@@ -2670,15 +2673,35 @@ public class SupportViewModel: ObservableObject {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-            let body: [String: Any] = [
-                "fields": [
-                    "status": ["stringValue": "RESOLVED"],
-                    "resolvedAt": ["integerValue": String(now)],
-                    "resolvedBy": ["stringValue": user.email],
-                    "resolvedByName": ["stringValue": user.fullName],
-                    "resolutionNote": ["stringValue": note]
-                ]
+            var fields: [String: Any] = [
+                "status": ["stringValue": "RESOLVED"],
+                "resolvedAt": ["integerValue": String(now)],
+                "resolvedBy": ["stringValue": user.email],
+                "resolvedByName": ["stringValue": user.fullName],
+                "resolutionNote": ["stringValue": note]
             ]
+            if !resolutionAttachments.isEmpty {
+                let attValues: [[String: Any]] = resolutionAttachments.map { att in
+                    let name = (att["name"] as? String) ?? "photo.jpg"
+                    let urlVal = (att["url"] as? String) ?? ""
+                    let typeVal = (att["type"] as? String) ?? "image"
+                    let sizeVal = (att["size"] as? Int64) ?? Int64((att["size"] as? Int) ?? 0)
+                    return [
+                        "mapValue": [
+                            "fields": [
+                                "name": ["stringValue": name],
+                                "url": ["stringValue": urlVal],
+                                "type": ["stringValue": typeVal],
+                                "size": ["integerValue": String(sizeVal)]
+                            ]
+                        ]
+                    ]
+                }
+                fields["resolutionAttachments"] = [
+                    "arrayValue": ["values": attValues]
+                ]
+            }
+            let body: [String: Any] = ["fields": fields]
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
                   (200...299).contains(httpResp.statusCode) else {
@@ -2690,8 +2713,21 @@ public class SupportViewModel: ObservableObject {
             let ticket = rawTickets.first { $0.id == ticketId }
             let isSpecialist = ticket?.isSpecialistAssigned == true || (ticket?.assignedRole.uppercased() == "SPECIALIST") || (user.isSpecialist && ticket?.assignedRole.uppercased() != "TECH")
             let rolePrefix = isSpecialist ? "Chuyên viên" : "KTV"
-            let msg = "🛠️ \(rolePrefix) \(user.fullName) báo cáo ĐÃ XỬ LÝ XONG: \(note). Mời bạn nghiệm thu & đánh giá chất lượng."
+            let photoSuffix = resolutionAttachments.isEmpty ? "" : " (kèm \(resolutionAttachments.count) ảnh hiện trường)"
+            let msg = "🛠️ \(rolePrefix) \(user.fullName) báo cáo ĐÃ XỬ LÝ XONG: \(note)\(photoSuffix). Mời bạn nghiệm thu & đánh giá chất lượng."
             sendMessage(ticketId: ticketId, text: msg, customSenderName: "\(user.fullName) (\(rolePrefix))", isSystemMessage: true)
+
+            if !resolutionAttachments.isEmpty {
+                let urls = resolutionAttachments.compactMap { $0["url"] as? String }.filter { !$0.isEmpty }
+                if !urls.isEmpty {
+                    sendMessage(
+                        ticketId: ticketId,
+                        text: "📷 Ảnh hiện trường hoàn tất xử lý (\(urls.count) ảnh)",
+                        isInternal: false,
+                        attachmentUrls: urls
+                    )
+                }
+            }
 
             // Tự động gửi Email nghiệm thu & 1-Click Rating nếu đủ điều kiện
             Task {
