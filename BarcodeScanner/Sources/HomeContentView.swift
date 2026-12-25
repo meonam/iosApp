@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct HomeContentView: View {
     @Binding var selectedTab: Int
-    @State private var versionInfo: String = "Phiên bản: 1.4.9"
+    private let versionInfo: String = "Phiên bản: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.8")"
     @State private var loadingStatus: String = "Hệ thống & CSDL sẵn sàng"
     @State private var showGuideSheet: Bool = false
     @State private var progress: Int = 100

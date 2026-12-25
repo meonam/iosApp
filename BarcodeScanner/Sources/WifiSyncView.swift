@@ -143,7 +143,7 @@ public struct WifiSyncView: View {
                     if !res.isSuccess {
                         await MainActor.run {
                             let devName = res.conflictDevice ?? "Thiết bị khác"
-                            let plat = res.conflictPlatform ?? "Android/iOS"
+                            let plat = res.conflictPlatform ?? "Thiết bị khác"
                             activeAlert = .message(
                                 title: "⚠️ Trùng mã ScanID!",
                                 message: "Mã ScanID '\(formattedScan)' đang được sử dụng bởi: \(devName) (\(plat)).\n\nVui lòng chọn số khác!"
@@ -379,7 +379,7 @@ public struct WifiSyncView: View {
                             await MainActor.run {
                                 if !res.isSuccess {
                                     let devName = res.conflictDevice ?? "Thiết bị khác"
-                                    let plat = res.conflictPlatform ?? "Android/iOS"
+                                    let plat = res.conflictPlatform ?? "Thiết bị khác"
                                     activeAlert = .message(
                                         title: "⚠️ Trùng mã ScanID!",
                                         message: "Mã ScanID '\(formattedTarget)' đang được sử dụng bởi: \(devName) (\(plat)).\n\nVui lòng chọn số khác!"
@@ -618,7 +618,7 @@ public struct WifiSyncView: View {
                             if !res.isSuccess {
                                 await MainActor.run {
                                     let devName = res.conflictDevice ?? "Thiết bị khác"
-                                    let plat = res.conflictPlatform ?? "Android/iOS"
+                                    let plat = res.conflictPlatform ?? "Thiết bị khác"
                                     let fScan = FirebaseSyncService.formatScanId(idScan)
                                     activeAlert = .message(
                                         title: "⚠️ Trùng mã ScanID!",
@@ -763,7 +763,7 @@ public struct WifiSyncView: View {
                     await MainActor.run {
                         isSending = false
                         let devName = checkRes.conflictDevice ?? "Thiết bị khác"
-                        let plat = checkRes.conflictPlatform ?? "Android/iOS"
+                        let plat = checkRes.conflictPlatform ?? "Thiết bị khác"
                         activeAlert = .message(
                             title: "⚠️ Không thể gửi dữ liệu!",
                             message: "Mã ScanID '\(formattedScanId)' đang bị trùng với thiết bị khác (\(devName) - \(plat)) trên máy tính này. Vui lòng đổi mã ScanID trước khi gửi dữ liệu!"

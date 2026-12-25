@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct InfoView: View {
-    let versionName: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.5"
+    let versionName: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.8"
     let deviceId: String = UIDevice.current.identifierForVendor?.uuidString ?? "N/A"
     let systemVersion: String = UIDevice.current.systemVersion
     let modelName: String = UIDevice.current.model
@@ -20,11 +20,11 @@ public struct InfoView: View {
                         .foregroundColor(.blue)
                         .padding(.top, 16)
                     
-                    Text("BARCODE SCANNER iOS")
+                    Text("BARCODE SCANNER")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundColor(.primary)
                     
-                    Text("Phiên bản \(versionName) (Tương thích Android & PC)")
+                    Text("Phiên bản \(versionName)")
                         .font(.system(size: 13))
                         .foregroundColor(.gray)
                 }
@@ -78,7 +78,7 @@ public struct InfoView: View {
                             Text("1.")
                                 .fontWeight(.bold)
                                 .foregroundColor(.blue)
-                            Text("Qua cáp USB: Cắm cáp vào máy tính. Mở DATALOGIC MEMOR hoặc ASSET INVENTORY, phần mềm tự động nhận diện iPhone và kéo file KIEMKHO.sqlite vào máy tính.")
+                            Text("Xuất tệp & Chia sẻ: Vào tab Quét mã, bấm nút Chia sẻ để xuất tệp .txt lưu vào ứng dụng Tệp (Files), gửi qua AirDrop, Email hoặc sao chép sang máy tính.")
                                 .font(.system(size: 12))
                         }
                         
@@ -86,7 +86,7 @@ public struct InfoView: View {
                             Text("2.")
                                 .fontWeight(.bold)
                                 .foregroundColor(.blue)
-                            Text("Qua Wi-Fi / Internet: Vào tab Wi-Fi, quét hoặc nhập mã UID từ màn hình phần mềm PC, nhấn 'GỬI DỮ LIỆU ĐẾN MÁY TÍNH'. PC sẽ nhận tức thì qua Firebase.")
+                            Text("Đồng bộ qua Wi-Fi / Internet: Vào tab Gửi qua NET, quét hoặc nhập mã UID từ phần mềm máy tính và nhấn 'GỬI DỮ LIỆU' để truyền dữ liệu kiểm kê.")
                                 .font(.system(size: 12))
                         }
                     }
@@ -97,12 +97,12 @@ public struct InfoView: View {
                 .padding(.horizontal)
                 .shadow(color: Color.black.opacity(0.04), radius: 3, x: 0, y: 1)
                 
-                // Copyright & Author
+                // Copyright & Support
                 VStack(spacing: 4) {
-                    Text("Co.opmart Bến Tre © 2026")
+                    Text("BarcodeScanner © 2026")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary)
-                    Text("Tác giả: Huyên Hân (han-lth)")
+                    Text("Hỗ trợ: barcodescanner0101@gmail.com")
                         .font(.system(size: 12))
                         .foregroundColor(.gray)
                 }
