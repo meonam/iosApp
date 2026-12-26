@@ -1099,6 +1099,11 @@ public struct SlaConfig: Codable, Hashable {
     public var helpdeskWeekdayEnd: String = "17:30"     // Giờ kết thúc trực T2 - T6
     public var helpdeskSaturdayStart: String = "08:00"  // Giờ bắt đầu trực T7
     public var helpdeskSaturdayEnd: String = "12:00"    // Giờ kết thúc trực T7 (sau 12:00 là ngoài giờ)
+    public var specialistAutoDispatchStart: String = "08:30" // Giờ bắt đầu tự đẩy phiếu L2 buổi sáng
+    public var ktvSlaStart: String = "07:00"            // Giờ bắt đầu tính SLA KTV hiện trường (Ca 1)
+    public var ktvSlaEnd: String = "22:00"              // Giờ kết thúc tính SLA KTV hiện trường (hết Ca 2)
+    public var pauseSlaOffHours: Bool = true            // Tạm dừng SLA ngoài giờ làm việc
+    public var urgentSla24x7: Bool = false              // Phiếu Khẩn cấp có đếm 24/7 hay tạm dừng ngoài giờ
     public var escalationTimeoutMinutes: Int = 15       // Thời hạn KTV xác nhận tiếp nhận trước khi báo cáo lên Trưởng nhóm Cụm
     public var holidaysList: [String] = [               // Danh sách ngày nghỉ Lễ/Tết do HelpDesk tự điền
         "2026-01-01",
@@ -1132,6 +1137,11 @@ public struct SlaConfig: Codable, Hashable {
         helpdeskWeekdayEnd: String = "17:30",
         helpdeskSaturdayStart: String = "08:00",
         helpdeskSaturdayEnd: String = "12:00",
+        specialistAutoDispatchStart: String = "08:30",
+        ktvSlaStart: String = "07:00",
+        ktvSlaEnd: String = "22:00",
+        pauseSlaOffHours: Bool = true,
+        urgentSla24x7: Bool = false,
         escalationTimeoutMinutes: Int = 15,
         holidaysList: [String] = [
             "2026-01-01",
@@ -1164,6 +1174,11 @@ public struct SlaConfig: Codable, Hashable {
         self.helpdeskWeekdayEnd = helpdeskWeekdayEnd
         self.helpdeskSaturdayStart = helpdeskSaturdayStart
         self.helpdeskSaturdayEnd = helpdeskSaturdayEnd
+        self.specialistAutoDispatchStart = specialistAutoDispatchStart
+        self.ktvSlaStart = ktvSlaStart
+        self.ktvSlaEnd = ktvSlaEnd
+        self.pauseSlaOffHours = pauseSlaOffHours
+        self.urgentSla24x7 = urgentSla24x7
         self.escalationTimeoutMinutes = escalationTimeoutMinutes
         self.holidaysList = holidaysList
     }
@@ -1173,4 +1188,122 @@ public struct SlaConfig: Codable, Hashable {
 public final class LiveSlaConfigHolder {
     public static var current: SlaConfig = SlaConfig()
     public static var arrivalRadiusMeters: Double = 150.0
+}
+
+/// Bộ tính SLA theo Giờ làm việc (UTC+7 — đồng bộ 1:1 với Server, Web, Desktop, Android)
+public enum SlaWorkingHoursCalculator {
+    private static let vnOffsetMs: Int64 = 7 * 3600 * 1000
+    private static let dayMs: Int64 = 24 * 3600 * 1000
+
+    public static func parseClockMinutes(_ clockStr: String?, defH: Int, defM: Int) -> Int {
+        let parts = (clockStr ?? "").trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        guard parts.count >= 2 else { return defH * 60 + defM }
+        let hh = min(23, max(0, Int(parts[0]) ?? defH))
+        let mm = min(59, max(0, Int(parts[1].prefix(2)) ?? defM))
+        return hh * 60 + mm
+    }
+
+    private static func epochDayToYmd(_ z0: Int64) -> (Int, Int, Int) {
+        let z = z0 + 719468
+        let era = (z >= 0 ? z : z - 146096) / 146097
+        let doe = z - era * 146097
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        let y = yoe + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let d = doy - (153 * mp + 2) / 5 + 1
+        let m = mp + (mp < 10 ? 3 : -9)
+        return (Int(y + (m <= 2 ? 1 : 0)), Int(m), Int(d))
+    }
+
+    private static func epochDayToDow(_ epochDay: Int64) -> Int {
+        let r = Int((epochDay + 4) % 7)
+        return r < 0 ? r + 7 : r
+    }
+
+    private static func isHoliday(_ epochDay: Int64, holidaysList: [String]) -> Bool {
+        guard !holidaysList.isEmpty else { return false }
+        let (y, m, d) = epochDayToYmd(epochDay)
+        let yyyyMmDd = String(format: "%04d-%02d-%02d", y, m, d)
+        let ddMm = String(format: "%02d/%02d", d, m)
+        let dM = "\(d)/\(m)"
+        for h in holidaysList {
+            let c = h.trimmingCharacters(in: .whitespacesAndNewlines)
+            if c.isEmpty { continue }
+            if c == yyyyMmDd || c == ddMm || c == dM || c.hasPrefix(yyyyMmDd) { return true }
+        }
+        return false
+    }
+
+    public static func resolveTicketSlaMode(ticket: SupportTicket, forResponseP1: Bool = false) -> String {
+        if forResponseP1 { return "BUSINESS" }
+        let isSpec = ticket.isSpecialistAssigned ||
+            ticket.assignedRole.uppercased() == "SPECIALIST" ||
+            ticket.assignedDepartmentId.uppercased().hasPrefix("TO_")
+        if isSpec { return "BUSINESS" }
+        let hasField = !ticket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !ticket.assignedTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !ticket.assignedCluster.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !ticket.assignedGroupEmails.isEmpty
+        return hasField ? "KTV" : "BUSINESS"
+    }
+
+    public static func shouldPauseOffHours(priority: String, cfg: SlaConfig) -> Bool {
+        if !cfg.pauseSlaOffHours { return false }
+        if cfg.urgentSla24x7 {
+            let p = priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if p == "URGENT" || p == "CRITICAL" || p == "KHANCAP" || p == "KHAN_CAP" { return false }
+        }
+        return true
+    }
+
+    private static func dayIntervalMin(_ epochDay: Int64, mode: String, cfg: SlaConfig) -> (Int, Int)? {
+        if mode == "KTV" {
+            let s = parseClockMinutes(cfg.ktvSlaStart, defH: 7, defM: 0)
+            let e = parseClockMinutes(cfg.ktvSlaEnd, defH: 22, defM: 0)
+            return e > s ? (s, e) : nil
+        }
+        let dow = epochDayToDow(epochDay)
+        if dow == 0 || isHoliday(epochDay, holidaysList: cfg.holidaysList) { return nil }
+        if dow == 6 {
+            let s = parseClockMinutes(cfg.helpdeskSaturdayStart, defH: 8, defM: 0)
+            let e = parseClockMinutes(cfg.helpdeskSaturdayEnd, defH: 12, defM: 0)
+            return e > s ? (s, e) : nil
+        }
+        let s = parseClockMinutes(cfg.helpdeskWeekdayStart, defH: 8, defM: 0)
+        let e = parseClockMinutes(cfg.helpdeskWeekdayEnd, defH: 17, defM: 30)
+        return e > s ? (s, e) : nil
+    }
+
+    public static func computeWorkingMs(startMs: Int64, endMs: Int64, mode: String, priority: String, cfg: SlaConfig = LiveSlaConfigHolder.current) -> Int64 {
+        guard startMs > 0, endMs > startMs else { return 0 }
+        if !shouldPauseOffHours(priority: priority, cfg: cfg) { return endMs - startMs }
+        let startDay = (startMs + vnOffsetMs) / dayMs
+        let endDay = (endMs + vnOffsetMs) / dayMs
+        var totalMs: Int64 = 0
+        var days = 0
+        var day = startDay
+        while day <= endDay && days < 366 {
+            if let interval = dayIntervalMin(day, mode: mode, cfg: cfg) {
+                let dayUtcStart = day * dayMs - vnOffsetMs
+                let winStart = dayUtcStart + Int64(interval.0) * 60_000
+                let winEnd = dayUtcStart + Int64(interval.1) * 60_000
+                let oStart = max(startMs, winStart)
+                let oEnd = min(endMs, winEnd)
+                if oEnd > oStart { totalMs += (oEnd - oStart) }
+            }
+            day += 1
+            days += 1
+        }
+        return totalMs
+    }
+
+    public static func isWithinWorkingHours(nowMs: Int64, mode: String, priority: String, cfg: SlaConfig = LiveSlaConfigHolder.current) -> Bool {
+        if !shouldPauseOffHours(priority: priority, cfg: cfg) { return true }
+        let vnMs = nowMs + vnOffsetMs
+        let day = vnMs / dayMs
+        guard let interval = dayIntervalMin(day, mode: mode, cfg: cfg) else { return false }
+        let curMin = Int((vnMs % dayMs) / 60_000)
+        return curMin >= interval.0 && curMin < interval.1
+    }
 }

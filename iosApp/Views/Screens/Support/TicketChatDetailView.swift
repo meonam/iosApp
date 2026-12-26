@@ -1077,8 +1077,10 @@ public struct TicketChatDetailView: View {
     // MARK: - SLA COUNTDOWN BAR (Tách sang LiveSlaCountdownBarView để không re-render toàn khung chat mỗi 1s)
     private var slaCountdownBar: some View {
         LiveSlaCountdownBarView(
-            createdAtMs: currentTicket.createdAt,
+            startMs: currentTicket.assignedAt > 0 ? currentTicket.assignedAt : currentTicket.createdAt,
             slaTargetMinutes: currentTicket.slaTargetMinutes,
+            slaMode: SlaWorkingHoursCalculator.resolveTicketSlaMode(ticket: currentTicket, forResponseP1: false),
+            priorityRaw: currentTicket.priority,
             isPaused: isTicketDone || activeFullScreen != nil || activeSheet != nil,
             priorityText: priorityLabel(currentTicket.priority),
             priorityBg: priorityColor(currentTicket.priority),
@@ -4322,8 +4324,10 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
 
 // MARK: - ISOLATED SLA COUNTDOWN BAR (Không re-render toàn TicketChatDetailView mỗi 1s)
 private struct LiveSlaCountdownBarView: View {
-    let createdAtMs: Int64
+    let startMs: Int64
     let slaTargetMinutes: Int
+    let slaMode: String
+    let priorityRaw: String
     let isPaused: Bool
     let priorityText: String
     let priorityBg: Color
@@ -4333,8 +4337,18 @@ private struct LiveSlaCountdownBarView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: isPaused ? 60.0 : 1.0)) { context in
             let nowMs = Int64(context.date.timeIntervalSince1970 * 1000)
-            let deadlineMs = createdAtMs + Int64(slaTargetMinutes * 60 * 1000)
-            let diffMs = deadlineMs - nowMs
+            let elapsedWorkingMs = SlaWorkingHoursCalculator.computeWorkingMs(
+                startMs: startMs,
+                endMs: nowMs,
+                mode: slaMode,
+                priority: priorityRaw
+            )
+            let isOffHoursPaused = !SlaWorkingHoursCalculator.isWithinWorkingHours(
+                nowMs: nowMs,
+                mode: slaMode,
+                priority: priorityRaw
+            )
+            let diffMs = Int64(slaTargetMinutes * 60 * 1000) - elapsedWorkingMs
             let isOverdue = diffMs <= 0
             let totalSec = abs(diffMs) / 1000
             let h = totalSec / 3600
@@ -4343,15 +4357,21 @@ private struct LiveSlaCountdownBarView: View {
             let textStr = isOverdue
                 ? String(format: "+%02d:%02d:%02d", h, m, s)
                 : String(format: "%02d:%02d:%02d", h, m, s)
+            let statusColor: Color = isOverdue
+                ? Color(hex: "#EF4444")
+                : (isOffHoursPaused ? Color(hex: "#475569") : Color(hex: "#16A34A"))
+            let statusText: String = isOverdue
+                ? "⚠ QUÁ HẠN SLA: \(textStr)"
+                : (isOffHoursPaused ? "⏸ Tạm dừng SLA (Ngoài giờ) • Còn \(textStr)" : "SLA còn lại: \(textStr)")
 
             HStack(spacing: 6) {
-                Image(systemName: "clock.fill")
+                Image(systemName: isOffHoursPaused && !isOverdue ? "pause.circle.fill" : "clock.fill")
                     .font(.system(size: 11))
-                    .foregroundColor(isOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
+                    .foregroundColor(statusColor)
 
-                Text(isOverdue ? "⚠ QUÁ HẠN SLA: \(textStr)" : "SLA còn lại: \(textStr)")
+                Text(statusText)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(isOverdue ? Color(hex: "#EF4444") : Color(hex: "#16A34A"))
+                    .foregroundColor(statusColor)
 
                 Spacer()
 

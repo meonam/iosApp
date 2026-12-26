@@ -839,6 +839,18 @@ public class SupportViewModel: ObservableObject {
                 if !satS.isEmpty { cfg.helpdeskSaturdayStart = satS }
                 let satE = DatabaseHelper.getString(fields["helpdeskSaturdayEnd"] as? [String: Any])
                 if !satE.isEmpty { cfg.helpdeskSaturdayEnd = satE }
+                let specS = DatabaseHelper.getString(fields["specialistAutoDispatchStart"] as? [String: Any])
+                if !specS.isEmpty { cfg.specialistAutoDispatchStart = specS }
+                let ktvS = DatabaseHelper.getString(fields["ktvSlaStart"] as? [String: Any])
+                if !ktvS.isEmpty { cfg.ktvSlaStart = ktvS }
+                let ktvE = DatabaseHelper.getString(fields["ktvSlaEnd"] as? [String: Any])
+                if !ktvE.isEmpty { cfg.ktvSlaEnd = ktvE }
+                if let pOff = fields["pauseSlaOffHours"] as? [String: Any], let b = pOff["booleanValue"] as? Bool {
+                    cfg.pauseSlaOffHours = b
+                }
+                if let u24 = fields["urgentSla24x7"] as? [String: Any], let b = u24["booleanValue"] as? Bool {
+                    cfg.urgentSla24x7 = b
+                }
                 let escMin = DatabaseHelper.getInt(fields["escalationTimeoutMinutes"] as? [String: Any])
                 if escMin > 0 { cfg.escalationTimeoutMinutes = escMin }
                 if let hArr = fields["holidaysList"] as? [String: Any],
