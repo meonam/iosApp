@@ -827,6 +827,9 @@ public class SupportViewModel: ObservableObject {
                     cfg.autoDispatchUseGpsProximity = b
                 }
                 let maxConc = DatabaseHelper.getInt(fields["autoDispatchMaxConcurrentTickets"] as? [String: Any])
+                if let maxLim = fields["enableAutoDispatchMaxConcurrentLimit"] as? [String: Any], let b = maxLim["booleanValue"] as? Bool {
+                    cfg.enableAutoDispatchMaxConcurrentLimit = b
+                }
                 if maxConc > 0 { cfg.autoDispatchMaxConcurrentTickets = maxConc }
                 if let autoOnsite = fields["autoDispatchOnsiteKtv"] as? [String: Any], let b = autoOnsite["booleanValue"] as? Bool {
                     cfg.autoDispatchOnsiteKtv = b

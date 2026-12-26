@@ -1090,6 +1090,7 @@ public struct SlaConfig: Codable, Hashable {
     public var enableAutoDispatchOffHours: Bool = true  // Tự động điều phối ngoài ca trực HelpDesk
     public var enableAutoDispatchBusinessHours: Bool = false // Tự động điều phối trong giờ hành chính (Group + Ca + GPS + Online)
     public var autoDispatchUseGpsProximity: Bool = true      // Ưu tiên KTV đứng gần đơn vị nhất theo GPS
+    public var enableAutoDispatchMaxConcurrentLimit: Bool = false // Bật/tắt giới hạn phiếu đang mở tối đa / KTV
     public var autoDispatchMaxConcurrentTickets: Int = 3     // Ngưỡng tải tối đa mỗi KTV trong giờ hành chính
     public var autoDispatchOnsiteKtv: Bool = false           // Điều phối tự động luôn cho KTV đang Onsite (BẬT: ẩn nút Về Hub; TẮT: hiện nút Về Hub)
     public var enableUnitEmailAutoDispatch: Bool = false     // Tự động điều phối Email Đơn vị (thuộc Cụm) về KTV Cụm
@@ -1128,6 +1129,7 @@ public struct SlaConfig: Codable, Hashable {
         enableAutoDispatchOffHours: Bool = true,
         enableAutoDispatchBusinessHours: Bool = false,
         autoDispatchUseGpsProximity: Bool = true,
+        enableAutoDispatchMaxConcurrentLimit: Bool = false,
         autoDispatchMaxConcurrentTickets: Int = 3,
         autoDispatchOnsiteKtv: Bool = false,
         enableUnitEmailAutoDispatch: Bool = false,
@@ -1165,6 +1167,7 @@ public struct SlaConfig: Codable, Hashable {
         self.enableAutoDispatchOffHours = enableAutoDispatchOffHours
         self.enableAutoDispatchBusinessHours = enableAutoDispatchBusinessHours
         self.autoDispatchUseGpsProximity = autoDispatchUseGpsProximity
+        self.enableAutoDispatchMaxConcurrentLimit = enableAutoDispatchMaxConcurrentLimit
         self.autoDispatchMaxConcurrentTickets = autoDispatchMaxConcurrentTickets
         self.autoDispatchOnsiteKtv = autoDispatchOnsiteKtv
         self.enableUnitEmailAutoDispatch = enableUnitEmailAutoDispatch
