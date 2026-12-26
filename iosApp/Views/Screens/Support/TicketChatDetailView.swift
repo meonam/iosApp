@@ -877,17 +877,8 @@ public struct TicketChatDetailView: View {
         VStack(alignment: .leading, spacing: 3) {
             // Hàng 1: Mã ticket chuẩn hoá • Tiêu đề sự cố
             HStack(spacing: 6) {
-                let effectiveDonViTitle: String = {
-                    let cLower = ticket.creatorName.lowercased()
-                    if ticket.donVi.localizedCaseInsensitiveContains("Điện Biên Phủ") &&
-                        (cLower.contains("co.op") || cLower.contains("coop") || cLower.contains("chi nhánh") || cLower.contains("cửa hàng")) {
-                        return ticket.creatorName
-                    }
-                    return ticket.donVi
-                }()
                 let subject = currentTicket.subject.isEmpty ? "Chi tiết hỗ trợ" : currentTicket.subject
-                let compactTitle = effectiveDonViTitle.isEmpty ? subject : "🏬 \(effectiveDonViTitle) • \(subject)"
-                Text(compactTitle)
+                Text(subject)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                     .lineLimit(1)
@@ -1038,7 +1029,16 @@ public struct TicketChatDetailView: View {
                     }
 
                     let creatorDisp = ticket.creatorName.isEmpty ? (ticket.creatorEmail.components(separatedBy: "@").first ?? ticket.creatorEmail) : ticket.creatorName
-                    if !creatorDisp.isEmpty {
+                    let strippedUnitName = effectiveDonVi
+                        .replacingOccurrences(of: #"^(?:\d{2,5}|CTY)\s*[-–—]\s*"#, with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .lowercased()
+                    let creatorNorm = creatorDisp
+                        .replacingOccurrences(of: #"^(?:\d{2,5}|CTY)\s*[-–—]\s*"#, with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .lowercased()
+                    let isCreatorDuplicateUnit = !strippedUnitName.isEmpty && (creatorNorm == strippedUnitName || strippedUnitName.contains(creatorNorm) || creatorNorm.contains(strippedUnitName))
+                    if !creatorDisp.isEmpty && !isCreatorDuplicateUnit {
                         Text("👤 \(creatorDisp)")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(Color.appTextSecondary)
