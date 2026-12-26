@@ -1105,6 +1105,7 @@ public struct SlaConfig: Codable, Hashable {
     public var ktvSlaEnd: String = "22:00"              // Giờ kết thúc tính SLA KTV hiện trường (hết Ca 2)
     public var pauseSlaOffHours: Bool = true            // Tạm dừng SLA ngoài giờ làm việc
     public var urgentSla24x7: Bool = false              // Phiếu Khẩn cấp có đếm 24/7 hay tạm dừng ngoài giờ
+    public var enableAutoCategoryClassification: Bool = true // Tự động phân loại & tự học Loại sự cố 2 lớp
     public var escalationTimeoutMinutes: Int = 15       // Thời hạn KTV xác nhận tiếp nhận trước khi báo cáo lên Trưởng nhóm Cụm
     public var holidaysList: [String] = [               // Danh sách ngày nghỉ Lễ/Tết do HelpDesk tự điền
         "2026-01-01",
@@ -1144,6 +1145,7 @@ public struct SlaConfig: Codable, Hashable {
         ktvSlaEnd: String = "22:00",
         pauseSlaOffHours: Bool = true,
         urgentSla24x7: Bool = false,
+        enableAutoCategoryClassification: Bool = true,
         escalationTimeoutMinutes: Int = 15,
         holidaysList: [String] = [
             "2026-01-01",
@@ -1182,6 +1184,7 @@ public struct SlaConfig: Codable, Hashable {
         self.ktvSlaEnd = ktvSlaEnd
         self.pauseSlaOffHours = pauseSlaOffHours
         self.urgentSla24x7 = urgentSla24x7
+        self.enableAutoCategoryClassification = enableAutoCategoryClassification
         self.escalationTimeoutMinutes = escalationTimeoutMinutes
         self.holidaysList = holidaysList
     }

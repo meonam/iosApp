@@ -854,6 +854,9 @@ public class SupportViewModel: ObservableObject {
                 if let u24 = fields["urgentSla24x7"] as? [String: Any], let b = u24["booleanValue"] as? Bool {
                     cfg.urgentSla24x7 = b
                 }
+                if let autoCat = fields["enableAutoCategoryClassification"] as? [String: Any], let b = autoCat["booleanValue"] as? Bool {
+                    cfg.enableAutoCategoryClassification = b
+                }
                 let escMin = DatabaseHelper.getInt(fields["escalationTimeoutMinutes"] as? [String: Any])
                 if escMin > 0 { cfg.escalationTimeoutMinutes = escMin }
                 if let hArr = fields["holidaysList"] as? [String: Any],
