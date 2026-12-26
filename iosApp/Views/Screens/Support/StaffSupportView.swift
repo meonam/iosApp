@@ -766,7 +766,7 @@ public struct CreateTicketSheetView: View {
             donVi = u.donVi
             if u.isTechnician {
                 ticketScope = "DEPARTMENT"
-                if category == "HARDWARE" { category = "SOFTWARE" }
+                if category == "HARDWARE" || category == "OTHER" { category = "SOFTWARE" }
             } else if u.isSpecialist {
                 ticketScope = "UNIT"
             }
@@ -854,7 +854,7 @@ public struct CreateTicketSheetView: View {
                         Button(action: {
                             if !deptDisabled {
                                 ticketScope = "DEPARTMENT"
-                                if category == "HARDWARE" { category = "SOFTWARE" }
+                                if category == "HARDWARE" || category == "OTHER" { category = "SOFTWARE" }
                             }
                         }) {
                             HStack(spacing: 6) {
