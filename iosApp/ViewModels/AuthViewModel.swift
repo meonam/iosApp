@@ -262,22 +262,14 @@ public class AuthViewModel: ObservableObject {
         let isRemember = UserDefaults.standard.object(forKey: "saved_remember_password") as? Bool ?? true
         self.rememberPassword = isRemember
 
-        // Khi vuốt tắt app và mở lại (cold start): luôn hiển thị màn hình Đăng nhập,
-        // KHÔNG tự động đăng nhập thẳng vào trang chủ.
-        // - Nếu người dùng bật "Ghi nhớ mật khẩu": điền sẵn tài khoản & mật khẩu để bấm "Đăng nhập" ngay.
-        // - Nếu không ghi nhớ: để trống để người dùng tự nhập tài khoản & mật khẩu.
-        self.isAuthenticated = false
-        self.currentUser = nil
-        self.currentIdToken = ""
-        self.currentRefreshToken = ""
+        let savedComp = UserDefaults.standard.string(forKey: "saved_auth_company_id") ?? "SGCOOP"
+        let normalizedComp = normalizeCompanyId(savedComp)
+        self.currentCompanyId = normalizedComp
 
         if isRemember {
             if let savedEmail = UserDefaults.standard.string(forKey: "saved_auth_email"), !savedEmail.isEmpty {
                 self.email = savedEmail
             }
-            let savedComp = UserDefaults.standard.string(forKey: "saved_auth_company_id") ?? "SGCOOP"
-            self.currentCompanyId = normalizeCompanyId(savedComp)
-
             if let securePass = KeychainHelper.load(key: "saved_auth_password"), !securePass.isEmpty {
                 self.password = securePass
             } else if let legacyPass = UserDefaults.standard.string(forKey: "saved_auth_password"), !legacyPass.isEmpty {
@@ -291,5 +283,40 @@ public class AuthViewModel: ObservableObject {
             KeychainHelper.delete(key: "saved_auth_password")
             UserDefaults.standard.removeObject(forKey: "saved_auth_password")
         }
+
+        // Luôn giữ phiên đăng nhập liên tục (cả khi chạy nền bị iOS thu hồi RAM lẫn khi vuốt tắt app),
+        // giúp KTV bấm thông báo phiếu là vào thẳng xử lý ngay (chỉ về màn hình Đăng nhập khi bấm Đăng xuất / tài khoản bị khóa / hết hạn refresh token).
+        let savedToken = UserDefaults.standard.string(forKey: "saved_auth_token") ?? ""
+        let savedRefresh = UserDefaults.standard.string(forKey: "saved_auth_refresh_token") ?? ""
+        if (!savedToken.isEmpty || !savedRefresh.isEmpty),
+           let savedUserData = UserDefaults.standard.data(forKey: "saved_auth_user_data"),
+           let decodedUser = try? JSONDecoder().decode(User.self, from: savedUserData),
+           !decodedUser.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let st = decodedUser.status.uppercased()
+            if st != "DISABLED" && st != "LOCKED" && !decodedUser.mustChangePassword {
+                self.currentIdToken = savedToken
+                self.currentRefreshToken = savedRefresh
+                self.currentUser = decodedUser
+                self.isAuthenticated = true
+                PresenceHelper.shared.startHeartbeat(
+                    companyId: normalizedComp,
+                    email: decodedUser.email,
+                    idToken: savedToken
+                )
+                OnsiteBackgroundTracker.shared.syncWithServer(
+                    companyId: normalizedComp,
+                    idToken: savedToken,
+                    force: false
+                )
+                AppDelegate.uploadCachedApnsTokenIfPossible()
+                AppDelegate.uploadCachedVoipTokenIfPossible()
+                return
+            }
+        }
+
+        self.isAuthenticated = false
+        self.currentUser = nil
+        self.currentIdToken = ""
+        self.currentRefreshToken = ""
     }
 }
