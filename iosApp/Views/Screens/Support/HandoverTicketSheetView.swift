@@ -115,8 +115,9 @@ public struct HandoverTicketSheetView: View {
                 }
                 return !myClusterExact.isEmpty && tExact == myClusterExact
             }
-            // 3. Trưởng cụm chỉ bàn giao cho KTV trong cùng Cụm cha & nhóm con của mình
+            // 3. Trưởng cụm được bàn giao cho KTV trong cùng Cụm cha & nhóm con của mình HOẶC chuyển sang các Trưởng cụm khác (HCM1 / HCM2 / HCM3 / HO)
             if isClusterLeaderUser && !myParentCluster.isEmpty {
+                if tech.isClusterLeader { return true }
                 let tParent = tech.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().components(separatedBy: "-").first ?? ""
                 return tParent == myParentCluster
             }

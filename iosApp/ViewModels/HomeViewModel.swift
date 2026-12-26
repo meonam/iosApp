@@ -797,6 +797,7 @@ public class HomeViewModel: ObservableObject {
             let cleanDept = (self.user.departmentId.isEmpty ? self.user.donVi : self.user.departmentId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
             if tg.isEmpty || tg == "ALL" { return true }
+            if tg == "PRIVATE_USER" { return true } // Server đã lọc đích danh theo targetEmail/targetUsers
             if tg == "MANAGEMENT" && self.user.isManager { return true }
             if tg == "TECHNICIAN" && self.user.isTechnician { return true }
             if tg == "STAFF" && self.user.isStaff { return true }
