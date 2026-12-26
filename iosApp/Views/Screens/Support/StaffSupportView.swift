@@ -725,18 +725,8 @@ public struct CreateTicketSheetView: View {
                 set: { if !$0 { previewImage = nil } }
             )) {
                 if let img = previewImage {
-                    ZStack(alignment: .topTrailing) {
-                        Color.black.ignoresSafeArea()
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Button(action: { previewImage = nil }) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 30))
-                                .foregroundColor(.white)
-                                .padding(20)
-                        }
+                    ZoomableFullscreenImageView(uiImage: img) {
+                        previewImage = nil
                     }
                 }
             }

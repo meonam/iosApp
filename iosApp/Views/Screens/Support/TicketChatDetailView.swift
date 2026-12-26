@@ -3553,88 +3553,13 @@ public struct TicketChatDetailView: View {
         }
     }
 
-    // MARK: - FULLSCREEN IMAGE OVERLAY
+    // MARK: - FULLSCREEN IMAGE OVERLAY (PINCH-TO-ZOOM + PAN + DOUBLE-TAP)
     @ViewBuilder
     private func fullscreenImageOverlay(_ imgUrl: String) -> some View {
-        let topSafe: CGFloat = {
-            if let ws = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-               let win = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first {
-                return win.safeAreaInsets.top
-            }
-            return 52
-        }()
-
-        ZStack {
-            Color.black.opacity(0.94)
-                .ignoresSafeArea()
-                .onTapGesture { selectedPreviewImageUrl = nil }
-
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button(action: { selectedPreviewImageUrl = nil }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .bold))
-                            Text("Đóng")
-                                .font(.system(size: 14, weight: .bold))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(Color.white.opacity(0.22))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1))
-                    }
-                    .contentShape(Rectangle())
-                    .padding(.trailing, 16)
-                    .padding(.top, max(topSafe, 48) + 8)
-                }
-
-                Spacer()
-
-                if let url = URL(string: imgUrl) {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .empty:
-                            ProgressView().tint(.white)
-                        case .success(let image):
-                            image
-                                .resizable()
-                                .scaledToFit()
-                                .padding(.horizontal, 12)
-                        case .failure:
-                            VStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle")
-                                    .font(.system(size: 40))
-                                    .foregroundColor(.white)
-                                Text("Không thể tải hình ảnh")
-                                    .foregroundColor(.white)
-                                    .font(.system(size: 13))
-                            }
-                        @unknown default:
-                            EmptyView()
-                        }
-                    }
-                }
-
-                Spacer()
-
-                Text("Chạm nền đen hoặc vuốt xuống để đóng")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color.white.opacity(0.65))
-                    .padding(.bottom, 28)
-            }
+        ZoomableFullscreenImageView(imageUrl: imgUrl) {
+            selectedPreviewImageUrl = nil
         }
         .zIndex(999)
-        .gesture(
-            DragGesture(minimumDistance: 40)
-                .onEnded { value in
-                    if value.translation.height > 70 {
-                        selectedPreviewImageUrl = nil
-                    }
-                }
-        )
     }
 
     private func categoryBadgeText(_ cat: String) -> String {
