@@ -526,7 +526,7 @@ public struct CreateTicketSheetView: View {
     var authViewModel: AuthViewModel? = nil
     public var initialAssetId: String = ""
     public var initialAssetName: String = ""
-    public var initialCategory: String = "HARDWARE"
+    public var initialCategory: String = "OTHER"
     public var onSuccess: () -> Void
     public var onCancel: () -> Void
 
@@ -535,7 +535,7 @@ public struct CreateTicketSheetView: View {
         authViewModel: AuthViewModel? = nil,
         initialAssetId: String = "",
         initialAssetName: String = "",
-        initialCategory: String = "HARDWARE",
+        initialCategory: String = "OTHER",
         onSuccess: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -550,7 +550,7 @@ public struct CreateTicketSheetView: View {
 
     @State private var currentStep: Int = 0 // 0: Phân loại & Thiết bị, 1: Chi tiết sự cố
     @State private var ticketScope: String = "UNIT" // "UNIT" or "DEPARTMENT"
-    @State private var category: String = "HARDWARE"
+    @State private var category: String = "OTHER"
     @State private var priority: String = "NORMAL"
     @State private var selectedSpecialistTeamId: String = ""
     @State private var selectedApplication: String = ""
@@ -891,13 +891,8 @@ public struct CreateTicketSheetView: View {
                 .listRowBackground(Color.clear)
             }
 
-            Section(header: Text("Phân loại sự cố")) {
-                Picker("Danh mục", selection: $category) {
-                    ForEach(categories, id: \.0) { cat in
-                        Text(cat.1).tag(cat.0)
-                    }
-                }
-
+            Section(header: Text("Mức độ ưu tiên & Nhóm nghiệp vụ")) {
+                // Phân loại sự cố: Ẩn Picker trên form người dùng — Server AI 2 lớp tự động phân loại & tự học
                 if (ticketScope == "DEPARTMENT" || category == "SOFTWARE") && !supportVM.specialistTeams.isEmpty {
                     Menu {
                         if ticketScope != "DEPARTMENT" {
