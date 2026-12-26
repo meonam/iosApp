@@ -99,8 +99,11 @@ public struct HandoverTicketSheetView: View {
             if isSpecialistFlow {
                 return isSpec && !isKtv
             }
-            // KTV & Trưởng cụm TUYỆT ĐỐI KHÔNG bàn giao trực tiếp cho Chuyên viên
-            if isSpec || !isKtv {
+            // KTV & Trưởng cụm chỉ bàn giao trực tiếp cho Chuyên viên L2 khi Admin bật công tắc allowKtvDirectHandoverToL2
+            if isSpec {
+                return viewModel.allowKtvDirectHandoverToL2
+            }
+            if !isKtv {
                 return false
             }
             // 2. KTV thường: CHỈ bàn giao trong đúng nhóm con của mình (==) HOẶC cho Trưởng cụm của ĐÚNG Cụm cha (TUYỆT ĐỐI KHÔNG sang nhóm con hay Trưởng cụm khác)

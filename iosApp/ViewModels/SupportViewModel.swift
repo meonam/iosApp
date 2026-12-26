@@ -432,6 +432,7 @@ public class SupportViewModel: ObservableObject {
     @Published public var errorMessage: String? = nil
 
     @Published public var isTicketReopenEnabled: Bool = false
+    @Published public var allowKtvDirectHandoverToL2: Bool = false
     @Published public var enableKtvViolationTracking: Bool = true
     @Published public var ktvOfflineViolationMinutes: Int = 15
     @Published public var ktvKpiWarningThreshold: Int = 3
@@ -677,6 +678,7 @@ public class SupportViewModel: ObservableObject {
 
             if let fields = fetchedFields {
                 let allowReopen = (fields["allowTicketReopen"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                let allowKtvL2 = (fields["allowKtvDirectHandoverToL2"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                 let enableViolations = (fields["enableKtvViolationTracking"] as? [String: Any])?["booleanValue"] as? Bool ?? true
                 let offlineMinutes = Int((fields["ktvOfflineViolationMinutes"] as? [String: Any])?["integerValue"] as? String ?? "") ?? 15
                 let kpiWarnThresh = Int((fields["ktvKpiWarningThreshold"] as? [String: Any])?["integerValue"] as? String ?? "") ?? 3
@@ -687,6 +689,7 @@ public class SupportViewModel: ObservableObject {
                 await MainActor.run {
                     guard let self = self else { return }
                     if self.isTicketReopenEnabled != allowReopen { self.isTicketReopenEnabled = allowReopen }
+                    if self.allowKtvDirectHandoverToL2 != allowKtvL2 { self.allowKtvDirectHandoverToL2 = allowKtvL2 }
                     if self.enableKtvViolationTracking != enableViolations { self.enableKtvViolationTracking = enableViolations }
                     if self.ktvOfflineViolationMinutes != offlineMinutes { self.ktvOfflineViolationMinutes = offlineMinutes }
                     if self.ktvKpiWarningThreshold != kpiWarnThresh { self.ktvKpiWarningThreshold = kpiWarnThresh }
@@ -699,6 +702,7 @@ public class SupportViewModel: ObservableObject {
                 await MainActor.run {
                     guard let self = self else { return }
                     if self.isTicketReopenEnabled != false { self.isTicketReopenEnabled = false }
+                    if self.allowKtvDirectHandoverToL2 != false { self.allowKtvDirectHandoverToL2 = false }
                     if self.enableKtvViolationTracking != true { self.enableKtvViolationTracking = true }
                     if self.ktvOfflineViolationMinutes != 15 { self.ktvOfflineViolationMinutes = 15 }
                     if self.ktvKpiWarningThreshold != 3 { self.ktvKpiWarningThreshold = 3 }
