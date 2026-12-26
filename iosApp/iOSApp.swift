@@ -96,6 +96,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
 
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             print("[AppDelegate] Notification permission granted: \(granted), error: \(String(describing: error))")
+            if granted {
+                DispatchQueue.main.async {
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+            }
         }
 
         // 3. Đăng ký APNs & PushKit (VoIP CallKit) để nhận thông báo + cuộc gọi toàn màn hình ngay cả khi vuốt tắt app
@@ -107,6 +112,17 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         registry.desiredPushTypes = [.voIP]
         self.voipRegistry = registry
         return true
+    }
+
+    // MARK: - TỰ ĐỘNG ĐỒNG BỘ MÃ APNs / VOIP MỖI KHI MỞ APP (XỬ LÝ MÁY MỚI CÀI LẠI / KHÔI PHỤC iCLOUD)
+    private var lastAutoTokenSyncAt: TimeInterval = 0
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        let now = Date().timeIntervalSince1970
+        guard now - lastAutoTokenSyncAt >= 60 else { return }
+        lastAutoTokenSyncAt = now
+        application.registerForRemoteNotifications()
+        AppDelegate.uploadCachedApnsTokenIfPossible()
+        AppDelegate.uploadCachedVoipTokenIfPossible()
     }
 
     // MARK: - BACKGROUND FETCH (iOS tự gọi để fetch data định kỳ khi app ở nền)
@@ -315,13 +331,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
 
-        URLSession.shared.dataTask(with: request) { _, resp, err in
-            if let httpResp = resp as? HTTPURLResponse {
+        Task {
+            if let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request) {
                 print("[AppDelegate] VoIP token upload: \(httpResp.statusCode)")
-            } else if let err = err {
-                print("[AppDelegate] VoIP token upload error: \(err)")
+            } else {
+                print("[AppDelegate] VoIP token upload error")
             }
-        }.resume()
+        }
     }
 
     private func uploadApnsToken(_ token: String) {
@@ -362,13 +378,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
 
-        URLSession.shared.dataTask(with: request) { _, resp, err in
-            if let httpResp = resp as? HTTPURLResponse {
+        Task {
+            if let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request) {
                 print("[AppDelegate] APNs token upload: \(httpResp.statusCode)")
-            } else if let err = err {
-                print("[AppDelegate] APNs token upload error: \(err)")
+            } else {
+                print("[AppDelegate] APNs token upload error")
             }
-        }.resume()
+        }
     }
 
     // MARK: - UNUserNotificationCenterDelegate: BẮT BUỘC ĐỂ THẢ BANNER TỪ TRÊN XUỐNG KHI ĐANG MỞ APP
