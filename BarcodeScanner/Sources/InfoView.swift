@@ -15,10 +15,25 @@ public struct InfoView: View {
             VStack(spacing: 16) {
                 // Header Banner
                 VStack(spacing: 8) {
-                    Image(systemName: "barcode.viewfinder")
-                        .font(.system(size: 48))
-                        .foregroundColor(.blue)
-                        .padding(.top, 16)
+                    ZStack {
+                        Circle()
+                            .fill(Color(UIColor.systemBackground))
+                            .frame(width: 80, height: 80)
+                            .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 2)
+                        
+                        if UIImage(named: "app_logo") != nil {
+                            Image("app_logo")
+                                .renderingMode(.original)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 58, height: 58)
+                        } else {
+                            Image(systemName: "barcode.viewfinder")
+                                .font(.system(size: 44))
+                                .foregroundColor(.blue)
+                        }
+                    }
+                    .padding(.top, 16)
                     
                     Text("BARCODE SCANNER")
                         .font(.system(size: 20, weight: .bold))
