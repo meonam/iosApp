@@ -1,5 +1,6 @@
 import SwiftUI
 import Network
+import UserNotifications
 
 private final class IosNetworkMonitor: ObservableObject {
     @Published var isOnline: Bool = true
@@ -35,8 +36,12 @@ private struct IosOtaUpdateInfo {
 private final class IosOtaUpdateManager: ObservableObject {
     @Published var availableUpdate: IosOtaUpdateInfo? = nil
     @Published var dismissedVersionCode: Int = 0
+    private var dismissedAt: Date? = nil
+    private var lastPendingUpdate: IosOtaUpdateInfo? = nil
+    private var reminderTask: Task<Void, Never>? = nil
     private var lastCheckedAt: Date = .distantPast
     private var isChecking: Bool = false
+    private let remindIntervalSec: TimeInterval = 2 * 60 * 60 // Nhắc lại sau 2 giờ nếu người dùng bấm "Để sau"
 
     var currentBuildCode: Int {
         Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
@@ -96,7 +101,9 @@ private final class IosOtaUpdateManager: ObservableObject {
                         forceUpdate: forceUp
                     )
                     await MainActor.run {
-                        if info.forceUpdate || self.dismissedVersionCode != info.versionCode {
+                        self.lastPendingUpdate = info
+                        let dismissExpired = self.dismissedAt.map { Date().timeIntervalSince($0) >= self.remindIntervalSec } ?? true
+                        if info.forceUpdate || self.dismissedVersionCode != info.versionCode || dismissExpired {
                             self.availableUpdate = info
                         }
                     }
@@ -109,7 +116,29 @@ private final class IosOtaUpdateManager: ObservableObject {
     func dismiss() {
         if let up = availableUpdate, !up.forceUpdate {
             dismissedVersionCode = up.versionCode
+            dismissedAt = Date()
+            lastPendingUpdate = up
             availableUpdate = nil
+
+            // Lên lịch thông báo cục bộ iOS sau 2 giờ (nhắc cả khi app đang ở nền) + tự bật lại popup nếu app còn mở
+            let content = UNMutableNotificationContent()
+            content.title = "🚀 Có phiên bản mới v\(up.versionName)"
+            content.body = "Chạm để mở ứng dụng và cập nhật bản IT Service & Assets mới nhất."
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: remindIntervalSec, repeats: false)
+            let req = UNNotificationRequest(identifier: "qltb_ios_ota_reminder_\(up.versionCode)", content: content, trigger: trigger)
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["qltb_ios_ota_reminder_\(up.versionCode)"])
+            UNUserNotificationCenter.current().add(req)
+
+            reminderTask?.cancel()
+            let waitNs = UInt64(remindIntervalSec * 1_000_000_000)
+            reminderTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: waitNs)
+                guard let self = self, !Task.isCancelled else { return }
+                if let pending = self.lastPendingUpdate, pending.versionCode == up.versionCode, pending.versionCode > self.currentBuildCode {
+                    self.availableUpdate = pending
+                }
+            }
         }
     }
 
