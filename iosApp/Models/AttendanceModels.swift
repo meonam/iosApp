@@ -455,6 +455,10 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
     public var checkOutDeviceName: String
     public var checkInPlatform: String
     public var clientIp: String
+    public var isOnTempLeave: Bool
+    public var tempLeaveStatus: String
+    public var tempLeaveExpectedReturnAt: Int64
+    public var tempLeaveApprovedMinutes: Int
 
     public init(
         id: String = "",
@@ -488,7 +492,11 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         checkOutDeviceId: String = "",
         checkOutDeviceName: String = "",
         checkInPlatform: String = "IOS",
-        clientIp: String = ""
+        clientIp: String = "",
+        isOnTempLeave: Bool = false,
+        tempLeaveStatus: String = "",
+        tempLeaveExpectedReturnAt: Int64 = 0,
+        tempLeaveApprovedMinutes: Int = 0
     ) {
         self.id = id
         self.userEmail = userEmail
@@ -522,6 +530,10 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         self.checkOutDeviceName = checkOutDeviceName
         self.checkInPlatform = checkInPlatform
         self.clientIp = clientIp
+        self.isOnTempLeave = isOnTempLeave
+        self.tempLeaveStatus = tempLeaveStatus
+        self.tempLeaveExpectedReturnAt = tempLeaveExpectedReturnAt
+        self.tempLeaveApprovedMinutes = tempLeaveApprovedMinutes
     }
 
     public var isCheckedIn: Bool { checkInTime > 0 }

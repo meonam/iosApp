@@ -89,6 +89,101 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isReturningToHub: Bool = false
     @Published public var isRequestingRestore: Bool = false
     @Published public var restoreShiftRequested: Bool = false
+    @Published public var isTempLeaveBusy: Bool = false
+
+    public func requestTempLeave(durationMinutes: Int, reason: String) {
+        let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isTempLeaveBusy, !cleanReason.isEmpty else { return }
+        isTempLeaveBusy = true
+        let lat = currentLocation?.latitude ?? 0.0
+        let lng = currentLocation?.longitude ?? 0.0
+        let addr = currentAddress
+        Task {
+            defer { Task { @MainActor in self.isTempLeaveBusy = false } }
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(self.companyId)/attendance/temp-leave/request") else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = ["durationMinutes": durationMinutes, "reason": cleanReason, "lat": lat, "lng": lng, "address": addr]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(http.statusCode), (json["success"] as? Bool) == true {
+                    let msg = (json["message"] as? String) ?? "Đã gửi yêu cầu xin vắng tạm."
+                    await MainActor.run {
+                        self.successMessage = "⏳ \(msg)"
+                        self.fetchTodayAttendance()
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể gửi yêu cầu xin vắng tạm."
+                    await MainActor.run { self.errorMessage = err }
+                }
+            }
+        }
+    }
+
+    public func returnFromTempLeave() {
+        guard !isTempLeaveBusy else { return }
+        isTempLeaveBusy = true
+        let lat = currentLocation?.latitude ?? 0.0
+        let lng = currentLocation?.longitude ?? 0.0
+        let addr = currentAddress
+        Task {
+            defer { Task { @MainActor in self.isTempLeaveBusy = false } }
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(self.companyId)/attendance/temp-leave/return") else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = ["lat": lat, "lng": lng, "address": addr]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(http.statusCode), (json["success"] as? Bool) == true {
+                    let msg = (json["message"] as? String) ?? "Đã quay lại làm việc."
+                    await MainActor.run {
+                        self.successMessage = "▶️ \(msg)"
+                        self.fetchTodayAttendance()
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể xác nhận quay lại làm việc."
+                    await MainActor.run { self.errorMessage = err }
+                }
+            }
+        }
+    }
+
+    public func convertTempLeaveToEarlyCheckout(reason: String) {
+        let cleanReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isTempLeaveBusy, !cleanReason.isEmpty, let rec = todayRecord else { return }
+        let attId = rec.id.isEmpty ? todayDocId : rec.id
+        guard !attId.isEmpty else { return }
+        isTempLeaveBusy = true
+        Task {
+            defer { Task { @MainActor in self.isTempLeaveBusy = false } }
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(self.companyId)/attendance/temp-leave/convert-early-checkout") else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = ["attendanceId": attId, "reason": cleanReason]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(http.statusCode), (json["success"] as? Bool) == true {
+                    let msg = (json["message"] as? String) ?? "Đã chốt tan ca sớm từ mốc rời đi."
+                    await MainActor.run {
+                        self.successMessage = "✅ \(msg)"
+                        self.fetchTodayAttendance()
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể chốt tan ca sớm."
+                    await MainActor.run { self.errorMessage = err }
+                }
+            }
+        }
+    }
     private var onsitePingTask: Task<Void, Never>? = nil
 
     public func requestRestoreShift() {
@@ -2167,7 +2262,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                         companyId: self.companyId,
                         shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
                         scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
-                        isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+                        isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                        isOnTempLeave: (fields["isOnTempLeave"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                        tempLeaveStatus: DatabaseHelper.getString(fields["tempLeaveStatus"] as? [String: Any]),
+                        tempLeaveExpectedReturnAt: DatabaseHelper.getInt64(fields["tempLeaveExpectedReturnAt"] as? [String: Any]),
+                        tempLeaveApprovedMinutes: DatabaseHelper.getInt(fields["tempLeaveApprovedMinutes"] as? [String: Any])
                     )
 
                     // Ca đêm hôm qua chỉ lấy nếu CHƯA tan ca (checkInTime > 0 && checkOutTime == 0), tránh chặn chấm công ca sáng hôm nay
@@ -3290,7 +3389,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             companyId: self.companyId,
             shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
             scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
-            isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
+            isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+            isOnTempLeave: (fields["isOnTempLeave"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+            tempLeaveStatus: DatabaseHelper.getString(fields["tempLeaveStatus"] as? [String: Any]),
+            tempLeaveExpectedReturnAt: DatabaseHelper.getInt64(fields["tempLeaveExpectedReturnAt"] as? [String: Any]),
+            tempLeaveApprovedMinutes: DatabaseHelper.getInt(fields["tempLeaveApprovedMinutes"] as? [String: Any])
         )
     }
 

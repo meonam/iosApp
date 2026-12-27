@@ -19,6 +19,11 @@ public struct AttendanceCheckInView: View {
     @State private var showEarlyCheckoutSheet = false
     @State private var earlyCheckoutMinutes = 0
     @State private var earlyCheckoutReason = ""
+    @State private var showTempLeaveSheet = false
+    @State private var tempLeaveDuration = 60
+    @State private var tempLeaveReason = ""
+    @State private var showConvertEarlySheet = false
+    @State private var convertEarlyReason = ""
     @State private var showExtraDutyConfirmAlert = false
     @State private var showDeviceChangeSheet = false
     @State private var deviceChangeReason = ""
@@ -140,6 +145,8 @@ public struct AttendanceCheckInView: View {
                 if showGpsDetailSheet { return ModalToken("gps") }
                 if showNoteSheet { return ModalToken("note") }
                 if showEarlyCheckoutSheet { return ModalToken("early") }
+                if showTempLeaveSheet { return ModalToken("temp_leave") }
+                if showConvertEarlySheet { return ModalToken("convert_early") }
                 if showDeviceChangeSheet { return ModalToken("device") }
                 return nil
             },
@@ -148,6 +155,8 @@ public struct AttendanceCheckInView: View {
                     showGpsDetailSheet = false
                     showNoteSheet = false
                     showEarlyCheckoutSheet = false
+                    showTempLeaveSheet = false
+                    showConvertEarlySheet = false
                     showDeviceChangeSheet = false
                 }
             }
@@ -156,6 +165,8 @@ public struct AttendanceCheckInView: View {
             case "gps": gpsDetailSheetView
             case "note": noteEditorSheetView
             case "early": earlyCheckoutWarningSheetView
+            case "temp_leave": tempLeaveRequestSheetView
+            case "convert_early": convertEarlyCheckoutSheetView
             default: deviceChangeRequestSheetView
             }
         }
@@ -949,6 +960,70 @@ public struct AttendanceCheckInView: View {
                 }
             }
 
+            // ── XIN VẮNG TẠM TRONG CA (tách riêng với nút Tan ca) ──
+            let isOnTempLeaveNow = viewModel.todayRecord?.isOnTempLeave == true
+            let isTempLeavePending = viewModel.todayRecord?.tempLeaveStatus.uppercased() == "PENDING"
+
+            if isOnDutyNow && !isCheckedOut && !isOnTempLeaveNow {
+                Button(action: {
+                    tempLeaveDuration = 60
+                    tempLeaveReason = ""
+                    showTempLeaveSheet = true
+                }) {
+                    Text(isTempLeavePending ? "⏳ Đang chờ duyệt xin vắng tạm..." : "⏸️ Xin vắng tạm (trong ca)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(isTempLeavePending ? Color(hex: "#B45309") : Color(hex: "#6D28D9"))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(isTempLeavePending ? Color(hex: "#FEF3C7") : Color(hex: "#F5F3FF"))
+                        .overlay(Capsule().stroke(isTempLeavePending ? Color(hex: "#F59E0B") : Color(hex: "#7C3AED"), lineWidth: 1))
+                        .clipShape(Capsule())
+                }
+                .disabled(viewModel.isTempLeaveBusy || isTempLeavePending)
+                .padding(.top, 4)
+            }
+
+            if isOnTempLeaveNow && !isCheckedOut {
+                VStack(spacing: 6) {
+                    Text("⏸️ Đang vắng tạm (\(viewModel.todayRecord?.tempLeaveApprovedMinutes ?? 60)p) — Tạm ngưng điều phối phiếu")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "#5B21B6"))
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 8) {
+                        Button(action: { viewModel.returnFromTempLeave() }) {
+                            Text("▶️ Quay lại làm việc")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(Color(hex: "#059669"))
+                                .cornerRadius(10)
+                        }
+                        .disabled(viewModel.isTempLeaveBusy)
+
+                        Button(action: {
+                            convertEarlyReason = ""
+                            showConvertEarlySheet = true
+                        }) {
+                            Text("⏹️ Chốt tan ca sớm")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Color(hex: "#BE123C"))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(Color(hex: "#FFF1F2"))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E11D48"), lineWidth: 1))
+                                .cornerRadius(10)
+                        }
+                        .disabled(viewModel.isTempLeaveBusy)
+                    }
+                }
+                .padding(10)
+                .background(Color(hex: "#F5F3FF"))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#C4B5FD"), lineWidth: 1))
+                .cornerRadius(12)
+                .padding(.top, 4)
+            }
+
             // Nút "Xin quay lại ca" — CHỈ hiển thị khi KTV đã xin vắng / tan ca sớm hôm nay
             let canRequestRestoreEarly = isCheckedOut && (
                 (viewModel.todayRecord?.checkOutStatus.uppercased() == "EARLY") ||
@@ -969,6 +1044,81 @@ public struct AttendanceCheckInView: View {
                 }
                 .disabled(viewModel.isRequestingRestore || viewModel.restoreShiftRequested)
                 .padding(.top, 4)
+            }
+        }
+    }
+
+    private var tempLeaveRequestSheetView: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Chọn thời gian dự kiến vắng mặt (Admin / Trưởng cụm xác nhận duyệt trước khi tạm ngưng phiếu):")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+                HStack(spacing: 8) {
+                    ForEach([30, 60, 90, 120], id: \.self) { mins in
+                        Button(action: { tempLeaveDuration = mins }) {
+                            Text("\(mins)p")
+                                .font(.system(size: 13, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(tempLeaveDuration == mins ? Color(hex: "#7C3AED") : Color(hex: "#F1F5F9"))
+                                .foregroundColor(tempLeaveDuration == mins ? .white : Color(hex: "#334155"))
+                                .cornerRadius(8)
+                        }
+                    }
+                }
+                TextField("Nhập lý do xin vắng tạm (*)", text: $tempLeaveReason)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("⏸️ Xin vắng tạm")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { showTempLeaveSheet = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Gửi yêu cầu") {
+                        let r = tempLeaveReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !r.isEmpty {
+                            showTempLeaveSheet = false
+                            viewModel.requestTempLeave(durationMinutes: tempLeaveDuration, reason: r)
+                        }
+                    }
+                    .disabled(tempLeaveReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private var convertEarlyCheckoutSheetView: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Hệ thống sẽ chốt giờ tan ca đúng từ mốc bắt đầu vắng tạm (không tính giờ vắng) và ghi rõ trong báo cáo chấm công.")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(Color(hex: "#BE123C"))
+                TextField("Nhập lý do đột xuất không thể quay lại (*)", text: $convertEarlyReason)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("⏹️ Chốt tan ca sớm")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { showConvertEarlySheet = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xác nhận chốt") {
+                        let r = convertEarlyReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !r.isEmpty {
+                            showConvertEarlySheet = false
+                            viewModel.convertTempLeaveToEarlyCheckout(reason: r)
+                        }
+                    }
+                    .disabled(convertEarlyReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
     }
