@@ -87,7 +87,52 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isTicketReturnBusy: Bool = false
     private var ticketReturnPingTask: Task<Void, Never>? = nil
     @Published public var isReturningToHub: Bool = false
+    @Published public var isRequestingRestore: Bool = false
+    @Published public var restoreShiftRequested: Bool = false
     private var onsitePingTask: Task<Void, Never>? = nil
+
+    public func requestRestoreShift() {
+        guard !isRequestingRestore, !restoreShiftRequested,
+              let rec = todayRecord else { return }
+        let attId = rec.id.isEmpty ? todayDocId : rec.id
+        guard !attId.isEmpty else { return }
+        isRequestingRestore = true
+        let lat = currentLocation?.latitude ?? 0.0
+        let lng = currentLocation?.longitude ?? 0.0
+        let addr = currentAddress
+        let noteTxt = noteInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            defer { Task { @MainActor in self.isRequestingRestore = false } }
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(self.companyId)/attendance/request-restore-shift") else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "attendanceId": attId,
+                "lat": lat,
+                "lng": lng,
+                "address": addr,
+                "note": noteTxt
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(req),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (200...299).contains(http.statusCode), (json["success"] as? Bool) == true {
+                    let msg = (json["message"] as? String) ?? "Đã gửi thông báo quay lại ca. Vui lòng chờ Admin hoặc Trưởng cụm xác nhận."
+                    await MainActor.run {
+                        self.restoreShiftRequested = true
+                        self.successMessage = "🔄 \(msg)"
+                    }
+                } else {
+                    let err = (json["error"] as? String) ?? "Không thể gửi yêu cầu quay lại ca."
+                    await MainActor.run { self.errorMessage = err }
+                }
+            } else {
+                await MainActor.run { self.errorMessage = "Lỗi kết nối máy chủ. Vui lòng thử lại." }
+            }
+        }
+    }
     @Published public var selectedShiftType: String = "HC" {
         didSet {
             if oldValue != selectedShiftType {

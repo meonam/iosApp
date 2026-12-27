@@ -948,6 +948,28 @@ public struct AttendanceCheckInView: View {
                     .clipShape(Capsule())
                 }
             }
+
+            // Nút "Xin quay lại ca" — CHỈ hiển thị khi KTV đã xin vắng / tan ca sớm hôm nay
+            let canRequestRestoreEarly = isCheckedOut && (
+                (viewModel.todayRecord?.checkOutStatus.uppercased() == "EARLY") ||
+                (viewModel.todayRecord?.note.localizedCaseInsensitiveContains("Về sớm") == true)
+            )
+            if canRequestRestoreEarly {
+                Button(action: { viewModel.requestRestoreShift() }) {
+                    Text(
+                        viewModel.isRequestingRestore ? "Đang gửi thông báo quay lại..." :
+                        (viewModel.restoreShiftRequested ? "⏳ Đã báo quay lại — Chờ Admin/Trưởng cụm khôi phục" : "🔄 Xin quay lại ca")
+                    )
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(viewModel.restoreShiftRequested ? Color(hex: "#64748B") : Color(hex: "#2563EB"))
+                    .cornerRadius(12)
+                }
+                .disabled(viewModel.isRequestingRestore || viewModel.restoreShiftRequested)
+                .padding(.top, 4)
+            }
         }
     }
 
