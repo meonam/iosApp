@@ -946,7 +946,7 @@ public struct AttendanceCheckInView: View {
                     (isCheckedOut ? "Ca \(activeShiftShortLabel) đã hoàn thành" :
                     (isOnTempLeaveNow ? "Đang vắng tạm • Chạm nút tròn để tan ca sớm hoặc bấm Quay lại bên dưới" :
                     (isOnDutyNow ? "Đang làm \(activeShiftShortLabel) • Chạm để tan ca" :
-                    (isReinforcementSelection ? "Tăng cường \(activeShiftShortLabel) • Chạm để vào ca" : "Chạm để vào ca \(activeShiftShortLabel)")))
+                    (isReinforcementSelection ? "Tăng cường \(activeShiftShortLabel) • Chạm để vào ca" : "Chạm để vào ca \(activeShiftShortLabel)"))))
                 )
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(isOffDayBlocked ? Color(hex: "#B45309") : Color.appTextSecondary)
