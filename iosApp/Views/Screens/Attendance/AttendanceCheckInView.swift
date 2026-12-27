@@ -825,19 +825,22 @@ public struct AttendanceCheckInView: View {
         let isCheckedIn = viewModel.todayRecord?.isCheckedIn == true
         let isCheckedOut = viewModel.todayRecord?.isCheckedOut == true
         let isOnDutyNow = isCheckedIn && !isCheckedOut
+        let isOnTempLeaveNow = viewModel.todayRecord?.isOnTempLeave == true && !isCheckedOut
 
         let primaryColor: Color = isOffDayBlocked ? Color(hex: "#94A3B8") :
             (isCheckedOut ? Color(hex: "#16A34A") :
+                (isOnTempLeaveNow ? Color(hex: "#E11D48") :
                 (isOnDutyNow ? Color(hex: "#2563EB") :
                     (isReinforcementSelection ? Color(hex: "#EA580C") :
                         (viewModel.selectedShiftType == "T7" ? Color(hex: "#EC4899") :
-                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981"))))))
+                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#7C3AED") : Color(hex: "#10B981")))))))
         let secondaryColor: Color = isOffDayBlocked ? Color(hex: "#64748B") :
             (isCheckedOut ? Color(hex: "#15803D") :
+                (isOnTempLeaveNow ? Color(hex: "#BE123C") :
                 (isOnDutyNow ? Color(hex: "#1D4ED8") :
                     (isReinforcementSelection ? Color(hex: "#C2410C") :
                         (viewModel.selectedShiftType == "T7" ? Color(hex: "#DB2777") :
-                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669"))))))
+                            (viewModel.selectedShiftType == "NIGHT" ? Color(hex: "#5B21B6") : Color(hex: "#059669")))))))
         let (inTime, outTime) = activeShiftTimes
 
         return VStack(spacing: 8) {
@@ -862,6 +865,10 @@ public struct AttendanceCheckInView: View {
                         shiftGuardNotice = shiftBlockedReason(viewModel.selectedShiftType)
                     } else if isCheckedOut {
                         onNavigateToHistory?()
+                    } else if isOnTempLeaveNow {
+                        // Đang vắng tạm: chạm nút tròn chính ("TAN CA SỚM") để chốt tan ca sớm từ mốc rời đi
+                        convertEarlyReason = ""
+                        showConvertEarlySheet = true
                     } else if isOnDutyNow {
                         let isOtActiveShift = viewModel.selectedShiftType.uppercased() == "OT" || (viewModel.todayRecord?.shiftType.uppercased() == "OT")
                         if isOtActiveShift {
@@ -917,12 +924,12 @@ public struct AttendanceCheckInView: View {
                                     .font(.system(size: 26, weight: .bold))
                                     .foregroundColor(.white)
 
-                                Text(isOffDayBlocked ? "NGÀY NGHỈ" : (isCheckedOut ? "HOÀN TẤT" : (isOnDutyNow ? "TAN CA" : (isReinforcementSelection ? "TĂNG CƯỜNG" : "VÀO CA"))))
-                                    .font(.system(size: (isOffDayBlocked || isReinforcementSelection) ? 15.5 : 18, weight: .black))
+                                Text(isOffDayBlocked ? "NGÀY NGHỈ" : (isCheckedOut ? "HOÀN TẤT" : (isOnTempLeaveNow ? "TAN CA SỚM" : (isOnDutyNow ? "TAN CA" : (isReinforcementSelection ? "TĂNG CƯỜNG" : "VÀO CA")))))
+                                    .font(.system(size: (isOffDayBlocked || isReinforcementSelection || isOnTempLeaveNow) ? 15 : 18, weight: .black))
                                     .foregroundColor(.white)
                                     .tracking(0.6)
 
-                                Text(isOffDayBlocked ? "Bật tăng cường" : (isCheckedOut ? (viewModel.todayRecord?.workHoursFormatted ?? "") : "\(inTime) – \(outTime)"))
+                                Text(isOffDayBlocked ? "Bật tăng cường" : (isCheckedOut ? (viewModel.todayRecord?.workHoursFormatted ?? "") : (isOnTempLeaveNow ? "Đang vắng tạm" : "\(inTime) – \(outTime)")))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(Color.white.opacity(0.9))
                             }
@@ -937,6 +944,7 @@ public struct AttendanceCheckInView: View {
                 Text(
                     isOffDayBlocked ? "Đang nghỉ theo lịch • Gạt nút bên dưới nếu tăng cường" :
                     (isCheckedOut ? "Ca \(activeShiftShortLabel) đã hoàn thành" :
+                    (isOnTempLeaveNow ? "Đang vắng tạm • Chạm nút tròn để tan ca sớm hoặc bấm Quay lại bên dưới" :
                     (isOnDutyNow ? "Đang làm \(activeShiftShortLabel) • Chạm để tan ca" :
                     (isReinforcementSelection ? "Tăng cường \(activeShiftShortLabel) • Chạm để vào ca" : "Chạm để vào ca \(activeShiftShortLabel)")))
                 )
@@ -960,8 +968,7 @@ public struct AttendanceCheckInView: View {
                 }
             }
 
-            // ── XIN VẮNG TẠM TRONG CA (tách riêng với nút Tan ca) ──
-            let isOnTempLeaveNow = viewModel.todayRecord?.isOnTempLeave == true
+            // ── XIN VẮNG TẠM TRONG CA (dùng chung nút tròn chính cho Tan ca sớm) ──
             let isTempLeavePending = viewModel.todayRecord?.tempLeaveStatus.uppercased() == "PENDING"
 
             if isOnDutyNow && !isCheckedOut && !isOnTempLeaveNow {
@@ -983,44 +990,17 @@ public struct AttendanceCheckInView: View {
                 .padding(.top, 4)
             }
 
-            if isOnTempLeaveNow && !isCheckedOut {
-                VStack(spacing: 6) {
-                    Text("⏸️ Đang vắng tạm (\(viewModel.todayRecord?.tempLeaveApprovedMinutes ?? 60)p) — Tạm ngưng điều phối phiếu")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(Color(hex: "#5B21B6"))
-                        .multilineTextAlignment(.center)
-                    HStack(spacing: 8) {
-                        Button(action: { viewModel.returnFromTempLeave() }) {
-                            Text("▶️ Quay lại làm việc")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(Color(hex: "#059669"))
-                                .cornerRadius(10)
-                        }
-                        .disabled(viewModel.isTempLeaveBusy)
-
-                        Button(action: {
-                            convertEarlyReason = ""
-                            showConvertEarlySheet = true
-                        }) {
-                            Text("⏹️ Chốt tan ca sớm")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: "#BE123C"))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(Color(hex: "#FFF1F2"))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#E11D48"), lineWidth: 1))
-                                .cornerRadius(10)
-                        }
-                        .disabled(viewModel.isTempLeaveBusy)
-                    }
+            if isOnTempLeaveNow {
+                Button(action: { viewModel.returnFromTempLeave() }) {
+                    Text(viewModel.isTempLeaveBusy ? "Đang mở lại ca..." : "▶️ Quay lại làm việc (vắng \(viewModel.todayRecord?.tempLeaveApprovedMinutes ?? 60)p)")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color(hex: "#059669"))
+                        .cornerRadius(12)
                 }
-                .padding(10)
-                .background(Color(hex: "#F5F3FF"))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#C4B5FD"), lineWidth: 1))
-                .cornerRadius(12)
+                .disabled(viewModel.isTempLeaveBusy)
                 .padding(.top, 4)
             }
 
