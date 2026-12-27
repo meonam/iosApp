@@ -46,12 +46,13 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     private var processedNotificationKeys = Set<String>()
 
     // MARK: - CẤU HÌNH GIỌNG NÓI & ĐIỀU KHIỂN TỪ ADMIN
+    // Luôn bật giọng đọc trên thiết bị (không cho người dùng tự ý tắt loa cục bộ; chỉ tuân theo cấu hình tập trung từ Admin)
     public var isVoiceEnabled: Bool {
-        UserDefaults.standard.object(forKey: "key_voice_tts_enabled") as? Bool ?? true
+        true
     }
 
     public var isSoundEnabled: Bool {
-        UserDefaults.standard.object(forKey: "key_sound_notification_enabled") as? Bool ?? true
+        true
     }
 
     public var voiceNotificationMode: String {

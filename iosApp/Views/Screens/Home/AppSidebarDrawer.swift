@@ -521,29 +521,8 @@ public struct AppSidebarDrawer: View {
                     .padding(.vertical, 8)
                 }
 
-                // === 3. FOOTER: GIỌNG ĐỌC TTS, ĐĂNG XUẤT & PHIÊN BẢN (ĐỒNG BỘ 1:1 ANDROID) ===
+                // === 3. FOOTER: ĐĂNG XUẤT & PHIÊN BẢN (BỎ NÚT GẠT TẮT LOA ĐỂ NGƯỜI DÙNG KHÔNG TỰ Ý TẮT GIỌNG ĐỌC) ===
                 Divider().background(Color.gray.opacity(0.2))
-                HStack(spacing: 10) {
-                    Image(systemName: voiceTtsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(voiceTtsEnabled ? Color(hex: "#0284C7") : Color.gray)
-                    Text("Giọng đọc thông báo")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(Color.appTextPrimary)
-                    Spacer()
-                    Toggle("", isOn: $voiceTtsEnabled)
-                        .labelsHidden()
-                        .scaleEffect(0.8)
-                        .onChange(of: voiceTtsEnabled) { enabled in
-                            if !enabled {
-                                VoiceNotificationHelper.shared.stopAlert(ticketId: nil)
-                            }
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
-                .background(Color.appSurface)
 
                 HStack {
                     Button(action: onLogout) {
