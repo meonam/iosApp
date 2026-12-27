@@ -165,7 +165,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             guard let self = self else { return }
             if self.isVoiceCallActive() { return }
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+            try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
             try? session.setActive(true)
 
             do {
@@ -446,8 +446,8 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
                 do {
                     let session = AVAudioSession.sharedInstance()
-                    // Dùng mode .default + [.mixWithOthers, .duckOthers] để phát loa ngoài hết công suất không bị nén âm như .spokenAudio
-                    try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+                    // Dùng mode .default + [.duckOthers] (không mix) để phát loa ngoài rõ, không bị chuông hệ thống hay app khác đè nhỏ tiếng
+                    try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
                     try? session.setActive(true)
 
                     let player: AVAudioPlayer

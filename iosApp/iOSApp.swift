@@ -177,11 +177,17 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
                     IncomingCallManager.shared.cancelIncomingCall(callId: cid)
                 }
             } else {
-                VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
+                let voiceDelay: Double = application.applicationState == .active ? 0.0 : 0.85
+                DispatchQueue.main.asyncAfter(deadline: .now() + voiceDelay) {
+                    VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
+                }
                 NotificationCenter.default.post(name: Notification.Name("QLTB_BackgroundFetch"), object: nil)
             }
         } else {
-            VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
+            let voiceDelay: Double = application.applicationState == .active ? 0.0 : 0.85
+            DispatchQueue.main.asyncAfter(deadline: .now() + voiceDelay) {
+                VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
+            }
             NotificationCenter.default.post(name: Notification.Name("QLTB_BackgroundFetch"), object: nil)
         }
 
