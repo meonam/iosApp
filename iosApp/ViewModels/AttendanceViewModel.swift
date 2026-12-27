@@ -2852,6 +2852,17 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     if (200...299).contains(sHttp.statusCode),
                        let sJson = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
                        (sJson["success"] as? Bool) == true {
+                        let isPendingApproval = (sJson["requiresApproval"] as? Bool) == true || (sJson["pendingApproval"] as? Bool) == true
+                        if isPendingApproval {
+                            // Phương án 1: Giữ nguyên isOnDuty = true cho đến khi Admin / Trưởng cụm xác nhận duyệt
+                            let pendingMsg = (sJson["message"] as? String) ?? "⏳ Đã gửi yêu cầu xin về sớm. Vui lòng chờ Admin hoặc Trưởng cụm xác nhận duyệt."
+                            await MainActor.run {
+                                self.isSubmitting = false
+                                self.successMessage = pendingMsg
+                                self.fetchTodayAttendance()
+                            }
+                            return
+                        }
                         let srvRec = sJson["record"] as? [String: Any]
                         let srvOutStatus = ((srvRec?["checkOutStatus"] as? String) ?? checkOutStatus).uppercased()
                         await self.syncUserOnDuty(isOnDuty: false, shift: "", source: "")
