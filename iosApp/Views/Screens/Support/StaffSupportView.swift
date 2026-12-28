@@ -548,7 +548,6 @@ public struct CreateTicketSheetView: View {
         self.onCancel = onCancel
     }
 
-    @State private var currentStep: Int = 0 // 0: Phân loại & Thiết bị, 1: Chi tiết sự cố
     @State private var ticketScope: String = "UNIT" // "UNIT" or "DEPARTMENT"
     @State private var category: String = "OTHER"
     @State private var priority: String = "NORMAL"
@@ -582,42 +581,18 @@ public struct CreateTicketSheetView: View {
 
     public var body: some View {
         NavigationView {
-            VStack(spacing: 0) {
-                // Segment Step Header
-                HStack(spacing: 8) {
-                    stepHeaderPill(title: "1. Phân loại", step: 0)
-                    stepHeaderPill(title: "2. Chi tiết sự cố", step: 1)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color(.secondarySystemBackground))
-
-                if currentStep == 0 {
-                    step0View
-                } else {
-                    step1View
-                }
-            }
+            ticketFormView
             .navigationTitle("Gửi yêu cầu hỗ trợ")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarItems(
                 leading: Button("Hủy", action: onCancel),
-                trailing: Group {
-                    if currentStep == 0 {
-                        Button("Nhập nội dung") {
-                            withAnimation { currentStep = 1 }
-                        }
-                        .font(.system(size: 14, weight: .bold))
-                    } else {
-                        Button("Gửi yêu cầu") {
-                            submitTicket()
-                        }
-                        .font(.system(size: 14, weight: .bold))
-                        .disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                  message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                  isSubmitting)
-                    }
+                trailing: Button("Gửi yêu cầu") {
+                    submitTicket()
                 }
+                .font(.system(size: 14, weight: .bold))
+                .disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          isSubmitting)
             )
             // Gộp 4 .sheet trong CreateTicketSheetView vào 1 trình điều phối đơn lẻ tránh treo iOS 18/26
             .sheet(item: Binding<ModalToken?>(
@@ -782,36 +757,23 @@ public struct CreateTicketSheetView: View {
         }
     }
 
-    private func stepHeaderPill(title: String, step: Int) -> some View {
-        let isSel = currentStep == step
-        return Button(action: {
-            withAnimation { currentStep = step }
-        }) {
-            Text(title)
-                .font(.system(size: 12, weight: isSel ? .bold : .medium))
-                .foregroundColor(isSel ? Color.white : Color.secondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .background(isSel ? Color.appPrimaryPink : Color(.tertiarySystemBackground))
-                .cornerRadius(8)
-        }
-    }
-
-    // MARK: - STEP 0 VIEW
-    private var step0View: some View {
+    // MARK: - FORM 1 MÀN HÌNH DUY NHẤT (ĐÃ BỎ 2 TAB PHÂN LOẠI / CHI TIẾT)
+    private var ticketFormView: some View {
         Form {
-            // Tuyến hỗ trợ (KTV Đơn vị / Chuyên viên) & Loại sự cố: Ẩn khỏi form người dùng — Server AI 2 lớp tự động phân loại & điều phối thống nhất
+            Section(header: Text("Tiêu đề sự cố *")) {
+                TextField("Ví dụ: Máy in bill không nhận lệnh, mất mạng POS...", text: $subject)
+                    .font(.system(size: 14))
+            }
 
-            Section(header: Text("Mức độ ưu tiên")) {
-                // Phân loại sự cố: Ẩn Picker trên form người dùng — Server AI 2 lớp tự động phân loại & tự học
-                if (ticketScope == "DEPARTMENT" || category == "SOFTWARE") && !supportVM.specialistTeams.isEmpty {
+            Section(header: Text("Mô tả chi tiết *")) {
+                TextEditor(text: $message)
+                    .frame(minHeight: 96)
+                    .font(.system(size: 13.5))
+            }
+
+            Section(header: Text("Mức độ ưu tiên & Cam kết SLA")) {
+                if ticketScope == "DEPARTMENT" && !supportVM.specialistTeams.isEmpty {
                     Menu {
-                        if ticketScope != "DEPARTMENT" {
-                            Button("-- Không chọn (KTV Đơn vị) --") {
-                                selectedSpecialistTeamId = ""
-                                selectedApplication = ""
-                            }
-                        }
                         ForEach(supportVM.specialistTeams, id: \.teamId) { team in
                             Section("📂 \(team.teamName)") {
                                 ForEach(team.applications, id: \.self) { app in
@@ -822,25 +784,21 @@ public struct CreateTicketSheetView: View {
                                 }
                             }
                         }
-                        if ticketScope == "DEPARTMENT" {
-                            Divider()
-                            Button("❓ Không rõ thuộc nhóm nào (Để HelpDesk phân loại)") {
-                                selectedSpecialistTeamId = ""
-                                selectedApplication = "__UNSURE__"
-                            }
+                        Divider()
+                        Button("❓ Không rõ thuộc nhóm nào (Để HelpDesk phân loại)") {
+                            selectedSpecialistTeamId = ""
+                            selectedApplication = "__UNSURE__"
                         }
                     } label: {
                         HStack {
-                            Text(ticketScope == "DEPARTMENT" ? "Nhóm nghiệp vụ (*)" : "Phần mềm / Ứng dụng")
+                            Text("Nhóm nghiệp vụ (*)")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(Color(hex: "#0F766E"))
                             Spacer()
                             Text(
                                 selectedApplication == "__UNSURE__"
                                     ? "❓ Để HelpDesk phân loại"
-                                    : (!selectedApplication.isEmpty
-                                       ? selectedApplication
-                                       : (ticketScope == "DEPARTMENT" ? "Chọn nhóm (*)" : "Không chọn"))
+                                    : (!selectedApplication.isEmpty ? selectedApplication : "Chọn nhóm (*)")
                             )
                             .font(.system(size: 13))
                             .foregroundColor(selectedApplication.isEmpty ? .gray : Color.appTextPrimary)
@@ -864,28 +822,10 @@ public struct CreateTicketSheetView: View {
                     Text("🟡 Cần gấp (\(fmtSla(slaCfg.resolveMinutesHigh)))").tag("HIGH")
                     Text("🔴 Khẩn cấp (\(fmtSla(slaCfg.resolveMinutesUrgent)))").tag("URGENT")
                 }
-                // Đã tách biệt Hỗ trợ trực tuyến & Quản lý Thiết bị: bỏ mục nhập thiết bị khi gửi yêu cầu hỗ trợ
-            }
-            // Đã ẩn mục "Thông tin liên hệ (*)" trên giao diện tạo phiếu (tự động gắn ngầm phone & donVi từ hồ sơ tài khoản khi gửi)
-        }
-    }
-
-    // MARK: - STEP 1 VIEW
-    private var step1View: some View {
-        Form {
-            Section(header: Text("Tiêu đề sự cố *")) {
-                TextField("Ví dụ: Máy in bill không nhận lệnh, mất mạng POS...", text: $subject)
-                    .font(.system(size: 14))
             }
 
-            Section(header: Text("Mô tả chi tiết *")) {
-                TextEditor(text: $message)
-                    .frame(minHeight: 100)
-                    .font(.system(size: 13.5))
-            }
-
-            // 5. TÀI LIỆU & HÌNH ẢNH ĐÍNH KÈM (CHỤP ẢNH + ĐÍNH KÈM TỆP + THUMBNAIL XEM LẠI)
-            Section(header: Text("5. Tài liệu & Hình ảnh đính kèm (Tối đa 5 tệp • Không gửi Video)")) {
+            // TÀI LIỆU & HÌNH ẢNH ĐÍNH KÈM (CHỤP ẢNH + ĐÍNH KÈM TỆP + THUMBNAIL XEM LẠI)
+            Section(header: Text("Tài liệu & Hình ảnh đính kèm (Tối đa 5 tệp • Không gửi Video)")) {
                 let totalCount = pendingImages.count + pendingDocs.count
                 HStack(spacing: 10) {
                     Button(action: { showCameraPicker = true }) {
