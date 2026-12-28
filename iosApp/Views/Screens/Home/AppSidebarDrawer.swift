@@ -553,7 +553,7 @@ public struct AppSidebarDrawer: View {
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(Color(hex: "#10B981"))
                             }
-                            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.38")")
+                            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.40")")
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundColor(Color.appTextSecondary)
                         }
