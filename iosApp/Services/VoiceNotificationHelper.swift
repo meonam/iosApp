@@ -219,7 +219,8 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = message
-        content.sound = UNNotificationSound.default
+        // Khi bật giọng đọc Hoài My VTV, tắt tiếng "ting" cục bộ để tránh iOS bắn AVAudioSession interruption làm ngắt câu đầu / lắp tiếng
+        content.sound = (isVoiceEnabled && effectiveVoiceMode != "OFF") ? nil : UNNotificationSound.default
         content.userInfo = ["ticketId": ticketId, "actionType": actionType]
         if #available(iOS 15.0, *) {
             content.interruptionLevel = .timeSensitive
@@ -246,7 +247,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     // MARK: - LÀM SẠCH VÀ CHUYỂN ĐỔI MÃ ĐƠN VỊ THÀNH TÊN SIÊU THỊ TỰ NHIÊN
     public func cleanDonViName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return "Hiện trường" }
+        if trimmed.isEmpty { return "điểm Onsite" }
 
         // 1. Phân giải nhanh qua CoopmartDirectory
         if let store = CoopmartDirectory.resolveLocation(trimmed) {
@@ -291,9 +292,25 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         t = t.replacingOccurrences(of: "(?i)\\bCoopsmile\\b", with: "Cô-ốp-xờ-mai", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?i)\\bCo\\.?op\\s*xtra\\b", with: "Cô-ốp-ét-tra", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?i)\\bCoopxtra\\b", with: "Cô-ốp-ét-tra", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bFood\\s*cosa\\b", with: "Phút-cô-sa", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?i)\\bFinelife\\b", with: "Phai-lai", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?i)\\bSense\\s*city\\b", with: "Sen-xi-ti", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bGiga\\s*mall\\b", with: "Gi-ga-mon", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bGold\\s*silk\\b", with: "Gôn-siu", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bGolden\\s*silk\\b", with: "Gôn-đần Siu", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bVictoria\\b", with: "Víc-to-ri-a", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bSC\\s*Vivo\\s*City\\b", with: "Ét-xi Vi-vô Xi-ti", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bVivo\\s*City\\b", with: "Vi-vô Xi-ti", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\bOn[- ]?site\\b", with: "On-sai", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\bSCA\\b", with: "Ét-xi-ê", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bVPLH\\b", with: "Văn phòng Liên hiệp", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bVPKV\\b", with: "Văn phòng khu vực", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bTTPP\\b", with: "Trung tâm phân phối", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bKDC\\b", with: "Khu dân cư", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bKCN\\b", with: "Khu công nghiệp", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bKĐT\\b", with: "Khu đô thị", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bCC\\b", with: "Chung cư", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\bSG\\b", with: "Sài Gòn", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?i)\\bHTV\\s*Co\\.?op\\b", with: "Hát Tê Vê Cô ốp", options: .regularExpression)
 
         // 3. Kênh và công nghệ
@@ -327,7 +344,23 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         t = t.replacingOccurrences(of: "\\bCN\\b", with: "Chi nhánh", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\bCH\\b", with: "Cửa hàng", options: .regularExpression)
 
-        // 5. Ký tự thừa
+        // 5. Chống đọc đánh vần chữ HOA >= 4 ký tự & dọn ký tự thừa
+        if let allCapsRegex = try? NSRegularExpression(pattern: "\\b([A-Z]{4,})\\b", options: []) {
+            let keepAcronyms: Set<String> = ["CNTT", "TPHCM", "VPLH", "VPKV", "TTPP", "HTVC"]
+            let nsStr = t as NSString
+            let matches = allCapsRegex.matches(in: t, options: [], range: NSRange(location: 0, length: nsStr.length))
+            var mutable = t
+            for match in matches.reversed() {
+                if let r = Range(match.range, in: mutable) {
+                    let word = String(mutable[r])
+                    if !keepAcronyms.contains(word) {
+                        let titled = word.prefix(1).uppercased() + word.dropFirst().lowercased()
+                        mutable.replaceSubrange(r, with: titled)
+                    }
+                }
+            }
+            t = mutable
+        }
         t = t.replacingOccurrences(of: "[#*_\\[\\]()~`><]", with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1059,7 +1092,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 resolvedOrClosedTicketIds.insert(t.id)
             }
 
-            let effectiveDonVi = !t.donVi.isEmpty ? t.donVi : (!t.assignedDepartmentName.isEmpty ? t.assignedDepartmentName : (!t.creatorAddress.isEmpty ? t.creatorAddress : "Hiện trường"))
+            let effectiveDonVi = !t.donVi.isEmpty ? t.donVi : (!t.assignedDepartmentName.isEmpty ? t.assignedDepartmentName : (!t.creatorAddress.isEmpty ? t.creatorAddress : "điểm Onsite"))
 
             // 1. SỰ CỐ MỚI GỬI LÊN (Chỉ HelpDesk và Admin mới nhận)
             let isDispatched = !t.assignedTo.isEmpty || !t.assignedToEmail.isEmpty || t.assignedAt > 0 || !t.assignedDepartmentId.isEmpty

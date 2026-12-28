@@ -189,14 +189,14 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
                 hasAutoArrived = true
                 proximity80Alerted = true
                 let content = UNMutableNotificationContent()
-                content.title = "📍 Tự động xác nhận đã đến hiện trường"
+                content.title = "📍 Tự động xác nhận đã đến điểm Onsite"
                 content.body = String(format: "Đã vào bán kính đơn vị (~%dm) • Chốt lượt đi %.1f km.", max(5, Int(dMeters)), currentTraveledKm)
                 content.sound = nil
                 let req = UNNotificationRequest(identifier: "auto_arrived_\(activeTicketId)", content: content, trigger: nil)
                 UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
                 VoiceNotificationHelper.shared.playProximityVoice(
                     notifId: "auto_arrived_\(activeTicketId)",
-                    speechText: "Hệ thống đã tự động xác nhận bạn đến hiện trường."
+                    speechText: "Hệ thống đã tự động xác nhận bạn đã đến điểm Onsite."
                 )
                 let snapTraveled = currentTraveledKm
                 let snapComp = companyId
@@ -246,14 +246,14 @@ public final class IosTripTrackingManager: NSObject, CLLocationManagerDelegate {
             if !proximity80Alerted && dMeters <= 80.0 {
                 proximity80Alerted = true
                 let content = UNMutableNotificationContent()
-                content.title = "📍 Đã đến gần hiện trường"
-                content.body = "Bạn chỉ còn cách điểm hỗ trợ ~\(max(5, Int(dMeters)))m — hãy bấm \"Đã đến hiện trường\"."
+                content.title = "📍 Đã đến gần điểm Onsite"
+                content.body = "Bạn chỉ còn cách điểm hỗ trợ ~\(max(5, Int(dMeters)))m — hãy bấm \"Đã đến điểm Onsite\"."
                 content.sound = nil // Tắt tiếng ting local để không đè tiếng FCM Push & giọng BTV VTV
                 let req = UNNotificationRequest(identifier: "prox80_\(activeTicketId)", content: content, trigger: nil)
                 UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
                 VoiceNotificationHelper.shared.playProximityVoice(
                     notifId: "prox80_\(activeTicketId)",
-                    speechText: "Bạn đã đến gần hiện trường, vui lòng bấm xác nhận đã đến hiện trường."
+                    speechText: "Bạn đã đến gần điểm Onsite, vui lòng bấm xác nhận đã đến điểm Onsite."
                 )
             }
         }

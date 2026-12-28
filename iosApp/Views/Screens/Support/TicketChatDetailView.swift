@@ -1325,7 +1325,7 @@ public struct TicketChatDetailView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             let techName = currentTicket.assignedToName.isEmpty ? currentTicket.assignedToEmail : currentTicket.assignedToName
-                            Text(tr.status == "ARRIVED" ? "KTV \(techName) đã đến hiện trường" : "KTV \(techName) đang di chuyển tới")
+                            Text(tr.status == "ARRIVED" ? "KTV \(techName) đã đến điểm Onsite" : "KTV \(techName) đang di chuyển tới")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(tr.status == "ARRIVED" ? Color(hex: "#1E40AF") : Color(hex: "#065F46"))
 
@@ -2507,6 +2507,7 @@ public struct TicketChatDetailView: View {
                t.contains("Xử lý từ xa") ||
                t.contains("[Đổi phương án]") ||
                t.contains("đến hiện trường") ||
+               t.contains("đến điểm onsite") ||
                t.contains("báo cáo đã xử lý xong") ||
                t.contains("KTV báo xong") ||
                t.contains("Chuyên viên báo xong") ||
@@ -2538,7 +2539,7 @@ public struct TicketChatDetailView: View {
         } else if t.contains("⭐") || t.contains("💡") || t.contains("đánh giá") {
             // Vàng hổ phách đánh giá
             return (Color(hex: "#D97706"), Color(hex: "#FFFBEB"), Color(hex: "#FEF3C7"))
-        } else if t.contains("🛵") || t.contains("📍") || t.contains("hiện trường") || t.contains("di chuyển") {
+        } else if t.contains("🛵") || t.contains("📍") || t.contains("hiện trường") || t.contains("điểm onsite") || t.contains("di chuyển") {
             // Xanh da trời di chuyển
             return (Color(hex: "#0284C7"), Color(hex: "#F0F9FF"), Color(hex: "#E0F2FE"))
         } else {

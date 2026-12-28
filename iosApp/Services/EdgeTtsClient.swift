@@ -31,6 +31,11 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     private var playbackContinuation: CheckedContinuation<Void, Never>?
     private var currentPlaybackToken: UInt64 = 0
     private var fallbackSynthesizer: AVSpeechSynthesizer?
+    // Serial gate chống 2 luồng phát đè nhau gây ngắt câu / lắp tiếng trên iOS
+    private var isPlaybackActive: Bool = false
+    private var playbackWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isTtsSessionActive: Bool = false
+    private var restoreWorkItem: DispatchWorkItem?
 
     // Hàng đợi tuần tự cho speak() để 2 câu thông báo không cắt ngang nhau giữa chừng
     private var speechQueue: [(text: String, fallback: String?, voice: String)] = []
@@ -41,7 +46,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     public var isCurrentlyPlaying: Bool {
         playerLock.lock()
         defer { playerLock.unlock() }
-        return audioPlayer?.isPlaying == true || playbackContinuation != nil
+        return audioPlayer?.isPlaying == true || playbackContinuation != nil || isPlaybackActive || isTtsSessionActive
     }
 
     private override init() {
@@ -93,15 +98,28 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             IncomingCallManager.shared.isCallPresented
     }
 
-    // Khôi phục AudioSession cho các app nền khác (YouTube, Spotify...) ngay khi dứt giọng đọc — chạy ngoài Main Thread
+    // Khôi phục AudioSession cho các app nền khác (YouTube, Spotify...) sau khi dứt chuỗi đọc 1.8s (debounce để KHÔNG lật AudioSession giữa câu 1 và câu 2)
     public func restoreNormalAudioSession() {
         audioQueue.async { [weak self] in
             guard let self = self else { return }
-            // TUYỆT ĐỐI không chạm AudioSession khi đang có cuộc gọi WebRTC (tránh ngắt micro)
             if self.isVoiceCallActive() { return }
-            let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            BackgroundKeepAliveService.shared.resumeKeepAliveIfRunning()
+            self.restoreWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                if self.isVoiceCallActive() { return }
+                self.playerLock.lock()
+                let stillBusy = (self.audioPlayer?.isPlaying == true) || (self.playbackContinuation != nil) || self.isPlaybackActive
+                if !stillBusy {
+                    self.isTtsSessionActive = false
+                }
+                self.playerLock.unlock()
+                if stillBusy { return }
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                BackgroundKeepAliveService.shared.resumeKeepAliveIfRunning()
+            }
+            self.restoreWorkItem = item
+            self.audioQueue.asyncAfter(deadline: .now() + 1.8, execute: item)
         }
     }
 
@@ -419,15 +437,49 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — CHẠY NGOÀI MAIN THREAD)
+    private func acquirePlaybackSlot() async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            playerLock.lock()
+            if !isPlaybackActive {
+                isPlaybackActive = true
+                playerLock.unlock()
+                cont.resume()
+            } else {
+                playbackWaiters.append(cont)
+                playerLock.unlock()
+            }
+        }
+    }
+
+    private func releasePlaybackSlot() {
+        playerLock.lock()
+        if !playbackWaiters.isEmpty {
+            let next = playbackWaiters.removeFirst()
+            playerLock.unlock()
+            next.resume()
+        } else {
+            isPlaybackActive = false
+            playerLock.unlock()
+        }
+    }
+
+    // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — TUẦN TỰ, CHỐNG NGẮT CÂU ĐẦU & LẮP TIẾNG)
     public func playAudioFileSuspend(url: URL) async {
+        await acquirePlaybackSlot()
+        defer { releasePlaybackSlot() }
+
         await withCheckedContinuation { continuation in
             self.audioQueue.async {
+                self.restoreWorkItem?.cancel()
+                self.restoreWorkItem = nil
+
                 self.playerLock.lock()
                 self.currentPlaybackToken &+= 1
                 let myToken = self.currentPlaybackToken
                 let oldCont = self.playbackContinuation
                 self.playbackContinuation = continuation
+                let needSessionWarmup = !self.isTtsSessionActive
+                self.isTtsSessionActive = true
                 self.playerLock.unlock()
                 oldCont?.resume()
 
@@ -436,6 +488,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                     if self.currentPlaybackToken == myToken {
                         let cont = self.playbackContinuation
                         self.playbackContinuation = nil
+                        self.isTtsSessionActive = false
                         self.playerLock.unlock()
                         cont?.resume()
                     } else {
@@ -445,10 +498,13 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
                 }
 
                 do {
-                    let session = AVAudioSession.sharedInstance()
-                    // Dùng mode .default + [.duckOthers] (không mix) để phát loa ngoài rõ, không bị chuông hệ thống hay app khác đè nhỏ tiếng
-                    try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
-                    try? session.setActive(true)
+                    if needSessionWarmup {
+                        let session = AVAudioSession.sharedInstance()
+                        // Dùng mode .default + [.duckOthers] và chờ 180ms cho loa ngoài iPhone thức dậy hoàn toàn trước âm tiết đầu tiên (chống ngắt câu đầu)
+                        try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
+                        try? session.setActive(true)
+                        Thread.sleep(forTimeInterval: 0.18)
+                    }
 
                     let player: AVAudioPlayer
                     if let p = try? AVAudioPlayer(contentsOf: url) {
@@ -749,9 +805,13 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             self.audioPlayer = nil
             let cont = self.playbackContinuation
             self.playbackContinuation = nil
+            let waiters = self.playbackWaiters
+            self.playbackWaiters.removeAll()
+            self.isPlaybackActive = false
             self.playerLock.unlock()
 
             cont?.resume()
+            for w in waiters { w.resume() }
 
             if self.fallbackSynthesizer?.isSpeaking == true {
                 self.fallbackSynthesizer?.stopSpeaking(at: .immediate)
