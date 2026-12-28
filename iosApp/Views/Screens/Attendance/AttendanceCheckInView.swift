@@ -950,7 +950,7 @@ public struct AttendanceCheckInView: View {
                 )
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(isOffDayBlocked ? Color(hex: "#B45309") : Color.appTextSecondary)
-                .lineLimit(1)
+                .lineLimit(2)
 
                 Button(action: { showNoteSheet = true }) {
                     HStack(spacing: 4) {

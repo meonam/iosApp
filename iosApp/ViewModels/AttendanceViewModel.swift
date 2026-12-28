@@ -275,21 +275,24 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
 
     private var cachedDeviceIdValue: String? = nil
 
+    public static func loadOrCreateDeviceId() -> String {
+        if let saved = KeychainHelper.load(key: keychainDeviceIdKey),
+           !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let generated = (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        KeychainHelper.save(key: keychainDeviceIdKey, data: generated)
+        return generated
+    }
+
     public var currentDeviceId: String {
         if let cached = cachedDeviceIdValue, !cached.isEmpty {
             return cached
         }
-        if let saved = KeychainHelper.load(key: Self.keychainDeviceIdKey),
-           !saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let clean = saved.trimmingCharacters(in: .whitespacesAndNewlines)
-            cachedDeviceIdValue = clean
-            return clean
-        }
-        let generated = (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        KeychainHelper.save(key: Self.keychainDeviceIdKey, data: generated)
-        cachedDeviceIdValue = generated
-        return generated
+        let clean = Self.loadOrCreateDeviceId()
+        cachedDeviceIdValue = clean
+        return clean
     }
     
     /// Tra cứu đúng đời máy iPhone/iPad từ mã phần cứng utsname (tránh iOS 16+ chỉ trả về "iPhone - iPhone")
@@ -1740,7 +1743,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             if !idToken.isEmpty {
                 req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
             }
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["undo": undo])
+            req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                "undo": undo,
+                "platform": "IOS",
+                "deviceId": currentDeviceId
+            ])
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                (200...299).contains(resp.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

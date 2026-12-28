@@ -572,16 +572,22 @@ public struct AppSidebarDrawer: View {
             .frame(width: min(geometry.size.width * 0.82, 320))
             .background(Color.appBackground)
             .ignoresSafeArea(edges: .all)
+            .task(id: user.companyId) {
+                let comp = (user.companyId.isEmpty ? "SGCOOP" : user.companyId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                while !Task.isCancelled {
+                    if let onlineUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/online-summary"),
+                       let (oData, oResp) = try? await URLSession.shared.data(from: onlineUrl),
+                       let httpO = oResp as? HTTPURLResponse, (200...299).contains(httpO.statusCode),
+                       let oJson = try? JSONSerialization.jsonObject(with: oData) as? [String: Any],
+                       let total = oJson["totalOnline"] as? Int, total > 0 {
+                        await MainActor.run { onlineCount = total }
+                    }
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+            }
             .task(id: user.email) {
                 let em = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let comp = (user.companyId.isEmpty ? "SGCOOP" : user.companyId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                if let onlineUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/online-summary"),
-                   let (oData, oResp) = try? await URLSession.shared.data(from: onlineUrl),
-                   let httpO = oResp as? HTTPURLResponse, (200...299).contains(httpO.statusCode),
-                   let oJson = try? JSONSerialization.jsonObject(with: oData) as? [String: Any],
-                   let total = oJson["totalOnline"] as? Int, total > 0 {
-                    await MainActor.run { onlineCount = total }
-                }
                 guard !em.isEmpty,
                       let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments"),
                       let (data, statusCode) = await DatabaseHelper.safeGet(url: url),

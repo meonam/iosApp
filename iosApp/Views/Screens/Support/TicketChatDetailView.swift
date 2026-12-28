@@ -1153,7 +1153,13 @@ public struct TicketChatDetailView: View {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 if !tok.isEmpty { req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization") }
-                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": c.latitude, "lng": c.longitude, "accuracy": safeAcc, "platform": "IOS"])
+                req.httpBody = try? JSONSerialization.data(withJSONObject: [
+                    "lat": c.latitude,
+                    "lng": c.longitude,
+                    "accuracy": safeAcc,
+                    "platform": "IOS",
+                    "deviceId": AttendanceViewModel.loadOrCreateDeviceId()
+                ])
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                    (200...299).contains(resp.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1189,7 +1195,8 @@ public struct TicketChatDetailView: View {
             req.httpBody = try? JSONSerialization.data(withJSONObject: [
                 "lat": coord?.latitude ?? 0.0,
                 "lng": coord?.longitude ?? 0.0,
-                "platform": "IOS"
+                "platform": "IOS",
+                "deviceId": AttendanceViewModel.loadOrCreateDeviceId()
             ])
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

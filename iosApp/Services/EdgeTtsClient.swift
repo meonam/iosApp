@@ -33,7 +33,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
     private var fallbackSynthesizer: AVSpeechSynthesizer?
     // Serial gate chống 2 luồng phát đè nhau gây ngắt câu / lắp tiếng trên iOS
     private var isPlaybackActive: Bool = false
-    private var playbackWaiters: [CheckedContinuation<Void, Never>] = []
+    private var playbackWaiters: [CheckedContinuation<Bool, Never>] = []
     private var isTtsSessionActive: Bool = false
     private var restoreWorkItem: DispatchWorkItem?
 
@@ -437,13 +437,13 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func acquirePlaybackSlot() async {
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+    private func acquirePlaybackSlot() async -> Bool {
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             playerLock.lock()
             if !isPlaybackActive {
                 isPlaybackActive = true
                 playerLock.unlock()
-                cont.resume()
+                cont.resume(returning: true)
             } else {
                 playbackWaiters.append(cont)
                 playerLock.unlock()
@@ -456,7 +456,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
         if !playbackWaiters.isEmpty {
             let next = playbackWaiters.removeFirst()
             playerLock.unlock()
-            next.resume()
+            next.resume(returning: true)
         } else {
             isPlaybackActive = false
             playerLock.unlock()
@@ -465,7 +465,7 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - 3. PLAY AUDIO FILE SUSPEND (CHỜ PHÁT XONG HOÀN TOÀN — TUẦN TỰ, CHỐNG NGẮT CÂU ĐẦU & LẮP TIẾNG)
     public func playAudioFileSuspend(url: URL) async {
-        await acquirePlaybackSlot()
+        guard await acquirePlaybackSlot() else { return }
         defer { releasePlaybackSlot() }
 
         await withCheckedContinuation { continuation in
@@ -807,11 +807,12 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
             self.playbackContinuation = nil
             let waiters = self.playbackWaiters
             self.playbackWaiters.removeAll()
+            self.speechQueue.removeAll()
             self.isPlaybackActive = false
             self.playerLock.unlock()
 
             cont?.resume()
-            for w in waiters { w.resume() }
+            for w in waiters { w.resume(returning: false) }
 
             if self.fallbackSynthesizer?.isSpeaking == true {
                 self.fallbackSynthesizer?.stopSpeaking(at: .immediate)

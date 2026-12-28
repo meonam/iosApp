@@ -18,7 +18,7 @@ public struct InfoView: View {
         return "v\(version) (Build \(build))"
     }
     private var deviceId: String {
-        UIDevice.current.identifierForVendor?.uuidString ?? "Unknown-Device-ID"
+        AttendanceViewModel.loadOrCreateDeviceId()
     }
 
     public init(authViewModel: AuthViewModel, onBack: @escaping () -> Void, onLogout: @escaping () -> Void) {

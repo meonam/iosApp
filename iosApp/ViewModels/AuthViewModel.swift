@@ -71,17 +71,27 @@ public class AuthViewModel: ObservableObject {
         Task {
             do {
                 let session = try await AuthService.shared.signIn(account: cleanEmail, password: password)
+                // BẮT BUỘC lưu đồng bộ idToken + refreshToken TRƯỚC khi gọi resolveUserProfile (AGENTS.md §5)
+                self.currentIdToken = session.idToken
+                self.currentRefreshToken = session.refreshToken
+                UserDefaults.standard.set(session.idToken, forKey: "saved_auth_token")
+                if !session.refreshToken.isEmpty {
+                    UserDefaults.standard.set(session.refreshToken, forKey: "saved_auth_refresh_token")
+                }
+
                 let (compId, profile) = await AuthService.shared.resolveUserProfile(email: session.email, idToken: session.idToken)
 
                 let status = profile?.status.uppercased() ?? "ACTIVE"
                 if status == "DISABLED" || status == "LOCKED" {
+                    self.currentIdToken = ""
+                    self.currentRefreshToken = ""
+                    UserDefaults.standard.removeObject(forKey: "saved_auth_token")
+                    UserDefaults.standard.removeObject(forKey: "saved_auth_refresh_token")
                     self.isLoading = false
                     self.errorMessage = "Tài khoản của bạn đã bị vô hiệu hóa bởi Quản trị viên."
                     return
                 }
 
-                self.currentIdToken = session.idToken
-                self.currentRefreshToken = session.refreshToken
                 self.currentCompanyId = self.normalizeCompanyId(compId)
                 self.currentUser = profile ?? User(email: session.email)
 

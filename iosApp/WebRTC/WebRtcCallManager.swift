@@ -370,16 +370,18 @@ public class WebRtcCallManager: NSObject, ObservableObject {
                     if now - lastHb < 65_000 {
                         let email = (fields["email"] as? [String: Any])?["stringValue"] as? String ?? ""
                         let name = (fields["name"] as? [String: Any])?["stringValue"] as? String ?? email
-                        let role = ((fields["role"] as? [String: Any])?["stringValue"] as? String ?? "HELPDESK").uppercased()
+                        let role = ((fields["role"] as? [String: Any])?["stringValue"] as? String ?? "").uppercased()
                         var lastFinished: Int64 = 0
                         if let finObj = fields["lastCallFinishedAt"] as? [String: Any] {
                             if let s = finObj["integerValue"] as? String, let v = Int64(s) { lastFinished = v }
                         }
                         let emailLower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        let isAdminAgent = role.contains("ADMIN") || emailLower.contains("admin@")
+                        let isAdminAgent = role.contains("ADMIN") || role.contains("QUANTRI")
+                        let isHelpdeskAgent = role.contains("HELPDESK") || role == "HD"
                         let matchesGroup: Bool = {
+                            if !isAdminAgent && !isHelpdeskAgent { return false }
                             if groupUpper == "ADMIN" { return isAdminAgent }
-                            if groupUpper == "HELPDESK" { return role.contains("HELPDESK") || !isAdminAgent }
+                            if groupUpper == "HELPDESK" { return isHelpdeskAgent }
                             return true
                         }()
                         if !emailLower.isEmpty && emailLower != cleanCallerEmail && matchesGroup {

@@ -572,12 +572,9 @@ public struct CreateTicketSheetView: View {
     @State private var previewImage: UIImage? = nil
     @State private var previewDocAttachment: ChatPendingAttachment? = nil
 
-    let categories = [
-        ("HARDWARE", "🖥️ Phần cứng / Thiết bị"),
-        ("SOFTWARE", "💾 Phần mềm / Ứng dụng"),
-        ("NETWORK", "🌐 Mạng / Internet"),
-        ("OTHER", "➕ Khác")
-    ]
+    private var requiresSpecialistApp: Bool {
+        ticketScope == "DEPARTMENT" && !supportVM.specialistTeams.isEmpty
+    }
 
     public var body: some View {
         NavigationView {
@@ -592,6 +589,7 @@ public struct CreateTicketSheetView: View {
                 .font(.system(size: 14, weight: .bold))
                 .disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          (requiresSpecialistApp && selectedApplication.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
                           isSubmitting)
             )
             // Gộp 4 .sheet trong CreateTicketSheetView vào 1 trình điều phối đơn lẻ tránh treo iOS 18/26
@@ -739,20 +737,21 @@ public struct CreateTicketSheetView: View {
             let u = authViewModel?.currentUser ?? supportVM.user
             phone = u.phone
             donVi = u.donVi
-            if u.isTechnician {
-                ticketScope = "DEPARTMENT"
-                if category == "HARDWARE" || category == "OTHER" { category = "SOFTWARE" }
-            } else if u.isSpecialist {
-                ticketScope = "UNIT"
-            }
             if !initialAssetId.isEmpty {
                 assetId = initialAssetId
             }
             if !initialAssetName.isEmpty {
                 assetName = initialAssetName
             }
-            if !initialCategory.isEmpty {
+            if !initialCategory.isEmpty && initialCategory != "OTHER" {
                 category = initialCategory
+            }
+            if u.isTechnician {
+                ticketScope = "DEPARTMENT"
+                if category == "HARDWARE" || category == "OTHER" { category = "SOFTWARE" }
+                supportVM.fetchStaffAndSpecialistTeams()
+            } else if u.isSpecialist {
+                ticketScope = "UNIT"
             }
         }
     }
@@ -966,7 +965,8 @@ public struct CreateTicketSheetView: View {
 
     private func submitTicket() {
         guard !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !(requiresSpecialistApp && selectedApplication.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
 
         // Đồng bộ token, companyId và thông tin user mới nhất trước khi gửi
         if let authVM = authViewModel {

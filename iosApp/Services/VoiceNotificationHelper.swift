@@ -103,10 +103,10 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             let inCall = WebRtcCallManager.shared.isCallPresented ||
                 (WebRtcCallManager.shared.callState != .idle && WebRtcCallManager.shared.callState != .ended) ||
                 IncomingCallManager.shared.isCallPresented
-            if inCall { return }
+            if inCall || EdgeTtsClient.shared.isCurrentlyPlaying { return }
             do {
                 let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try session.setCategory(.playback, mode: .default, options: [.duckOthers])
                 try session.setActive(true, options: [])
             } catch {
                 print("[VoiceNotificationHelper] Configure audio session error: \(error)")
