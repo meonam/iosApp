@@ -42,7 +42,7 @@ public struct SupportRatingReportView: View {
     @State private var categoryStats: [CategoryStat] = []
 
     private var canViewAllReports: Bool {
-        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+        viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isClusterLeader
     }
 
     private var monthOptions: [Date] {

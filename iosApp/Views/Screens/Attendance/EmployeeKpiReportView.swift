@@ -143,7 +143,7 @@ public struct EmployeeKpiReportView: View {
     }
 
     private var canViewAll: Bool {
-        currentUser.isAdmin || currentUser.isSuperAdmin || currentUser.isHelpDesk || currentUser.isManager
+        currentUser.isAdmin || currentUser.isSuperAdmin || currentUser.isHelpDesk || currentUser.isManager || currentUser.isClusterLeader
     }
 
     private var canAccess: Bool {

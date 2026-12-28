@@ -397,13 +397,13 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var rejectTripTarget: TravelExpenseRecord? = nil
     @Published public var rejectReasonInput: String = ""
 
-    // Role permissions (Đồng bộ Android lines 293-338 & SuperAdminConfig)
+    // Role permissions (Đồng bộ Android lines 293-338 & SuperAdminConfig — mở quyền xem cả Cụm cho Trưởng cụm)
     public var canViewAllReports: Bool {
         let r = userRole.isEmpty ? user.role : userRole
         let em = user.email.lowercased()
         let upperR = r.uppercased()
         return SuperAdminConfig.isSuperAdmin(email: em, role: r) ||
-               user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager ||
+               user.isAdmin || user.isSuperAdmin || user.isHelpDesk || user.isManager || user.isClusterLeader ||
                upperR.contains("ADMIN") || upperR.contains("HELPDESK") || upperR == "HD" ||
                upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR == "PHONGBAN"
     }
@@ -416,7 +416,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let isHd = user.isHelpDesk || upperR.contains("HELPDESK") || upperR == "HD"
         let isMgr = user.isManager || upperR.contains("MANAGER") || upperR.contains("QUANLY") || upperR.contains("TRUONG") || upperR == "PHONGBAN"
         let isTech = user.isTechnician || upperR.contains("KYTHUAT") || upperR.contains("KTV")
-        return (isAdm || isHd || isMgr || canViewAllReports) && (!isTech || isAdm || isHd || isMgr)
+        return (isAdm || isHd || isMgr || user.isClusterLeader || canViewAllReports) && (!isTech || isAdm || isHd || isMgr || user.isClusterLeader)
     }
 
     public var canAccessConfigTab: Bool {
@@ -430,7 +430,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         let em = user.email
         let isAdm = SuperAdminConfig.isSuperAdmin(email: em, role: r) || user.isAdmin || user.isSuperAdmin || r.uppercased().contains("ADMIN")
         let isMgr = user.isManager || r.uppercased().contains("MANAGER") || r.uppercased().contains("QUANLY")
-        return isAdm || isMgr
+        return isAdm || isMgr || user.isClusterLeader
     }
 
     // Computed Stats

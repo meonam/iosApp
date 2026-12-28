@@ -1026,10 +1026,23 @@ public class ShiftViewModel: ObservableObject {
         ]
 
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        if let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request), httpResp.statusCode == 200 {
-            self.successMessage = "✅ Đã lưu phân ca tuần thành công!"
+        if let (respData, httpResp) = await DatabaseHelper.executeSafeRequest(request) {
+            if (200...299).contains(httpResp.statusCode) {
+                self.successMessage = "✅ Đã lưu phân ca tuần thành công!"
+                self.fetchShiftSchedule()
+            } else {
+                var serverMsg = ""
+                if let errJson = try? JSONSerialization.jsonObject(with: respData) as? [String: Any] {
+                    if let errObj = errJson["error"] as? [String: Any], let m = errObj["message"] as? String {
+                        serverMsg = m
+                    } else if let m = errJson["message"] as? String {
+                        serverMsg = m
+                    }
+                }
+                self.errorMessage = serverMsg.isEmpty ? "Lỗi lưu phân ca tuần (HTTP \(httpResp.statusCode))." : serverMsg
+            }
         } else {
-            self.errorMessage = "Lỗi lưu phân ca tuần."
+            self.errorMessage = "Lỗi kết nối máy chủ khi lưu phân ca tuần."
         }
         isSaving = false
     }
