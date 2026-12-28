@@ -555,6 +555,7 @@ public struct CreateTicketSheetView: View {
     @State private var selectedApplication: String = ""
     @State private var assetId: String = ""
     @State private var assetName: String = ""
+    @State private var contactName: String = ""
     @State private var phone: String = ""
     @State private var subject: String = ""
     @State private var message: String = ""
@@ -576,6 +577,12 @@ public struct CreateTicketSheetView: View {
         ticketScope == "DEPARTMENT" && !supportVM.specialistTeams.isEmpty
     }
 
+    private var isContactValid: Bool {
+        let trimmedName = contactName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digitsCount = phone.filter { $0.isNumber }.count
+        return trimmedName.count >= 2 && digitsCount >= 9 && digitsCount <= 12
+    }
+
     public var body: some View {
         NavigationView {
             ticketFormView
@@ -589,6 +596,7 @@ public struct CreateTicketSheetView: View {
                 .font(.system(size: 14, weight: .bold))
                 .disabled(subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          !isContactValid ||
                           (requiresSpecialistApp && selectedApplication.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
                           isSubmitting)
             )
@@ -768,6 +776,29 @@ public struct CreateTicketSheetView: View {
                 TextEditor(text: $message)
                     .frame(minHeight: 96)
                     .font(.system(size: 13.5))
+            }
+
+            Section(header: Text("Thông tin liên hệ *")) {
+                TextField("Tên người liên hệ (*) — VD: Nguyễn Văn A", text: $contactName)
+                    .font(.system(size: 14))
+                TextField("SĐT liên hệ (*) — VD: 0901234567", text: $phone)
+                    .keyboardType(.phonePad)
+                    .font(.system(size: 14))
+            }
+            .onAppear {
+                let emailKey = supportVM.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if contactName.isEmpty {
+                    let savedName = UserDefaults.standard.string(forKey: "qltb_last_contact_name_\(emailKey)") ?? ""
+                    if !savedName.isEmpty {
+                        contactName = savedName
+                    }
+                }
+                if phone.isEmpty {
+                    let savedPhone = UserDefaults.standard.string(forKey: "qltb_last_contact_phone_\(emailKey)") ?? ""
+                    if !savedPhone.isEmpty {
+                        phone = savedPhone
+                    }
+                }
             }
 
             Section(header: Text("Mức độ ưu tiên & Cam kết SLA")) {
@@ -1044,14 +1075,20 @@ public struct CreateTicketSheetView: View {
                     finalDonVi = String(format: "GPS (%.5f, %.5f)", fallbackLat, fallbackLng)
                 }
             }
+            let emailKey = supportVM.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let cleanContactName = contactName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanContactPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(cleanContactName, forKey: "qltb_last_contact_name_\(emailKey)")
+            UserDefaults.standard.set(cleanContactPhone, forKey: "qltb_last_contact_phone_\(emailKey)")
+            let finalMessageWithContact = "👤 Người liên hệ: \(cleanContactName) • 📞 \(cleanContactPhone)\n\(message.trimmingCharacters(in: .whitespacesAndNewlines))"
             supportVM.createTicket(
                 subject: subject.trimmingCharacters(in: .whitespacesAndNewlines),
-                message: message.trimmingCharacters(in: .whitespacesAndNewlines),
+                message: finalMessageWithContact,
                 category: category,
                 priority: priority,
                 assetId: assetId.trimmingCharacters(in: .whitespacesAndNewlines),
                 assetName: assetName.trimmingCharacters(in: .whitespacesAndNewlines),
-                phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                phone: cleanContactPhone,
                 images: uploadedImageUrls,
                 donVi: finalDonVi,
                 gpsLat: fallbackLat,
