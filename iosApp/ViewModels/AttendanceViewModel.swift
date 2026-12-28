@@ -1430,7 +1430,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             "lat": loc.latitude,
             "lng": loc.longitude,
             "accuracy": safeAcc,
-            "platform": "IOS"
+            "platform": "IOS",
+            "deviceId": currentDeviceId
         ])
         if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
            (200...299).contains(resp.statusCode),
@@ -1514,7 +1515,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 if !self.idToken.isEmpty { req.setValue("Bearer \(self.idToken)", forHTTPHeaderField: "Authorization") }
-                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": loc.latitude, "lng": loc.longitude, "accuracy": safeAcc, "platform": "IOS"])
+                req.httpBody = try? JSONSerialization.data(withJSONObject: ["lat": loc.latitude, "lng": loc.longitude, "accuracy": safeAcc, "platform": "IOS", "deviceId": self.currentDeviceId])
                 if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                    (200...299).contains(resp.statusCode),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1557,7 +1558,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             req.httpBody = try? JSONSerialization.data(withJSONObject: [
                 "lat": currentLocation?.latitude ?? 0.0,
                 "lng": currentLocation?.longitude ?? 0.0,
-                "platform": "IOS"
+                "platform": "IOS",
+                "deviceId": currentDeviceId
             ])
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -1615,6 +1617,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             body["lat"] = currentLocation?.latitude ?? 0.0
             body["lng"] = currentLocation?.longitude ?? 0.0
             body["platform"] = "IOS"
+            body["deviceId"] = currentDeviceId
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -4102,12 +4105,15 @@ public final class OnsiteBackgroundTracker: NSObject, ObservableObject, CLLocati
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+        let bgDeviceId = (KeychainHelper.load(key: "qltb_attendance_device_id") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var pingBody: [String: Any] = [
             "lat": loc.coordinate.latitude,
             "lng": loc.coordinate.longitude,
             "accuracy": max(5.0, min(150.0, loc.horizontalAccuracy)),
             "platform": "IOS"
-        ])
+        ]
+        if !bgDeviceId.isEmpty { pingBody["deviceId"] = bgDeviceId }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: pingBody)
 
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
             guard let self = self else { return }
