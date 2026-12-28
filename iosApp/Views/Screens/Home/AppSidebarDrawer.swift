@@ -73,6 +73,7 @@ public struct AppSidebarDrawer: View {
     @State private var isReportExpanded: Bool = false
     @State private var isSystemExpanded: Bool = false
     @State private var isDeptDeviceManager: Bool = false
+    @State private var onlineCount: Int = 1
     @AppStorage("key_voice_tts_enabled") private var voiceTtsEnabled: Bool = true
 
     public init(
@@ -521,30 +522,47 @@ public struct AppSidebarDrawer: View {
                     .padding(.vertical, 8)
                 }
 
-                // === 3. FOOTER: ĐĂNG XUẤT & PHIÊN BẢN (BỎ NÚT GẠT TẮT LOA ĐỂ NGƯỜI DÙNG KHÔNG TỰ Ý TẮT GIỌNG ĐỌC) ===
+                // === 3. FOOTER: ONLINE, PHIÊN BẢN, BẢN QUYỀN & ĐĂNG XUẤT ===
                 Divider().background(Color.gray.opacity(0.2))
 
-                HStack {
-                    Button(action: onLogout) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "rectangle.portrait.and.arrow.right")
-                                .font(.system(size: 14, weight: .bold))
-                            Text("Đăng xuất")
-                                .font(.system(size: 12.5, weight: .bold))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Button(action: onLogout) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text("Đăng xuất")
+                                    .font(.system(size: 12.5, weight: .bold))
+                            }
+                            .foregroundColor(Color(hex: "#DC2626"))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(Color.dynamic(light: "#FEF2F2", dark: "#450A0A"))
+                            .cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.dynamic(light: "#FCA5A5", dark: "#991B1B"), lineWidth: 1))
                         }
-                        .foregroundColor(Color(hex: "#DC2626"))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(Color.dynamic(light: "#FEF2F2", dark: "#450A0A"))
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.dynamic(light: "#FCA5A5", dark: "#991B1B"), lineWidth: 1))
+
+                        Spacer()
+
+                        VStack(alignment: .trailing, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color(hex: "#10B981"))
+                                    .frame(width: 7, height: 7)
+                                Text("\(onlineCount) đang online")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(Color(hex: "#10B981"))
+                            }
+                            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.38")")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundColor(Color.appTextSecondary)
+                        }
                     }
 
-                    Spacer()
-
-                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.8")")
-                        .font(.system(size: 11, weight: .medium))
+                    Text("© 2026 Lê Thị Huyền Hân. All rights reserved.")
+                        .font(.system(size: 10, weight: .regular))
                         .foregroundColor(Color.appTextSecondary)
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -557,6 +575,13 @@ public struct AppSidebarDrawer: View {
             .task(id: user.email) {
                 let em = user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let comp = (user.companyId.isEmpty ? "SGCOOP" : user.companyId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if let onlineUrl = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/online-summary"),
+                   let (oData, oResp) = try? await URLSession.shared.data(from: onlineUrl),
+                   let httpO = oResp as? HTTPURLResponse, (200...299).contains(httpO.statusCode),
+                   let oJson = try? JSONSerialization.jsonObject(with: oData) as? [String: Any],
+                   let total = oJson["totalOnline"] as? Int, total > 0 {
+                    await MainActor.run { onlineCount = total }
+                }
                 guard !em.isEmpty,
                       let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(comp)/departments"),
                       let (data, statusCode) = await DatabaseHelper.safeGet(url: url),
