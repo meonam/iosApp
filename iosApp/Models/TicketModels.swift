@@ -728,6 +728,10 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         let clean = rawUrl.lowercased().components(separatedBy: "/").last?.components(separatedBy: "?").first ?? ""
         let cleanNoPrefix = clean.replacingOccurrences(of: "^(email|att)_\\d+_\\d+_", with: "", options: .regularExpression)
         let cleanName = rawName.lowercased()
+        // Tuyệt đối KHÔNG bao giờ lọc nhầm tệp tài liệu (PDF, Word, Excel, ZIP...) thành ảnh chữ ký email
+        let imageExts = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg"]
+        let isImageFile = imageExts.contains(where: { clean.hasSuffix($0) || cleanName.hasSuffix($0) })
+        if !isImageFile { return false }
         let signatureKeywords = [
             "signature", "sign", "sigimg", "mysig", "chuky", "chu_ky", "chu-ky", "chữ ký",
             "logo", "icon", "facebook", "zalo", "linkedin", "twitter", "instagram", "youtube",
