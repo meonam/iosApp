@@ -16,6 +16,7 @@ public struct ShiftScheduleView: View {
     @State private var showingShareSheet: Bool = false
     @State private var shareText: String = ""
     @State private var showingOtApprovalSheet: Bool = false
+    @State private var weeklyPreviewKtv: ShiftEntry? = nil
 
     // Quick Assign States
     @State private var quickAssignTargetId: String = "ALL" // "ALL" or employeeId
@@ -161,6 +162,7 @@ public struct ShiftScheduleView: View {
             get: {
                 if showingOtApprovalSheet { return ModalToken("ot") }
                 if showingEditSheet { return ModalToken("edit") }
+                if weeklyPreviewKtv != nil { return ModalToken("weeklyKtv") }
                 if showingAddKtvSheet { return ModalToken("addKtv") }
                 if showingQuickAssignSheet { return ModalToken("quickAssign") }
                 if showingShareSheet { return ModalToken("share") }
@@ -170,6 +172,7 @@ public struct ShiftScheduleView: View {
                 if newVal == nil {
                     showingOtApprovalSheet = false
                     showingEditSheet = false
+                    weeklyPreviewKtv = nil
                     showingAddKtvSheet = false
                     showingQuickAssignSheet = false
                     showingShareSheet = false
@@ -177,6 +180,10 @@ public struct ShiftScheduleView: View {
             }
         )) { token in
             switch token.id {
+            case "weeklyKtv":
+                if let ktv = weeklyPreviewKtv {
+                    weeklyKtvPreviewSheet(entry: ktv)
+                }
             case "ot":
                 let activeMonth = viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? {
                     let df = DateFormatter()
@@ -708,26 +715,36 @@ public struct ShiftScheduleView: View {
                             let emLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                             let isLeaderRow = !rawKvUp.isEmpty && !emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow
                             let monthOtHrs = viewModel.monthlyOtHoursByEmail[emLow] ?? 0
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
-                                    .font(.system(size: 12, weight: isLeaderRow ? .bold : .medium))
-                                    .foregroundColor(Color.appTextPrimary)
-                                    .lineLimit(1)
-                                if monthOtHrs > 0 {
-                                    let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0
-                                        ? "\(Int(monthOtHrs))h"
-                                        : String(format: "%.1fh", monthOtHrs)
-                                    Text("⏱️ OT \(otLbl)/40h")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundColor(monthOtHrs >= 32 ? Color(hex: "#BE123C") : (monthOtHrs >= 16 ? Color(hex: "#B45309") : Color(hex: "#7C3AED")))
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 1)
-                                        .background(monthOtHrs >= 32 ? Color(hex: "#FFE4E6") : (monthOtHrs >= 16 ? Color(hex: "#FEF3C7") : Color(hex: "#F3E8FF")))
-                                        .cornerRadius(3)
+                            Button(action: { weeklyPreviewKtv = entry }) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 2) {
+                                        Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
+                                            .font(.system(size: 12, weight: isLeaderRow ? .bold : .semibold))
+                                            .foregroundColor(Color(hex: "#002A8F"))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundColor(.gray)
+                                    }
+                                    if monthOtHrs > 0 {
+                                        let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0
+                                            ? "\(Int(monthOtHrs))h"
+                                            : String(format: "%.1fh", monthOtHrs)
+                                        Text("⏱️ OT \(otLbl)/40h")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundColor(monthOtHrs >= 32 ? Color(hex: "#BE123C") : (monthOtHrs >= 16 ? Color(hex: "#B45309") : Color(hex: "#7C3AED")))
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(monthOtHrs >= 32 ? Color(hex: "#FFE4E6") : (monthOtHrs >= 16 ? Color(hex: "#FEF3C7") : Color(hex: "#F3E8FF")))
+                                            .cornerRadius(3)
+                                    }
                                 }
+                                .frame(width: 145, height: 46, alignment: .leading)
+                                .padding(.horizontal, 6)
+                                .contentShape(Rectangle())
                             }
-                            .frame(width: 145, height: 46, alignment: .leading)
-                            .padding(.horizontal, 6)
+                            .buttonStyle(PlainButtonStyle())
                             .border(Color.appCardBorder, width: 0.5)
 
                             // Cụm / Khu vực
@@ -883,6 +900,103 @@ public struct ShiftScheduleView: View {
     }
 
     // MARK: - SHEET: SỬA CA LÀM VIỆC CỦA 1 Ô (HỖ TRỢ S-ONSITE / C-ONSITE BẮT BUỘC CHỌN SIÊU THỊ CỤ THỂ)
+    // MARK: - SHEET XEM LỊCH PHÂN CA 1 TUẦN CỦA 1 KTV (CHẠM TÊN KTV)
+    private func weeklyKtvPreviewSheet(entry: ShiftEntry) -> some View {
+        let latest = viewModel.entries.first(where: { $0.employeeId == entry.employeeId }) ?? entry
+        let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(latest)
+        let fullDayNames = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"]
+        let labels = viewModel.dateLabels
+
+        return NavigationView {
+            ScrollView {
+                VStack(spacing: 8) {
+                    HStack {
+                        Text((latest.maKhuVuc.isEmpty ? "" : "Cụm \(latest.maKhuVuc) • ") + viewModel.weekLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        if rowEditable {
+                            Text("Chạm ngày để đổi ca")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Color(hex: "#2563EB"))
+                        }
+                    }
+                    .padding(.bottom, 4)
+
+                    ForEach(0..<dayKeys.count, id: \.self) { dIdx in
+                        let shortKey = dayKeys[dIdx]
+                        let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
+                        let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
+                        let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
+                        let code = (!fullKey.isEmpty ? latest.days[fullKey] : nil)
+                            ?? latest.days[shortKey]
+                            ?? (!labelDate.isEmpty ? latest.days[labelDate] : nil)
+                            ?? (!shortDateKey.isEmpty ? latest.days[shortDateKey] : nil)
+                            ?? ""
+                        let onsiteUnit: String = {
+                            if !fullKey.isEmpty, let v = latest.onsiteUnits[fullKey], !v.isEmpty { return v }
+                            if let v = latest.onsiteUnits[shortKey], !v.isEmpty { return v }
+                            if !labelDate.isEmpty, let v = latest.onsiteUnits[labelDate], !v.isEmpty { return v }
+                            return ""
+                        }()
+                        let em = latest.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let otHours: Double = (!em.isEmpty && !fullKey.isEmpty) ? (viewModel.approvedOtMap["\(em)|\(fullKey)"] ?? 0) : 0
+                        let badgeColor = code.isEmpty ? Color.gray : shiftColor(for: code)
+
+                        Button(action: {
+                            if rowEditable {
+                                let title = "\(dayNames[dIdx]) (\(labelDate))"
+                                self.selectedCell = (latest.employeeId, latest.employeeName, shortKey, title, code)
+                                self.weeklyPreviewKtv = nil
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                    self.showingEditSheet = true
+                                }
+                            }
+                        }) {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(fullDayNames[dIdx]) (\(labelDate))")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(Color.appTextPrimary)
+                                    let descBase = code.isEmpty ? "Chưa xếp ca" : ShiftCode.label(code)
+                                    let onsiteSuffix = onsiteUnit.isEmpty ? "" : " • 📍 \(onsiteUnit)"
+                                    let otSuffix = otHours > 0 ? " • ⏱️ OT \(otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(otHours))h" : String(format: "%.1fh", otHours))" : ""
+                                    Text(descBase + onsiteSuffix + otSuffix)
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(Color.appTextSecondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                Text(code.isEmpty ? "—" : ShiftCode.shortLabel(code))
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(badgeColor)
+                                    .cornerRadius(6)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(code.isEmpty ? Color.appSurfaceVariant : badgeColor.opacity(0.10))
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(code.isEmpty ? Color.appCardBorder : badgeColor.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(!rowEditable)
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("📅 \(latest.employeeName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { weeklyPreviewKtv = nil }
+                }
+            }
+        }
+    }
+
     private func editShiftCellSheet(cell: (employeeId: String, employeeName: String, dayKey: String, dayTitle: String, currentCode: String)) -> some View {
         let currentEntry = viewModel.currentWeekSchedule?.entries.first(where: { $0.employeeId == cell.employeeId })
         let currentOnsiteUnit: String = {
