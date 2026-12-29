@@ -5046,6 +5046,49 @@ public class SupportViewModel: ObservableObject {
             await MainActor.run { completion?(ok) }
         }
     }
+
+    // MARK: - API-FIRST ĐỢT 2: THAO TÁC VÒNG ĐỜI PHIẾU TẬP TRUNG TRÊN SERVER
+    public func performTicketActionApi(
+        ticketId: String,
+        action: String,
+        note: String = "",
+        completion: ((Bool, String?) -> Void)? = nil
+    ) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let comp = cleanComp.isEmpty ? "SGCOOP" : cleanComp
+        let actor = user.fullName.isEmpty ? user.email : user.fullName
+        Task {
+            guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/tickets/\(ticketId)/action") else {
+                await MainActor.run { completion?(false, "URL không hợp lệ") }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !idToken.isEmpty { req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization") }
+            var body: [String: Any] = [
+                "action": action.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                "actorName": actor
+            ]
+            if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                body["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (respData, httpResp) = await DatabaseHelper.executeSafeRequest(req) {
+                if (200...299).contains(httpResp.statusCode) {
+                    await MainActor.run {
+                        self.fetchTicketsSilent()
+                        completion?(true, nil)
+                    }
+                } else {
+                    let errMsg = (try? JSONSerialization.jsonObject(with: respData) as? [String: Any])?["error"] as? String
+                    await MainActor.run { completion?(false, errMsg ?? "Lỗi thao tác phiếu (HTTP \(httpResp.statusCode))") }
+                }
+            } else {
+                await MainActor.run { completion?(false, "Lỗi kết nối máy chủ") }
+            }
+        }
+    }
 }
 
 // MARK: - EXTENSION HELPER
