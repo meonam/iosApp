@@ -5047,11 +5047,12 @@ public class SupportViewModel: ObservableObject {
         }
     }
 
-    // MARK: - API-FIRST ĐỢT 2: THAO TÁC VÒNG ĐỜI PHIẾU TẬP TRUNG TRÊN SERVER
+    // MARK: - API-FIRST ĐỢT 2 & 3: THAO TÁC VÒNG ĐỜI PHIẾU TẬP TRUNG TRÊN SERVER
     public func performTicketActionApi(
         ticketId: String,
         action: String,
         note: String = "",
+        priority: String = "",
         completion: ((Bool, String?) -> Void)? = nil
     ) {
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -5072,6 +5073,9 @@ public class SupportViewModel: ObservableObject {
             ]
             if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 body["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !priority.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                body["priority"] = priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             }
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             if let (respData, httpResp) = await DatabaseHelper.executeSafeRequest(req) {
