@@ -2367,7 +2367,8 @@ public class SupportViewModel: ObservableObject {
         attachmentUrls: [String] = [],
         customSenderName: String? = nil,
         isSystemMessage: Bool = false,
-        customTimestamp: Int64? = nil
+        customTimestamp: Int64? = nil,
+        sendToEmail: Bool = false
     ) {
         let cleanText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanText.isEmpty || !attachmentUrls.isEmpty else { return }
@@ -2420,6 +2421,8 @@ public class SupportViewModel: ObservableObject {
                 "donVi": ["stringValue": user.donVi],
                 "departmentId": ["stringValue": user.departmentId],
                 "isInternal": ["booleanValue": isInternal],
+                "internal": ["booleanValue": isInternal],
+                "sendToEmail": ["booleanValue": sendToEmail && !isInternal],
                 "isSystemMessage": ["booleanValue": isSystemMessage]
             ]
             for (k, v) in attachmentsField { fields[k] = v }

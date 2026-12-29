@@ -2723,22 +2723,23 @@ public struct TicketChatDetailView: View {
                 .padding(.bottom, 4)
             }
 
-            if liveTicket.source.uppercased() == "EMAIL" || liveTicket.externalSenderId.contains("@") {
+            let isEmailModeTicket = liveTicket.source.uppercased() == "EMAIL" || liveTicket.externalSenderId.contains("@")
+            if isEmailModeTicket {
                 let targetMail = !liveTicket.externalSenderId.isEmpty ? liveTicket.externalSenderId : (!liveTicket.creatorEmail.isEmpty ? liveTicket.creatorEmail : "người yêu cầu")
                 HStack(spacing: 6) {
-                    Image(systemName: "envelope.fill")
+                    Image(systemName: "lock.fill")
                         .font(.system(size: 11))
-                        .foregroundColor(Color(hex: "0284C7"))
-                    Text("Phản hồi Email hai chiều: Tin nhắn sẽ tự động gửi Email về \(targetMail).")
+                        .foregroundColor(Color(hex: "D97706"))
+                    Text("Nội bộ = Trao đổi riêng (không gửi mail) • Bấm \"✉️ Email\" để phản hồi về \(targetMail).")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color(hex: "075985"))
+                        .foregroundColor(Color(hex: "92400E"))
                         .lineLimit(2)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color(hex: "F0F9FF"))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "BAE6FD"), lineWidth: 1))
+                .background(Color(hex: "FFFBEB"))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "FDE68A"), lineWidth: 1))
                 .cornerRadius(8)
                 .padding(.bottom, 4)
             }
@@ -2748,10 +2749,14 @@ public struct TicketChatDetailView: View {
                 hasPendingAttachments: !pendingAttachments.isEmpty,
                 isAttachmentFull: pendingAttachments.count >= 5,
                 isSending: viewModel.isSendingMessage || isUploadingAttachments,
+                isEmailTicketMode: isEmailModeTicket,
                 onPickImage: { activeSheet = .imagePicker },
                 onPickDocument: { activeSheet = .documentPicker },
                 onSend: { textToSend in
-                    Task { await sendMessageWithAttachments(text: textToSend) }
+                    Task { await sendMessageWithAttachments(text: textToSend, sendToEmail: false) }
+                },
+                onSendEmail: { textToSend in
+                    Task { await sendMessageWithAttachments(text: textToSend, sendToEmail: true) }
                 }
             )
         }
@@ -2770,7 +2775,7 @@ public struct TicketChatDetailView: View {
     }
 
     // MARK: - GỬI TIN NHẮN KÈM FILE (ĐỒNG BỘ Android AdminSupportChatScreen.kt sendMessageWithAttachments)
-    private func sendMessageWithAttachments(text rawText: String) async {
+    private func sendMessageWithAttachments(text rawText: String, sendToEmail: Bool = false) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pendingAttachments.isEmpty else { return }
 
@@ -2809,12 +2814,17 @@ public struct TicketChatDetailView: View {
         isInternalNote = false
         pendingAttachments = []
 
+        let isEmailMode = currentTicket.source.uppercased() == "EMAIL" || currentTicket.externalSenderId.contains("@")
+        let wantsEmail = sendToEmail && isEmailMode
+        let markInternal = isEmailMode ? !wantsEmail : false
+
         // Gửi tin nhắn kèm danh sách URL ảnh đính kèm
         viewModel.sendMessage(
             ticketId: currentTicket.id,
             text: text,
-            isInternal: false,
-            attachmentUrls: uploadedUrls
+            isInternal: markInternal,
+            attachmentUrls: uploadedUrls,
+            sendToEmail: wantsEmail
         )
     }
 
@@ -3727,14 +3737,16 @@ fileprivate struct IsolatedChatInputRowView: View {
     let hasPendingAttachments: Bool
     let isAttachmentFull: Bool
     let isSending: Bool
+    var isEmailTicketMode: Bool = false
     let onPickImage: () -> Void
     let onPickDocument: () -> Void
     let onSend: (String) -> Void
+    var onSendEmail: ((String) -> Void)? = nil
 
     @State private var draftText: String = ""
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Menu {
                 Button(action: onPickImage) {
                     Label("Chọn ảnh từ thư viện", systemImage: "photo.on.rectangle")
@@ -3761,25 +3773,57 @@ fileprivate struct IsolatedChatInputRowView: View {
                 .cornerRadius(20)
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.appCardBorder, lineWidth: 1))
 
-            Button(action: {
-                let toSend = draftText
-                draftText = ""
-                onSend(toSend)
-            }) {
-                ZStack {
-                    if isSending {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            .frame(width: 36, height: 36)
-                            .background(Color.appPrimaryPink.opacity(0.7))
-                            .clipShape(Circle())
-                    } else {
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 14))
-                            .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.appPrimaryPink)
-                            .clipShape(Circle())
+            if isEmailTicketMode, let sendEmailHandler = onSendEmail {
+                Button(action: {
+                    let toSend = draftText
+                    draftText = ""
+                    onSend(toSend)
+                }) {
+                    Text("🔒 Nội bộ")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .frame(height: 36)
+                        .background(Color(hex: "D97706"))
+                        .cornerRadius(18)
+                }
+                .disabled(isSending || (draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasPendingAttachments))
+
+                Button(action: {
+                    let toSend = draftText
+                    draftText = ""
+                    sendEmailHandler(toSend)
+                }) {
+                    Text("✉️ Email")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .frame(height: 36)
+                        .background(Color(hex: "002A8F"))
+                        .cornerRadius(18)
+                }
+                .disabled(isSending || (draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasPendingAttachments))
+            } else {
+                Button(action: {
+                    let toSend = draftText
+                    draftText = ""
+                    onSend(toSend)
+                }) {
+                    ZStack {
+                        if isSending {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .frame(width: 36, height: 36)
+                                .background(Color.appPrimaryPink.opacity(0.7))
+                                .clipShape(Circle())
+                        } else {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 14))
+                                .foregroundColor(.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color.appPrimaryPink)
+                                .clipShape(Circle())
+                        }
                     }
                 }
             }
