@@ -2284,35 +2284,17 @@ public class SupportViewModel: ObservableObject {
             completion?(false)
             return
         }
-        func normPrio(_ raw: String) -> String {
-            switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-            case "URGENT", "CRITICAL", "KHAN_CAP", "KHANCAP", "KHẨN CẤP": return "URGENT"
-            case "HIGH", "CAO", "ƯU TIÊN": return "HIGH"
-            case "LOW", "THAP", "THẤP": return "LOW"
-            default: return "NORMAL"
-            }
+        let cleanPriority: String
+        switch newPriority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "URGENT", "CRITICAL", "KHAN_CAP", "KHANCAP", "KHẨN CẤP": cleanPriority = "URGENT"
+        case "HIGH", "CAO", "ƯU TIÊN": cleanPriority = "HIGH"
+        case "LOW", "THAP", "THẤP": cleanPriority = "LOW"
+        default: cleanPriority = "NORMAL"
         }
-        let oldKey = normPrio(existing?.priority ?? "NORMAL")
-        let cleanPriority = normPrio(newPriority)
-        if oldKey == cleanPriority {
+        if (existing?.priority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == cleanPriority {
             completion?(true)
             return
         }
-        let slaCfg = LiveSlaConfigHolder.current
-        func fmtSla(_ m: Int) -> String {
-            if m >= 60 && m % 60 == 0 { return "\(m / 60)h" }
-            if m >= 60 { return String(format: "%.1fh", Double(m) / 60.0) }
-            return "\(m)p"
-        }
-        func labelOf(_ p: String) -> String {
-            switch p {
-            case "URGENT": return "🔴 Khẩn cấp (SLA \(fmtSla(slaCfg.resolveMinutesUrgent)))"
-            case "HIGH": return "🟡 Cần gấp (SLA \(fmtSla(slaCfg.resolveMinutesHigh)))"
-            case "LOW": return "⚪ Thấp (SLA \(fmtSla(slaCfg.resolveMinutesLow)))"
-            default: return "🟢 Bình thường (SLA \(fmtSla(slaCfg.resolveMinutesNormal)))"
-            }
-        }
-        // Optimistic UI update
         if let idx = tickets.firstIndex(where: { $0.id == ticketId }) {
             var updated = tickets[idx]
             updated.priority = cleanPriority
@@ -2323,40 +2305,8 @@ public class SupportViewModel: ObservableObject {
             updated.priority = cleanPriority
             rawTickets[idx] = updated
         }
-        Task {
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let actorDisplay = (!user.fullName.isEmpty && user.fullName.lowercased() != "admin" && user.fullName.lowercased() != "user")
-                ? user.fullName
-                : (user.email.isEmpty ? "HelpDesk" : user.email)
-            let sysMsg = "⚡ [Cập nhật SLA] \(actorDisplay) đã đổi mức ưu tiên: \(labelOf(oldKey)) → \(labelOf(cleanPriority))."
-            let mask = "updateMask.fieldPaths=priority&updateMask.fieldPaths=slaUpdatedAt&updateMask.fieldPaths=slaUpdatedBy&updateMask.fieldPaths=lastMessage&updateMask.fieldPaths=lastMessageAt&updateMask.fieldPaths=updatedAt"
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(mask)"
-            guard let url = URL(string: urlStr) else {
-                DispatchQueue.main.async { completion?(false) }
-                return
-            }
-            var request = URLRequest(url: url)
-            request.httpMethod = "PATCH"
-            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let f: [String: Any] = [
-                "priority": ["stringValue": cleanPriority],
-                "slaUpdatedAt": ["integerValue": "\(now)"],
-                "slaUpdatedBy": ["stringValue": actorDisplay],
-                "lastMessage": ["stringValue": sysMsg],
-                "lastMessageAt": ["integerValue": "\(now)"],
-                "updatedAt": ["integerValue": "\(now)"]
-            ]
-            request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
-            let resp = await DatabaseHelper.executeSafeRequest(request)
-            let isSuccess = resp != nil && (resp!.1.statusCode >= 200 && resp!.1.statusCode < 300)
-            if isSuccess {
-                sendMessage(ticketId: ticketId, text: sysMsg, customSenderName: "\(actorDisplay) (HelpDesk)", isSystemMessage: true)
-                self.fetchTickets()
-            } else {
-                self.fetchTickets()
-            }
-            DispatchQueue.main.async { completion?(isSuccess) }
+        performTicketActionApi(ticketId: ticketId, action: "UPDATE_PRIORITY", priority: cleanPriority) { ok, _ in
+            completion?(ok)
         }
     }
 
@@ -2882,118 +2832,15 @@ public class SupportViewModel: ObservableObject {
 
     // MARK: - REOPEN TICKET (MỞ LẠI SỰ CỐ)
     public func reopenTicket(ticketId: String, reason: String, completion: ((Bool) -> Void)? = nil) {
-        guard isTicketReopenEnabled else {
-            DispatchQueue.main.async { completion?(false) }
-            return
-        }
-        guard let ticket = rawTickets.first(where: { $0.id == ticketId }),
+        guard isTicketReopenEnabled,
+              let ticket = rawTickets.first(where: { $0.id == ticketId }),
               ticket.reopenCount < 2,
               !ticket.isInvalid else {
             DispatchQueue.main.async { completion?(false) }
             return
         }
-        Task {
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            let msg = "🔄 \(user.fullName) đã MỞ LẠI yêu cầu hỗ trợ (Lần \(ticket.reopenCount + 1)): \(reason)"
-            let resetCoValues: [[String: Any]] = ticket.coTechnicians.map { co in
-                return [
-                    "mapValue": [
-                        "fields": [
-                            "email": ["stringValue": co.email],
-                            "name": ["stringValue": co.name],
-                            "phone": ["stringValue": co.phone],
-                            "role": ["stringValue": co.role],
-                            "assignedAt": ["integerValue": String(co.assignedAt)],
-                            "assignedBy": ["stringValue": co.assignedBy],
-                            "isAcknowledged": ["booleanValue": false],
-                            "acknowledgedAt": ["integerValue": "0"]
-                        ]
-                    ]
-                ]
-            }
-            let maskFields = [
-                "status", "reopenCount", "reopenedAt", "reopenedByEmail", "reopenedByName", "reopenReason",
-                "closedAt", "closedByEmail", "closedByName", "closeMode", "closedHandlerNoResponse", "closedHandlerAcked",
-                "resolvedAt", "resolvedBy", "resolvedByName", "resolutionNote", "resolvedReason", "techResolved",
-                "isInvalid", "invalidReason",
-                "isAcknowledged", "acknowledged", "acknowledgedAt", "acknowledgedBy", "acknowledgedByName",
-                "handlingMethod", "handlingMethodUpdatedAt", "tracking", "collaboratorTrackings", "coTechnicians",
-                "rating", "ratingResponse", "ratingResolve", "ratingAttitude", "ratingQuality",
-                "isAutoRated", "ratingEmailSent", "ratingEmailSentAt", "ratingRequested", "ratingRequestedAt",
-                "feedback", "feedbackAt", "isQualityPassed", "previousRating", "previousFeedback",
-                "lastMessage", "lastMessageAt"
-            ]
-            let maskStr = maskFields.map { "updateMask.fieldPaths=\($0)" }.joined(separator: "&")
-            let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/support_tickets/\(ticketId)?\(maskStr)"
-            guard let url = URL(string: urlStr) else { DispatchQueue.main.async { completion?(false) }; return }
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "PATCH"
-            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-            let body: [String: Any] = [
-                "fields": [
-                    "status": ["stringValue": "OPEN"],
-                    "reopenCount": ["integerValue": String(ticket.reopenCount + 1)],
-                    "reopenedAt": ["integerValue": String(now)],
-                    "reopenedByEmail": ["stringValue": user.email],
-                    "reopenedByName": ["stringValue": user.fullName],
-                    "reopenReason": ["stringValue": reason],
-                    "closedAt": ["integerValue": "0"],
-                    "closedByEmail": ["stringValue": ""],
-                    "closedByName": ["stringValue": ""],
-                    "closeMode": ["stringValue": ""],
-                    "closedHandlerNoResponse": ["booleanValue": false],
-                    "closedHandlerAcked": ["booleanValue": false],
-                    "resolvedAt": ["integerValue": "0"],
-                    "resolvedBy": ["stringValue": ""],
-                    "resolvedByName": ["stringValue": ""],
-                    "resolutionNote": ["stringValue": ""],
-                    "resolvedReason": ["stringValue": ""],
-                    "techResolved": ["booleanValue": false],
-                    "isInvalid": ["booleanValue": false],
-                    "invalidReason": ["stringValue": ""],
-                    "isAcknowledged": ["booleanValue": false],
-                    "acknowledged": ["booleanValue": false],
-                    "acknowledgedAt": ["integerValue": "0"],
-                    "acknowledgedBy": ["stringValue": ""],
-                    "acknowledgedByName": ["stringValue": ""],
-                    "handlingMethod": ["stringValue": ""],
-                    "handlingMethodUpdatedAt": ["integerValue": "0"],
-                    "tracking": ["nullValue": NSNull()],
-                    "collaboratorTrackings": ["mapValue": ["fields": [String: Any]()]],
-                    "coTechnicians": ["arrayValue": ["values": resetCoValues]],
-                    "rating": ["integerValue": "0"],
-                    "ratingResponse": ["integerValue": "0"],
-                    "ratingResolve": ["integerValue": "0"],
-                    "ratingAttitude": ["integerValue": "0"],
-                    "ratingQuality": ["integerValue": "0"],
-                    "isAutoRated": ["booleanValue": false],
-                    "ratingEmailSent": ["booleanValue": false],
-                    "ratingEmailSentAt": ["integerValue": "0"],
-                    "ratingRequested": ["booleanValue": false],
-                    "ratingRequestedAt": ["integerValue": "0"],
-                    "feedback": ["stringValue": ""],
-                    "feedbackAt": ["integerValue": "0"],
-                    "isQualityPassed": ["booleanValue": false],
-                    "previousRating": ["integerValue": String(ticket.rating)],
-                    "previousFeedback": ["stringValue": ticket.feedback],
-                    "lastMessage": ["stringValue": msg],
-                    "lastMessageAt": ["integerValue": String(now)]
-                ]
-            ]
-            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            guard let (_, httpResp) = await DatabaseHelper.executeSafeRequest(request),
-                  (200...299).contains(httpResp.statusCode) else {
-                self.fetchTickets()
-                DispatchQueue.main.async { completion?(false) }
-                return
-            }
-
-            sendMessage(ticketId: ticketId, text: msg)
-            self.fetchTickets()
-            DispatchQueue.main.async { completion?(true) }
+        performTicketActionApi(ticketId: ticketId, action: "REOPEN", note: reason) { ok, _ in
+            completion?(ok)
         }
     }
 
