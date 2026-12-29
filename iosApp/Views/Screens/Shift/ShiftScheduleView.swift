@@ -902,7 +902,7 @@ public struct ShiftScheduleView: View {
     // MARK: - SHEET: SỬA CA LÀM VIỆC CỦA 1 Ô (HỖ TRỢ S-ONSITE / C-ONSITE BẮT BUỘC CHỌN SIÊU THỊ CỤ THỂ)
     // MARK: - SHEET XEM LỊCH PHÂN CA 1 TUẦN CỦA 1 KTV (CHẠM TÊN KTV)
     private func weeklyKtvPreviewSheet(entry: ShiftEntry) -> some View {
-        let latest = viewModel.entries.first(where: { $0.employeeId == entry.employeeId }) ?? entry
+        let latest = (viewModel.currentWeekSchedule?.entries ?? []).first(where: { $0.employeeId == entry.employeeId }) ?? entry
         let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(latest)
         let fullDayNames = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"]
         let labels = viewModel.dateLabels
@@ -911,7 +911,7 @@ public struct ShiftScheduleView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     HStack {
-                        Text((latest.maKhuVuc.isEmpty ? "" : "Cụm \(latest.maKhuVuc) • ") + viewModel.weekLabel)
+                        Text((latest.maKhuVuc.isEmpty ? "" : "Cụm \(latest.maKhuVuc) • ") + viewModel.weekDisplayLabel)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
                         Spacer()
