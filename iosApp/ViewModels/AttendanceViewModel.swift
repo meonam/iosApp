@@ -35,7 +35,8 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOtCheckInWindowOpen: Bool = true
     @Published public var approvedOtUnlockTimeToday: String = ""
     @Published public var approvedOtUnlockLeadMinutes: Int = 30
-    @Published public var earlyLeaveNotice: String = "KTV vui lòng tạo yêu cầu trên PBI để BGD phê duyệt, APP IT Service & Assets hiện tại chưa được phân quyền chức năng này"
+    @Published public var allowEarlyCheckout: Bool = false
+    @Published public var allowTempLeave: Bool = false
 
     public func fetchClientPolicy(companyId: String) {
         let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -48,11 +49,12 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         Task {
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
                (200...299).contains(resp.statusCode),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let notice = obj["earlyLeaveNotice"] as? String,
-               !notice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let allowEarly = obj["allowEarlyCheckout"] as? Bool ?? false
+                let allowTemp = obj["allowTempLeave"] as? Bool ?? false
                 await MainActor.run {
-                    self.earlyLeaveNotice = notice
+                    self.allowEarlyCheckout = allowEarly
+                    self.allowTempLeave = allowTemp
                 }
             }
         }

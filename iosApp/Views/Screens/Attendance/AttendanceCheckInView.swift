@@ -184,6 +184,7 @@ public struct AttendanceCheckInView: View {
         }
         .onAppear {
             viewModel.loadInitialData()
+            viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
             isPulsing = (scenePhase == .active)
         }
         .onDisappear {
@@ -898,9 +899,13 @@ public struct AttendanceCheckInView: View {
                         }
                         let minsEarly = Int(shiftEndDate.timeIntervalSince(nowDate) / 60.0)
                         if minsEarly > 0 {
-                            earlyCheckoutMinutes = minsEarly
-                            earlyCheckoutReason = ""
-                            showEarlyCheckoutSheet = true
+                            if viewModel.allowEarlyCheckout {
+                                earlyCheckoutMinutes = minsEarly
+                                earlyCheckoutReason = ""
+                                showEarlyCheckoutSheet = true
+                            } else {
+                                shiftGuardNotice = "Chưa đến giờ tan ca (còn \(minsEarly) phút)."
+                            }
                         } else {
                             viewModel.performCheckOut()
                         }
@@ -968,10 +973,10 @@ public struct AttendanceCheckInView: View {
                 }
             }
 
-            // ── XIN VẮNG TẠM TRONG CA (dùng chung nút tròn chính cho Tan ca sớm) ──
+            // ── XIN VẮNG TẠM TRONG CA (Chỉ hiển thị khi Admin bật allowTempLeave) ──
             let isTempLeavePending = viewModel.todayRecord?.tempLeaveStatus.uppercased() == "PENDING"
 
-            if isOnDutyNow && !isCheckedOut && !isOnTempLeaveNow {
+            if viewModel.allowTempLeave && isOnDutyNow && !isCheckedOut && !isOnTempLeaveNow {
                 Button(action: {
                     tempLeaveDuration = 60
                     tempLeaveReason = ""
@@ -1030,37 +1035,54 @@ public struct AttendanceCheckInView: View {
 
     private var tempLeaveRequestSheetView: some View {
         NavigationView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 24))
-                        .foregroundColor(Color(hex: "#D97706"))
-                    Text(viewModel.earlyLeaveNotice)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Color.appTextPrimary)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Chọn thời gian dự kiến vắng và nhập lý do để gửi Quản lý / Trưởng cụm duyệt:")
+                    .font(.system(size: 13))
+                    .foregroundColor(Color.appTextSecondary)
+
+                HStack(spacing: 8) {
+                    ForEach([30, 60, 90, 120], id: \.self) { mins in
+                        Button(action: { tempLeaveDuration = mins }) {
+                            Text("\(mins)p")
+                                .font(.system(size: 13, weight: .bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(tempLeaveDuration == mins ? Color(hex: "#6D28D9") : Color.gray.opacity(0.12))
+                                .foregroundColor(tempLeaveDuration == mins ? .white : Color.appTextPrimary)
+                                .cornerRadius(8)
+                        }
+                    }
                 }
-                .onAppear {
-                    viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
-                }
-                .padding(14)
-                .background(Color(hex: "#FEF3C7"))
-                .cornerRadius(12)
+
+                TextField("Lý do xin vắng tạm (*)", text: $tempLeaveReason)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
 
                 Spacer()
 
-                Button(action: { showTempLeaveSheet = false }) {
-                    Text("Đã hiểu")
+                Button(action: {
+                    let clean = tempLeaveReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    viewModel.requestTempLeave(durationMinutes: tempLeaveDuration, reason: clean)
+                    showTempLeaveSheet = false
+                }) {
+                    Text(viewModel.isTempLeaveBusy ? "Đang gửi..." : "Gửi yêu cầu xin vắng tạm")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color(hex: "#002A8F"))
+                        .background(tempLeaveReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray : Color(hex: "#6D28D9"))
                         .cornerRadius(12)
                 }
+                .disabled(viewModel.isTempLeaveBusy || tempLeaveReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(20)
-            .navigationTitle("Chức năng tạm khóa")
+            .navigationTitle("⏸️ Xin vắng tạm")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Đóng") { showTempLeaveSheet = false }
+                }
+            }
         }
     }
 
@@ -1527,37 +1549,41 @@ public struct AttendanceCheckInView: View {
 
     private var earlyCheckoutWarningSheetView: some View {
         return NavigationView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 24))
-                        .foregroundColor(Color(hex: "#D97706"))
-                    Text(viewModel.earlyLeaveNotice)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Color.appTextPrimary)
-                }
-                .onAppear {
-                    viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
-                }
-                .padding(14)
-                .background(Color(hex: "#FEF3C7"))
-                .cornerRadius(12)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Bạn đang tan ca sớm \(earlyCheckoutMinutes) phút. Vui lòng nhập lý do để gửi Quản lý / Trưởng cụm duyệt:")
+                    .font(.system(size: 13))
+                    .foregroundColor(Color.appTextSecondary)
+
+                TextField("Lý do tan ca sớm (*)", text: $earlyCheckoutReason)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
 
                 Spacer()
 
-                Button(action: { showEarlyCheckoutSheet = false }) {
-                    Text("Đã hiểu")
+                Button(action: {
+                    let clean = earlyCheckoutReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    viewModel.noteInput = "[Về sớm: \(clean)]"
+                    showEarlyCheckoutSheet = false
+                    viewModel.performCheckOut()
+                }) {
+                    Text("Xác nhận gửi yêu cầu tan ca sớm")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color(hex: "#002A8F"))
+                        .background(earlyCheckoutReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray : Color(hex: "#D97706"))
                         .cornerRadius(12)
                 }
+                .disabled(earlyCheckoutReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(20)
-            .navigationTitle("Chức năng tạm khóa")
+            .navigationTitle("⏱️ Xin tan ca sớm")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Đóng") { showEarlyCheckoutSheet = false }
+                }
+            }
         }
     }
 
