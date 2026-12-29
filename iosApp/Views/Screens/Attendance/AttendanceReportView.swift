@@ -872,10 +872,6 @@ public struct AttendanceReportView: View {
                     } else {
                         VStack(spacing: 0) {
                             ForEach(effectiveExpenseReport.technicianSummaries) { tech in
-                                let techRecs = effectiveExpenseReport.records.filter { $0.technicianEmail.lowercased() == tech.technicianEmail.lowercased() }
-                                let pIds = techRecs.filter { $0.status == "PENDING" }.map { $0.id }
-                                let aIds = techRecs.filter { $0.status == "APPROVED" }.map { $0.id }
-
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
@@ -890,40 +886,6 @@ public struct AttendanceReportView: View {
                                         Text(formatCurrency(tech.totalAmount))
                                             .font(.system(size: 12.5, weight: .bold))
                                             .foregroundColor(Color.appPrimaryPink)
-                                    }
-
-                                    // Batch Action Buttons (chặn tự duyệt chi phí của chính mình đối với non-Admin)
-                                    let isOwnBatch = !viewModel.user.isAdmin && !viewModel.user.isSuperAdmin && tech.technicianEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                    if viewModel.canApproveExpense && !isOwnBatch && (!pIds.isEmpty || !aIds.isEmpty) {
-                                        HStack(spacing: 6) {
-                                            if !pIds.isEmpty {
-                                                Button(action: {
-                                                    viewModel.updateBatchTripStatus(tripIds: pIds, status: "APPROVED")
-                                                }) {
-                                                    Text("Duyệt tất cả (\(pIds.count))")
-                                                        .font(.system(size: 10.5, weight: .bold))
-                                                        .foregroundColor(.white)
-                                                        .padding(.horizontal, 8)
-                                                        .padding(.vertical, 3.5)
-                                                        .background(Color(hex: "#2563EB"))
-                                                        .cornerRadius(5)
-                                                }
-                                            }
-                                            if !aIds.isEmpty {
-                                                Button(action: {
-                                                    viewModel.updateBatchTripStatus(tripIds: aIds, status: "PAID")
-                                                }) {
-                                                    Text("Thanh toán (\(aIds.count))")
-                                                        .font(.system(size: 10.5, weight: .bold))
-                                                        .foregroundColor(.white)
-                                                        .padding(.horizontal, 8)
-                                                        .padding(.vertical, 3.5)
-                                                        .background(Color(hex: "#10B981"))
-                                                        .cornerRadius(5)
-                                                }
-                                            }
-                                        }
-                                        .padding(.top, 2)
                                     }
                                 }
                                 .padding(.horizontal, 14)
@@ -1022,15 +984,6 @@ public struct AttendanceReportView: View {
                                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: "#DC2626"), lineWidth: 1))
                                     }
                                 } else if exp.status == "APPROVED" {
-                                    Button(action: { viewModel.updateTripStatus(tripId: exp.id, status: "PAID") }) {
-                                        Text("Chi tiền")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(Color(hex: "#10B981"))
-                                            .cornerRadius(5)
-                                    }
                                     Button(action: {
                                         rejectTripTarget = exp
                                         rejectReasonInput = ""
