@@ -35,6 +35,50 @@ public struct AttendanceReportView: View {
         return f.string(from: Date())
     }
 
+    private var useAttendanceDayFilter: Bool {
+        canViewAllReports && attViewByDay
+    }
+
+    private var filteredAttendanceRecords: [AttendanceRecord] {
+        let qNorm = attSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return effectiveAttendanceReport.records.filter { rec in
+            let matchDay = !useAttendanceDayFilter || rec.date == attSelectedDate
+            let matchQuery = qNorm.isEmpty ||
+                rec.userName.lowercased().contains(qNorm) ||
+                rec.userEmail.lowercased().contains(qNorm) ||
+                rec.mnvDisplay.lowercased().contains(qNorm) ||
+                rec.checkInAddress.lowercased().contains(qNorm)
+            let isWorking = rec.checkInTime > 0 && rec.checkOutTime <= 0
+            let isLateRec = rec.checkInStatus != "ON_TIME"
+            let isEarlyRec = rec.checkOutStatus.uppercased() == "EARLY" || rec.note.localizedCaseInsensitiveContains("Về sớm")
+            let isDoneRec = rec.checkOutTime > 0
+            let matchStatus: Bool
+            switch attStatusFilter {
+            case "WORKING": matchStatus = isWorking
+            case "LATE": matchStatus = isLateRec
+            case "EARLY": matchStatus = isEarlyRec
+            case "DONE": matchStatus = isDoneRec
+            default: matchStatus = true
+            }
+            return matchDay && matchQuery && matchStatus
+        }
+    }
+
+    private var filteredAttendanceStats: (count: Int, onTimePct: Double, late: Int, hours: Double) {
+        let recs = filteredAttendanceRecords
+        let cnt = recs.count
+        let onTime = recs.filter { $0.checkInStatus == "ON_TIME" }.count
+        let late = recs.filter { $0.checkInStatus != "ON_TIME" }.count
+        let pct = cnt > 0 ? (Double(onTime) * 100.0 / Double(cnt)) : 0.0
+        let hrs = recs.reduce(0.0) { acc, rec in
+            if rec.checkInTime > 0 && rec.checkOutTime > rec.checkInTime {
+                return acc + Double(rec.checkOutTime - rec.checkInTime) / 3_600_000.0
+            }
+            return acc
+        }
+        return (cnt, pct, late, hrs)
+    }
+
     private func shiftAttDay(_ delta: Int) {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -485,214 +529,54 @@ public struct AttendanceReportView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#BFDBFE"), lineWidth: 1))
                 }
 
-                let useDayFilter = canViewAllReports && attViewByDay
-                let qNorm = attSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let filteredAttRecords = effectiveAttendanceReport.records.filter { rec in
-                    let matchDay = !useDayFilter || rec.date == attSelectedDate
-                    let matchQuery = qNorm.isEmpty ||
-                        rec.userName.lowercased().contains(qNorm) ||
-                        rec.userEmail.lowercased().contains(qNorm) ||
-                        rec.mnvDisplay.lowercased().contains(qNorm) ||
-                        rec.checkInAddress.lowercased().contains(qNorm)
-                    let isWorking = rec.checkInTime > 0 && rec.checkOutTime <= 0
-                    let isLateRec = rec.checkInStatus != "ON_TIME"
-                    let isEarlyRec = rec.checkOutStatus.uppercased() == "EARLY" || rec.note.localizedCaseInsensitiveContains("Về sớm")
-                    let isDoneRec = rec.checkOutTime > 0
-                    let matchStatus: Bool = {
-                        switch attStatusFilter {
-                        case "WORKING": return isWorking
-                        case "LATE": return isLateRec
-                        case "EARLY": return isEarlyRec
-                        case "DONE": return isDoneRec
-                        default: return true
-                        }
-                    }()
-                    return matchDay && matchQuery && matchStatus
-                }
-                let filteredCount = filteredAttRecords.count
-                let filteredOnTime = filteredAttRecords.filter { $0.checkInStatus == "ON_TIME" }.count
-                let filteredLate = filteredAttRecords.filter { $0.checkInStatus != "ON_TIME" }.count
-                let filteredOnTimePct = filteredCount > 0 ? (Double(filteredOnTime) * 100.0 / Double(filteredCount)) : 0.0
-                let filteredHours = filteredAttRecords.reduce(0.0) { acc, rec in
-                    if rec.checkInTime > 0 && rec.checkOutTime > rec.checkInTime {
-                        return acc + Double(rec.checkOutTime - rec.checkInTime) / 3_600_000.0
-                    }
-                    return acc
-                }
-
                 // Bộ lọc xem Chấm công giống Web (chỉ xem)
-                VStack(spacing: 8) {
-                    if canViewAllReports {
-                        HStack(spacing: 8) {
-                            Button(action: { attViewByDay = true }) {
-                                Text("📅 Theo ngày")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 7)
-                                    .background(attViewByDay ? Color(hex: "#002A8F") : Color.appSurfaceVariant)
-                                    .foregroundColor(attViewByDay ? .white : Color.appTextPrimary)
-                                    .cornerRadius(8)
-                            }
-                            Button(action: { attViewByDay = false }) {
-                                Text("🗓️ Cả tháng")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 7)
-                                    .background(!attViewByDay ? Color(hex: "#002A8F") : Color.appSurfaceVariant)
-                                    .foregroundColor(!attViewByDay ? .white : Color.appTextPrimary)
-                                    .cornerRadius(8)
-                            }
-                        }
-
-                        if attViewByDay {
-                            HStack {
-                                Button(action: { shiftAttDay(-1) }) {
-                                    Text("◀")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Color.appSurfaceVariant)
-                                        .cornerRadius(8)
-                                }
-                                Spacer()
-                                Text(formatDate(attSelectedDate) + (attSelectedDate == todayVnIso ? " (Hôm nay)" : ""))
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(Color.appSecondaryDarkBlue)
-                                if attSelectedDate != todayVnIso {
-                                    Button("Hôm nay") {
-                                        attSelectedDate = todayVnIso
-                                        let tm = String(todayVnIso.prefix(7))
-                                        if tm != viewModel.selectedReportMonth && monthsList.contains(tm) {
-                                            viewModel.selectedReportMonth = tm
-                                            viewModel.fetchMonthlyReport(monthStr: tm)
-                                        }
-                                    }
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(Color.appPrimaryPink)
-                                }
-                                Spacer()
-                                Button(action: { shiftAttDay(1) }) {
-                                    Text("▶")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Color.appSurfaceVariant)
-                                        .cornerRadius(8)
-                                }
-                            }
-                        }
-
-                        HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 12))
-                                .foregroundColor(.gray)
-                            TextField("Tìm tên KTV, MNV, email...", text: $attSearchQuery)
-                                .font(.system(size: 12))
-                            if !attSearchQuery.isEmpty {
-                                Button(action: { attSearchQuery = "" }) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 13))
-                                        .foregroundColor(.gray)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.appSurfaceVariant)
-                        .cornerRadius(8)
-                    }
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach([("ALL", "Tất cả"), ("WORKING", "Đang làm"), ("LATE", "Đi muộn"), ("EARLY", "Về sớm"), ("DONE", "Hoàn tất")], id: \.0) { code, label in
-                                Button(action: { attStatusFilter = code }) {
-                                    Text(label)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(attStatusFilter == code ? Color(hex: "#2563EB") : Color.appSurfaceVariant)
-                                        .foregroundColor(attStatusFilter == code ? .white : Color.appTextPrimary)
-                                        .cornerRadius(14)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(12)
-                .background(Color.appSurface)
-                .cornerRadius(12)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
+                attendanceFilterCardView
 
                 // 4 KPI Cards (2x2 Grid — tính động theo bộ lọc)
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        kpiCard(
-                            title: useDayFilter ? "LƯỢT TRONG NGÀY" : "TỔNG NGÀY CÔNG",
-                            value: useDayFilter ? "\(filteredCount) lượt" : "\(filteredCount) ngày",
-                            color: Color(hex: "#2563EB")
-                        )
-                        kpiCard(
-                            title: "TỶ LỆ ĐÚNG GIỜ",
-                            value: String(format: "%.1f%%", filteredOnTimePct),
-                            color: Color(hex: "#16A34A")
-                        )
-                    }
-                    HStack(spacing: 8) {
-                        kpiCard(
-                            title: "SỐ LẦN ĐI MUỘN",
-                            value: "\(filteredLate) lần",
-                            color: Color(hex: "#D97706")
-                        )
-                        kpiCard(
-                            title: "TỔNG THỜI GIAN LÀM",
-                            value: String(format: "%.1f giờ", filteredHours),
-                            color: Color(hex: "#7C3AED")
-                        )
-                    }
-                }
+                attendanceFilteredKpiCardsView
 
                 // Summary By Technician Card (chỉ hiện ở chế độ Cả tháng để xem Theo ngày gọn gàng)
-                if !useDayFilter {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(canViewAllReports ? "👥 Tổng Hợp Theo Kỹ Thuật Viên" : "👤 Chấm Công Cá Nhân")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color.appSecondaryDarkBlue)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 12)
+                if !useAttendanceDayFilter {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(canViewAllReports ? "👥 Tổng Hợp Theo Kỹ Thuật Viên" : "👤 Chấm Công Cá Nhân")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color.appSecondaryDarkBlue)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 12)
 
-                    Divider()
-                        .padding(.horizontal, 14)
+                        Divider()
+                            .padding(.horizontal, 14)
 
-                    if effectiveAttendanceReport.technicianSummaries.isEmpty {
-                        Text("Chưa có dữ liệu chấm công tháng này")
-                            .font(.system(size: 12))
-                            .foregroundColor(.gray)
-                            .padding(14)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(effectiveAttendanceReport.technicianSummaries) { tech in
-                                technicianRowView(tech: tech)
-                                Divider()
-                                    .padding(.horizontal, 14)
+                        if effectiveAttendanceReport.technicianSummaries.isEmpty {
+                            Text("Chưa có dữ liệu chấm công tháng này")
+                                .font(.system(size: 12))
+                                .foregroundColor(.gray)
+                                .padding(14)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(effectiveAttendanceReport.technicianSummaries) { tech in
+                                    technicianRowView(tech: tech)
+                                    Divider()
+                                        .padding(.horizontal, 14)
+                                }
                             }
                         }
                     }
-                }
-                .background(Color.appSurface)
-                .cornerRadius(12)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
+                    .background(Color.appSurface)
+                    .cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
                 }
 
                 // Detailed Logs Section Header
                 HStack {
-                    Text(useDayFilter ? "📋 Nhật Ký Ngày \(formatDate(attSelectedDate)) (\(filteredAttRecords.count) lượt)" : "📋 Nhật Ký Chi Tiết (\(filteredAttRecords.count) lượt)")
+                    Text(useAttendanceDayFilter ? "📋 Nhật Ký Ngày \(formatDate(attSelectedDate)) (\(filteredAttendanceRecords.count) lượt)" : "📋 Nhật Ký Chi Tiết (\(filteredAttendanceRecords.count) lượt)")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Color.appSecondaryDarkBlue)
                     Spacer()
                 }
                 .padding(.top, 4)
 
-                if filteredAttRecords.isEmpty {
+                if filteredAttendanceRecords.isEmpty {
                     Text("Không có lượt chấm công nào khớp bộ lọc đang chọn.")
                         .font(.system(size: 12))
                         .foregroundColor(.gray)
@@ -702,13 +586,158 @@ public struct AttendanceReportView: View {
                         .cornerRadius(10)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appCardBorder, lineWidth: 1))
                 } else {
-                    ForEach(filteredAttRecords) { record in
+                    ForEach(filteredAttendanceRecords) { record in
                         recordCardView(record: record)
                     }
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+        }
+    }
+
+    // Subviews tách riêng giúp SwiftUI type-check nhanh và sạch
+    private var attendanceFilterCardView: some View {
+        VStack(spacing: 8) {
+            if canViewAllReports {
+                HStack(spacing: 8) {
+                    Button(action: { attViewByDay = true }) {
+                        Text("📅 Theo ngày")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(attViewByDay ? Color(hex: "#002A8F") : Color.appSurfaceVariant)
+                            .foregroundColor(attViewByDay ? .white : Color.appTextPrimary)
+                            .cornerRadius(8)
+                    }
+                    Button(action: { attViewByDay = false }) {
+                        Text("🗓️ Cả tháng")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(!attViewByDay ? Color(hex: "#002A8F") : Color.appSurfaceVariant)
+                            .foregroundColor(!attViewByDay ? .white : Color.appTextPrimary)
+                            .cornerRadius(8)
+                    }
+                }
+
+                if attViewByDay {
+                    HStack {
+                        Button(action: { shiftAttDay(-1) }) {
+                            Text("◀")
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.appSurfaceVariant)
+                                .cornerRadius(8)
+                        }
+                        Spacer()
+                        Text(formatDate(attSelectedDate) + (attSelectedDate == todayVnIso ? " (Hôm nay)" : ""))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color.appSecondaryDarkBlue)
+                        if attSelectedDate != todayVnIso {
+                            Button("Hôm nay") {
+                                attSelectedDate = todayVnIso
+                                let tm = String(todayVnIso.prefix(7))
+                                if tm != viewModel.selectedReportMonth && monthsList.contains(tm) {
+                                    viewModel.selectedReportMonth = tm
+                                    viewModel.fetchMonthlyReport(monthStr: tm)
+                                }
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Color.appPrimaryPink)
+                        }
+                        Spacer()
+                        Button(action: { shiftAttDay(1) }) {
+                            Text("▶")
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.appSurfaceVariant)
+                                .cornerRadius(8)
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12))
+                        .foregroundColor(.gray)
+                    TextField("Tìm tên KTV, MNV, email...", text: $attSearchQuery)
+                        .font(.system(size: 12))
+                    if !attSearchQuery.isEmpty {
+                        Button(action: { attSearchQuery = "" }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(.gray)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.appSurfaceVariant)
+                .cornerRadius(8)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(["ALL", "WORKING", "LATE", "EARLY", "DONE"], id: \.self) { code in
+                        Button(action: { attStatusFilter = code }) {
+                            Text(attStatusFilterLabel(code))
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(attStatusFilter == code ? Color(hex: "#2563EB") : Color.appSurfaceVariant)
+                                .foregroundColor(attStatusFilter == code ? .white : Color.appTextPrimary)
+                                .cornerRadius(14)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.appSurface)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appCardBorder, lineWidth: 1))
+    }
+
+    private func attStatusFilterLabel(_ code: String) -> String {
+        switch code {
+        case "WORKING": return "Đang làm"
+        case "LATE": return "Đi muộn"
+        case "EARLY": return "Về sớm"
+        case "DONE": return "Hoàn tất"
+        default: return "Tất cả"
+        }
+    }
+
+    private var attendanceFilteredKpiCardsView: some View {
+        let stats = filteredAttendanceStats
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                kpiCard(
+                    title: useAttendanceDayFilter ? "LƯỢT TRONG NGÀY" : "TỔNG NGÀY CÔNG",
+                    value: useAttendanceDayFilter ? "\(stats.count) lượt" : "\(stats.count) ngày",
+                    color: Color(hex: "#2563EB")
+                )
+                kpiCard(
+                    title: "TỶ LỆ ĐÚNG GIỜ",
+                    value: String(format: "%.1f%%", stats.onTimePct),
+                    color: Color(hex: "#16A34A")
+                )
+            }
+            HStack(spacing: 8) {
+                kpiCard(
+                    title: "SỐ LẦN ĐI MUỘN",
+                    value: "\(stats.late) lần",
+                    color: Color(hex: "#D97706")
+                )
+                kpiCard(
+                    title: "TỔNG THỜI GIAN LÀM",
+                    value: String(format: "%.1f giờ", stats.hours),
+                    color: Color(hex: "#7C3AED")
+                )
+            }
         }
     }
 

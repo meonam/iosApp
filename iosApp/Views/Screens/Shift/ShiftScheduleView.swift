@@ -924,65 +924,7 @@ public struct ShiftScheduleView: View {
                     .padding(.bottom, 4)
 
                     ForEach(0..<dayKeys.count, id: \.self) { dIdx in
-                        let shortKey = dayKeys[dIdx]
-                        let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
-                        let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
-                        let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
-                        let code = (!fullKey.isEmpty ? latest.days[fullKey] : nil)
-                            ?? latest.days[shortKey]
-                            ?? (!labelDate.isEmpty ? latest.days[labelDate] : nil)
-                            ?? (!shortDateKey.isEmpty ? latest.days[shortDateKey] : nil)
-                            ?? ""
-                        let onsiteUnit: String = {
-                            if !fullKey.isEmpty, let v = latest.onsiteUnits[fullKey], !v.isEmpty { return v }
-                            if let v = latest.onsiteUnits[shortKey], !v.isEmpty { return v }
-                            if !labelDate.isEmpty, let v = latest.onsiteUnits[labelDate], !v.isEmpty { return v }
-                            return ""
-                        }()
-                        let em = latest.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        let otHours: Double = (!em.isEmpty && !fullKey.isEmpty) ? (viewModel.approvedOtMap["\(em)|\(fullKey)"] ?? 0) : 0
-                        let badgeColor = code.isEmpty ? Color.gray : shiftColor(for: code)
-
-                        Button(action: {
-                            if rowEditable {
-                                let title = "\(dayNames[dIdx]) (\(labelDate))"
-                                self.selectedCell = (latest.employeeId, latest.employeeName, shortKey, title, code)
-                                self.weeklyPreviewKtv = nil
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                    self.showingEditSheet = true
-                                }
-                            }
-                        }) {
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(fullDayNames[dIdx]) (\(labelDate))")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundColor(Color.appTextPrimary)
-                                    let descBase = code.isEmpty ? "Chưa xếp ca" : ShiftCode.label(code)
-                                    let onsiteSuffix = onsiteUnit.isEmpty ? "" : " • 📍 \(onsiteUnit)"
-                                    let otSuffix = otHours > 0 ? " • ⏱️ OT \(otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(otHours))h" : String(format: "%.1fh", otHours))" : ""
-                                    Text(descBase + onsiteSuffix + otSuffix)
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(Color.appTextSecondary)
-                                        .lineLimit(2)
-                                }
-                                Spacer()
-                                Text(code.isEmpty ? "—" : ShiftCode.shortLabel(code))
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(badgeColor)
-                                    .cornerRadius(6)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(code.isEmpty ? Color.appSurfaceVariant : badgeColor.opacity(0.10))
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(code.isEmpty ? Color.appCardBorder : badgeColor.opacity(0.35), lineWidth: 1))
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .disabled(!rowEditable)
+                        weeklyKtvDayRow(latest: latest, dIdx: dIdx, fullDayName: fullDayNames[dIdx], labels: labels, rowEditable: rowEditable)
                     }
                 }
                 .padding(16)
@@ -995,6 +937,69 @@ public struct ShiftScheduleView: View {
                 }
             }
         }
+    }
+
+    private func weeklyKtvDayRow(latest: ShiftEntry, dIdx: Int, fullDayName: String, labels: [String], rowEditable: Bool) -> some View {
+        let shortKey = dayKeys[dIdx]
+        let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
+        let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
+        let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
+        let code = (!fullKey.isEmpty ? latest.days[fullKey] : nil)
+            ?? latest.days[shortKey]
+            ?? (!labelDate.isEmpty ? latest.days[labelDate] : nil)
+            ?? (!shortDateKey.isEmpty ? latest.days[shortDateKey] : nil)
+            ?? ""
+        let onsiteUnit: String = {
+            if !fullKey.isEmpty, let v = latest.onsiteUnits[fullKey], !v.isEmpty { return v }
+            if let v = latest.onsiteUnits[shortKey], !v.isEmpty { return v }
+            if !labelDate.isEmpty, let v = latest.onsiteUnits[labelDate], !v.isEmpty { return v }
+            return ""
+        }()
+        let em = latest.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let otHours: Double = (!em.isEmpty && !fullKey.isEmpty) ? (viewModel.approvedOtMap["\(em)|\(fullKey)"] ?? 0) : 0
+        let badgeColor = code.isEmpty ? Color.gray : shiftColor(for: code)
+        let descBase = code.isEmpty ? "Chưa xếp ca" : ShiftCode.label(code)
+        let onsiteSuffix = onsiteUnit.isEmpty ? "" : " • 📍 \(onsiteUnit)"
+        let otSuffix = otHours > 0 ? " • ⏱️ OT \(otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(otHours))h" : String(format: "%.1fh", otHours))" : ""
+        let fullDesc = descBase + onsiteSuffix + otSuffix
+
+        return Button(action: {
+            if rowEditable {
+                let title = "\(dayNames[dIdx]) (\(labelDate))"
+                self.selectedCell = (latest.employeeId, latest.employeeName, shortKey, title, code)
+                self.weeklyPreviewKtv = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    self.showingEditSheet = true
+                }
+            }
+        }) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(fullDayName) (\(labelDate))")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color.appTextPrimary)
+                    Text(fullDesc)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color.appTextSecondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Text(code.isEmpty ? "—" : ShiftCode.shortLabel(code))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(badgeColor)
+                    .cornerRadius(6)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(code.isEmpty ? Color.appSurfaceVariant : badgeColor.opacity(0.10))
+            .cornerRadius(10)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(code.isEmpty ? Color.appCardBorder : badgeColor.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled(!rowEditable)
     }
 
     private func editShiftCellSheet(cell: (employeeId: String, employeeName: String, dayKey: String, dayTitle: String, currentCode: String)) -> some View {
