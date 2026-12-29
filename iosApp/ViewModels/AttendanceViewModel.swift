@@ -44,7 +44,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
         guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/client-policy") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
-        let token = AuthViewModel.shared.idToken
+        let token = self.idToken
         if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         Task {
             if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),

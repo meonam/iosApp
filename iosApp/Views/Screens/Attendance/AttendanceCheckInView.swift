@@ -184,7 +184,7 @@ public struct AttendanceCheckInView: View {
         }
         .onAppear {
             viewModel.loadInitialData()
-            viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
+            viewModel.fetchClientPolicy(companyId: viewModel.companyId)
             isPulsing = (scenePhase == .active)
         }
         .onDisappear {
