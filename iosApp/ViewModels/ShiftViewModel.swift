@@ -960,69 +960,49 @@ public class ShiftViewModel: ObservableObject {
         isSaving = true
         errorMessage = nil
 
-        let urlStr = "\(ServerConfig.documentsBaseUrl)/companies/\(companyId)/shift_schedules/\(currentWeekId)?updateMask.fieldPaths=entries&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy&updateMask.fieldPaths=weekStart"
+        let urlStr = "\(ServerConfig.serverBaseUrl)/api/companies/\(companyId)/shifts/save"
         guard let url = URL(string: urlStr) else { isSaving = false; return }
 
         var request = URLRequest(url: url)
-        request.httpMethod = "PATCH"
+        request.httpMethod = "POST"
         if !idToken.isEmpty {
             request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var arrayValues: [[String: Any]] = []
+        var entriesJson: [[String: Any]] = []
         let shortKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         let fKeys = self.fullDateKeys
 
         for entry in entries {
-            var dayFields: [String: Any] = [:]
-            // Chỉ ghi các ngày có ca trong 7 ngày của tuần (loại bỏ triệt để key cũ bị xóa)
+            var dayFields: [String: String] = [:]
             for (dIdx, sk) in shortKeys.enumerated() {
                 let fk = fKeys.indices.contains(dIdx) ? fKeys[dIdx] : ""
                 let code = entry.days[sk] ?? (!fk.isEmpty ? entry.days[fk] : nil) ?? ""
                 if !code.isEmpty {
-                    dayFields[sk] = ["stringValue": code]
-                    if !fk.isEmpty { dayFields[fk] = ["stringValue": code] }
+                    dayFields[sk] = code
+                    if !fk.isEmpty { dayFields[fk] = code }
                 }
             }
-            let entryMap: [String: Any] = [
-                "mapValue": [
-                    "fields": [
-                        "employeeId": ["stringValue": entry.employeeId],
-                        "employeeName": ["stringValue": entry.employeeName],
-                        "employeeEmail": ["stringValue": entry.employeeEmail],
-                        "email": ["stringValue": entry.employeeEmail],
-                        "maKhuVuc": ["stringValue": entry.maKhuVuc],
-                        "donVi": ["stringValue": entry.donVi],
-                        "days": [
-                            "mapValue": [
-                                "fields": dayFields
-                            ]
-                        ],
-                        "onsiteUnits": [
-                            "mapValue": [
-                                "fields": Dictionary(uniqueKeysWithValues: entry.onsiteUnits.filter { !$0.value.isEmpty }.map { ($0.key, ["stringValue": $0.value]) })
-                            ]
-                        ]
-                    ]
-                ]
-            ]
-            arrayValues.append(entryMap)
+            let onsiteClean = entry.onsiteUnits.filter { !$0.value.isEmpty }
+            entriesJson.append([
+                "employeeId": entry.employeeId,
+                "employeeName": entry.employeeName,
+                "employeeEmail": entry.employeeEmail,
+                "email": entry.employeeEmail,
+                "maKhuVuc": entry.maKhuVuc,
+                "donVi": entry.donVi,
+                "days": dayFields,
+                "onsiteUnits": onsiteClean
+            ])
         }
 
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
         let weekStartMillis = Int64(currentMondayDate.timeIntervalSince1970 * 1000)
         let body: [String: Any] = [
-            "fields": [
-                "weekStart": ["integerValue": String(weekStartMillis)],
-                "entries": [
-                    "arrayValue": [
-                        "values": arrayValues
-                    ]
-                ],
-                "updatedAt": ["integerValue": String(now)],
-                "updatedBy": ["stringValue": user.email]
-            ]
+            "weekId": currentWeekId,
+            "weekStart": weekStartMillis,
+            "updatedBy": user.email,
+            "entries": entriesJson
         ]
 
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -1033,7 +1013,9 @@ public class ShiftViewModel: ObservableObject {
             } else {
                 var serverMsg = ""
                 if let errJson = try? JSONSerialization.jsonObject(with: respData) as? [String: Any] {
-                    if let errObj = errJson["error"] as? [String: Any], let m = errObj["message"] as? String {
+                    if let m = errJson["error"] as? String {
+                        serverMsg = m
+                    } else if let errObj = errJson["error"] as? [String: Any], let m = errObj["message"] as? String {
                         serverMsg = m
                     } else if let m = errJson["message"] as? String {
                         serverMsg = m

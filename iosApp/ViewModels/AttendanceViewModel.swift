@@ -35,6 +35,28 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var isOtCheckInWindowOpen: Bool = true
     @Published public var approvedOtUnlockTimeToday: String = ""
     @Published public var approvedOtUnlockLeadMinutes: Int = 30
+    @Published public var earlyLeaveNotice: String = "KTV vui lòng tạo yêu cầu trên PBI để BGD phê duyệt, APP IT Service & Assets hiện tại chưa được phân quyền chức năng này"
+
+    public func fetchClientPolicy(companyId: String) {
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let comp = cleanComp.isEmpty ? "SGCOOP" : cleanComp
+        guard let url = URL(string: "\(ServerConfig.serverBaseUrl)/api/companies/\(comp)/client-policy") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        let token = AuthViewModel.shared.idToken
+        if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        Task {
+            if let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+               (200...299).contains(resp.statusCode),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let notice = obj["earlyLeaveNotice"] as? String,
+               !notice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                await MainActor.run {
+                    self.earlyLeaveNotice = notice
+                }
+            }
+        }
+    }
     public struct ScheduledOnsiteTrip: Equatable {
         public let id: String
         public let tripStatus: String // EN_ROUTE_TO_ONSITE | ARRIVED_ONSITE | RETURNING_TO_HUB | RETURNED_TO_HUB

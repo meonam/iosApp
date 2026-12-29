@@ -1035,9 +1035,12 @@ public struct AttendanceCheckInView: View {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 24))
                         .foregroundColor(Color(hex: "#D97706"))
-                    Text("KTV vui lòng tạo yêu cầu trên PBI để BGD phê duyệt, APP IT Service & Assets hiện tại chưa được phân quyền chức năng này")
+                    Text(viewModel.earlyLeaveNotice)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(Color.appTextPrimary)
+                }
+                .onAppear {
+                    viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
                 }
                 .padding(14)
                 .background(Color(hex: "#FEF3C7"))
@@ -1529,9 +1532,12 @@ public struct AttendanceCheckInView: View {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 24))
                         .foregroundColor(Color(hex: "#D97706"))
-                    Text("KTV vui lòng tạo yêu cầu trên PBI để BGD phê duyệt, APP IT Service & Assets hiện tại chưa được phân quyền chức năng này")
+                    Text(viewModel.earlyLeaveNotice)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(Color.appTextPrimary)
+                }
+                .onAppear {
+                    viewModel.fetchClientPolicy(companyId: authViewModel.currentUser?.companyId ?? "SGCOOP")
                 }
                 .padding(14)
                 .background(Color(hex: "#FEF3C7"))
