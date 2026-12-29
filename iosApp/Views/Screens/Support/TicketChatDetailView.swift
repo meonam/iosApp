@@ -2723,6 +2723,26 @@ public struct TicketChatDetailView: View {
                 .padding(.bottom, 4)
             }
 
+            if liveTicket.source.uppercased() == "EMAIL" || liveTicket.externalSenderId.contains("@") {
+                let targetMail = !liveTicket.externalSenderId.isEmpty ? liveTicket.externalSenderId : (!liveTicket.creatorEmail.isEmpty ? liveTicket.creatorEmail : "người yêu cầu")
+                HStack(spacing: 6) {
+                    Image(systemName: "envelope.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: "0284C7"))
+                    Text("Phản hồi Email hai chiều: Tin nhắn sẽ tự động gửi Email về \(targetMail).")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Color(hex: "075985"))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color(hex: "F0F9FF"))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "BAE6FD"), lineWidth: 1))
+                .cornerRadius(8)
+                .padding(.bottom, 4)
+            }
+
             // Thanh nhập liệu chính (tách thành View con độc lập để gõ chữ KHÔNG bao giờ re-render toàn bộ danh sách tin nhắn!)
             IsolatedChatInputRowView(
                 hasPendingAttachments: !pendingAttachments.isEmpty,
