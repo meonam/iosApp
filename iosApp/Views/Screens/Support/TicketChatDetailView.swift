@@ -2723,8 +2723,8 @@ public struct TicketChatDetailView: View {
                 .padding(.bottom, 4)
             }
 
-            if liveTicket.source.uppercased() == "EMAIL" || liveTicket.externalSenderId.contains("@") {
-                let targetMail = !liveTicket.externalSenderId.isEmpty ? liveTicket.externalSenderId : (!liveTicket.creatorEmail.isEmpty ? liveTicket.creatorEmail : "người yêu cầu")
+            if currentTicket.source.uppercased() == "EMAIL" || currentTicket.externalSenderId.contains("@") {
+                let targetMail = !currentTicket.externalSenderId.isEmpty ? currentTicket.externalSenderId : (!currentTicket.creatorEmail.isEmpty ? currentTicket.creatorEmail : "người yêu cầu")
                 HStack(spacing: 6) {
                     Image(systemName: "envelope.fill")
                         .font(.system(size: 11))
