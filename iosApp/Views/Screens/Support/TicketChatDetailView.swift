@@ -889,14 +889,14 @@ public struct TicketChatDetailView: View {
                 // (Khi có thanh SLA, mức ưu tiên đã được hiển thị trên thanh SLA để tránh trùng lặp 2 mục)
                 if isTicketDone || currentTicket.slaTargetMinutes <= 0 {
                     Button(action: {
-                        if !isTicketDone && isAdminOrHelpDesk {
+                        if !isTicketDone && (isAdminOrHelpDesk || viewModel.user.isClusterLeader) {
                             showChangePriorityDialog = true
                         }
                     }) {
                         HStack(spacing: 3) {
                             Text(priorityLabel(currentTicket.priority))
                                 .font(.system(size: 9.5, weight: .bold))
-                            if !isTicketDone && isAdminOrHelpDesk {
+                            if !isTicketDone && (isAdminOrHelpDesk || viewModel.user.isClusterLeader) {
                                 Image(systemName: "pencil")
                                     .font(.system(size: 8))
                             }
@@ -1084,7 +1084,7 @@ public struct TicketChatDetailView: View {
             isPaused: isTicketDone || activeFullScreen != nil || activeSheet != nil,
             priorityText: priorityLabel(currentTicket.priority),
             priorityBg: priorityColor(currentTicket.priority),
-            canChangePriority: !isTicketDone && isAdminOrHelpDesk,
+            canChangePriority: !isTicketDone && (isAdminOrHelpDesk || viewModel.user.isClusterLeader),
             onTapPriority: { showChangePriorityDialog = true }
         )
     }
