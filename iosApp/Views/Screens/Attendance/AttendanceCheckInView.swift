@@ -1267,7 +1267,7 @@ public struct AttendanceCheckInView: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(viewModel.onsiteReturnedToday ? Color(hex: "#10B981") : Color(hex: "#14B8A6"))
                     .lineLimit(1)
-                Text(viewModel.onsiteReturnedToday ? "Đã mở lại điều phối ticket tự động" : "Tạm ngưng nhận ticket tự động • Bấm khi về Hub")
+                Text(viewModel.onsiteReturnedToday ? "Đã xong ca Onsite • Nhận điều phối tự động bình thường" : "Tự động mở nhận ticket khi GPS xác nhận tới điểm Onsite")
                     .font(.system(size: 9.5))
                     .foregroundColor(Color.appTextSecondary)
                     .lineLimit(1)

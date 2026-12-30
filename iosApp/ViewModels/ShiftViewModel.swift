@@ -138,6 +138,7 @@ public class ShiftViewModel: ObservableObject {
         Task {
             var map: [String: Double] = [:]
             var monthlyMap: [String: Double] = [:]
+            var seenReqIds = Set<String>()
             var canOt = false
             for m in months {
                 guard let mEnc = m.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
@@ -162,6 +163,11 @@ public class ShiftViewModel: ObservableObject {
                     for r in requests {
                         let st = (r["status"] as? String ?? "").uppercased()
                         guard st == "APPROVED" else { continue }
+                        let rid = (r["id"] as? String ?? r["docId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !rid.isEmpty {
+                            if seenReqIds.contains(rid) { continue }
+                            seenReqIds.insert(rid)
+                        }
                         let entries = r["entries"] as? [[String: Any]] ?? []
                         for e in entries {
                             let em = (e["email"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
