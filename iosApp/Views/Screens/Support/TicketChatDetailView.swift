@@ -78,6 +78,8 @@ public struct TicketChatDetailView: View {
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
     @State private var showPauseSlaDialog: Bool = false
+    @State private var showRequestPauseSlaAlert: Bool = false
+    @State private var requestPauseSlaText: String = ""
     @State private var isHeaderExpanded: Bool = false
     @State private var showNotifLogPanel: Bool = false
     @State private var overviewCollapsed: Bool = false
@@ -609,6 +611,18 @@ public struct TicketChatDetailView: View {
             }
             Button("Hủy", role: .cancel) {}
         }
+        .alert("⏳ Xin tạm ngưng đồng hồ SLA", isPresented: $showRequestPauseSlaAlert) {
+            TextField("Lý do (VD: Đang tìm nguyên nhân lỗi...)", text: $requestPauseSlaText)
+            Button("Gửi yêu cầu") {
+                let reason = requestPauseSlaText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !reason.isEmpty {
+                    viewModel.requestPauseTicketSla(ticketId: currentTicket.id, reason: reason)
+                }
+            }
+            Button("Hủy", role: .cancel) {}
+        } message: {
+            Text("Gửi thông báo ngay tới HelpDesk & Admin xem xét duyệt tạm ngưng SLA cho phiếu này.")
+        }
         .onReceive(WebRtcCallManager.shared.$isCallPresented) { presented in
             if !presented, case .callView = activeFullScreen {
                 activeFullScreen = nil
@@ -1137,18 +1151,94 @@ public struct TicketChatDetailView: View {
                 .background(Color(hex: "#EDE9FE"))
                 .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#C4B5FD")), alignment: .bottom)
             } else if isAdminOrHelpDesk {
+                if currentTicket.slaPauseRequested {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("⏳ \(currentTicket.slaPauseRequestedBy.isEmpty ? "KTV/Chuyên viên" : currentTicket.slaPauseRequestedBy) xin tạm ngưng SLA")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Color(hex: "#92400E"))
+                            Text(currentTicket.slaPauseRequestReason.isEmpty ? "Đang tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(Color(hex: "#B45309"))
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Button(action: {
+                            let r = currentTicket.slaPauseRequestReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason
+                            viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: r)
+                        }) {
+                            Text("✅ Duyệt")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(Color(hex: "#059669"))
+                                .cornerRadius(7)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        Button(action: {
+                            viewModel.rejectPauseTicketSla(ticketId: currentTicket.id)
+                        }) {
+                            Text("❌")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#DC2626"))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
+                                .background(Color.white)
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color(hex: "#FEF3C7"))
+                    .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#F59E0B")), alignment: .bottom)
+                } else {
+                    HStack {
+                        Button(action: { showPauseSlaDialog = true }) {
+                            Text("⏸️ Tạm ngưng SLA (KTV/L2 báo tìm nguyên nhân)")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#5B21B6"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color(hex: "#F5F3FF"))
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#C4B5FD"), lineWidth: 1))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 3)
+                }
+            } else if !isTicketCreator && !["NHANVIEN", "NHAN_VIEN", "STAFF", "USER", "EMPLOYEE"].contains(viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) {
                 HStack {
-                    Button(action: { showPauseSlaDialog = true }) {
-                        Text("⏸️ Tạm ngưng SLA (KTV/L2 báo tìm nguyên nhân)")
+                    if currentTicket.slaPauseRequested {
+                        Text("⏳ Đã gửi xin tạm ngưng SLA (Chờ HD duyệt)")
                             .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#5B21B6"))
+                            .foregroundColor(Color(hex: "#92400E"))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Color(hex: "#F5F3FF"))
+                            .background(Color(hex: "#FEF3C7"))
                             .cornerRadius(7)
-                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#C4B5FD"), lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#F59E0B"), lineWidth: 1))
+                    } else {
+                        Button(action: {
+                            requestPauseSlaText = ""
+                            showRequestPauseSlaAlert = true
+                        }) {
+                            Text("⏳ Xin tạm ngưng SLA")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#B45309"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color(hex: "#FFFBEB"))
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#F59E0B"), lineWidth: 1))
+                        }
+                        .buttonStyle(PlainButtonStyle())
                     }
-                    .buttonStyle(PlainButtonStyle())
                     Spacer()
                 }
                 .padding(.horizontal, 12)

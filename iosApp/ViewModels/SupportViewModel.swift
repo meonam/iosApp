@@ -1794,6 +1794,9 @@ public class SupportViewModel: ObservableObject {
                     slaPausedTotalMs: DatabaseHelper.getInt64(fields["slaPausedTotalMs"] as? [String: Any]),
                     slaPauseReason: DatabaseHelper.getString(fields["slaPauseReason"] as? [String: Any]),
                     slaPausedBy: DatabaseHelper.getString(fields["slaPausedBy"] as? [String: Any]),
+                    slaPauseRequested: DatabaseHelper.getBool(fields["slaPauseRequested"] as? [String: Any]),
+                    slaPauseRequestedBy: DatabaseHelper.getString(fields["slaPauseRequestedBy"] as? [String: Any]),
+                    slaPauseRequestReason: DatabaseHelper.getString(fields["slaPauseRequestReason"] as? [String: Any]),
                     reopenedAt: DatabaseHelper.getInt64(fields["reopenedAt"] as? [String: Any]),
                     reopenedByEmail: DatabaseHelper.getString(fields["reopenedByEmail"] as? [String: Any]),
                     reopenedByName: DatabaseHelper.getString(fields["reopenedByName"] as? [String: Any]),
@@ -4955,6 +4958,14 @@ public class SupportViewModel: ObservableObject {
                 await MainActor.run { completion?(false, "Lỗi kết nối máy chủ") }
             }
         }
+    }
+
+    public func requestPauseTicketSla(ticketId: String, reason: String, completion: ((Bool, String?) -> Void)? = nil) {
+        performTicketActionApi(ticketId: ticketId, action: "REQUEST_PAUSE_SLA", note: reason, completion: completion)
+    }
+
+    public func rejectPauseTicketSla(ticketId: String, reason: String = "", completion: ((Bool, String?) -> Void)? = nil) {
+        performTicketActionApi(ticketId: ticketId, action: "REJECT_PAUSE_SLA", note: reason, completion: completion)
     }
 }
 

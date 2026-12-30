@@ -295,6 +295,9 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var slaPausedTotalMs: Int64
     public var slaPauseReason: String
     public var slaPausedBy: String
+    public var slaPauseRequested: Bool
+    public var slaPauseRequestedBy: String
+    public var slaPauseRequestReason: String
     public var reopenedAt: Int64
     public var reopenedByEmail: String
     public var reopenedByName: String
@@ -412,6 +415,9 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         slaPausedTotalMs: Int64 = 0,
         slaPauseReason: String = "",
         slaPausedBy: String = "",
+        slaPauseRequested: Bool = false,
+        slaPauseRequestedBy: String = "",
+        slaPauseRequestReason: String = "",
         reopenedAt: Int64 = 0,
         reopenedByEmail: String = "",
         reopenedByName: String = "",
@@ -528,6 +534,9 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.slaPausedTotalMs = slaPausedTotalMs
         self.slaPauseReason = slaPauseReason
         self.slaPausedBy = slaPausedBy
+        self.slaPauseRequested = slaPauseRequested
+        self.slaPauseRequestedBy = slaPauseRequestedBy
+        self.slaPauseRequestReason = slaPauseRequestReason
         self.reopenedAt = reopenedAt
         self.reopenedByEmail = reopenedByEmail
         self.reopenedByName = reopenedByName
