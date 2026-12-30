@@ -132,7 +132,7 @@ public struct TicketChatDetailView: View {
             viewerRoleUp.contains("MANAGER")
     }
 
-    // Gom tất cả ảnh & tệp đính kèm về 1 nơi duy nhất ở phía trên (Stage 1 & Stage 2 & Hội thoại đã lọc nội bộ IT)
+    // Thẻ đính kèm đầu phiếu chỉ giữ tệp & ảnh của yêu cầu / Email gốc; ảnh hiện trường & tệp trao đổi hiển thị trực tiếp ngay dưới từng tin nhắn trong khung chat.
     private var allUnifiedAttachments: [AttachmentItem] {
         var list: [AttachmentItem] = []
         var seenUrls = Set<String>()
@@ -146,22 +146,6 @@ public struct TicketChatDetailView: View {
         for imgUrl in currentTicket.getLegitimateImages() {
             if !imgUrl.isEmpty && seenUrls.insert(imgUrl).inserted {
                 list.append(AttachmentItem(id: imgUrl, name: "Ảnh sự cố ban đầu", url: imgUrl, type: "image"))
-            }
-        }
-
-        for msg in viewModel.messages {
-            if msg.isInternal && !canViewInternalMessages { continue }
-            for att in msg.attachments {
-                if !att.url.isEmpty && !currentTicket.isSignatureUrl(att.url, fileName: att.name) && seenUrls.insert(att.url).inserted {
-                    list.append(att)
-                }
-            }
-            let trimmed = msg.message.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isImg = (trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://")) &&
-                (trimmed.contains("/uploads/") || trimmed.contains("firebasestorage") ||
-                 trimmed.hasSuffix(".jpg") || trimmed.hasSuffix(".jpeg") || trimmed.hasSuffix(".png") || trimmed.hasSuffix(".webp"))
-            if isImg && !currentTicket.isSignatureUrl(trimmed) && seenUrls.insert(trimmed).inserted {
-                list.append(AttachmentItem(id: trimmed, name: "Ảnh từ tin nhắn", url: trimmed, type: "image", uploadedAt: msg.timestamp))
             }
         }
 
@@ -1835,8 +1819,8 @@ public struct TicketChatDetailView: View {
         }
 
         let sysNotifMessages = displayMessages.filter { isSysNotifMsg($0) }
-        // Ẩn mặc định các dòng thông báo hệ thống lặp lại trong khung chat (đã gom gọn trong thanh Nhật ký phía trên), giữ tin nhắn trao đổi & thẻ cuộc gọi
-        let humanChatMessages = displayMessages.filter { $0.messageType.uppercased() == "CALL_LOG" || !isSysNotifMsg($0) }
+        // Ẩn mặc định các dòng thông báo hệ thống lặp lại trong khung chat (đã gom gọn trong thanh Nhật ký phía trên), nhưng LUÔN giữ tin nhắn có ảnh hiện trường / tệp đính kèm & thẻ cuộc gọi
+        let humanChatMessages = displayMessages.filter { $0.messageType.uppercased() == "CALL_LOG" || !$0.attachments.isEmpty || !isSysNotifMsg($0) }
         let visibleDisplayMessages = chatFilterOnlySystem ? sysNotifMessages : humanChatMessages
         let humanChatCount = humanChatMessages.count
 
@@ -2305,7 +2289,7 @@ public struct TicketChatDetailView: View {
             callLogBubbleView(msg)
         } else {
         let isEmailReplyMsg = msg.id.hasPrefix("msg_em_") || msg.senderName.contains("(Email)") || msg.senderName.contains("qua Email)")
-        let isSystem = msg.isSystemMessage || (
+        let isSystem = msg.attachments.isEmpty && (msg.isSystemMessage || (
             !isEmailReplyMsg && (
                 msg.senderEmail.lowercased() == "system" ||
                 msg.senderEmail.lowercased().starts(with: "system") ||
@@ -2315,7 +2299,7 @@ public struct TicketChatDetailView: View {
                 msg.senderName.contains("🤖") ||
                 isSystemSupportMessage(msg.text)
             )
-        )
+        ))
 
         if isSystem {
             systemEventPillView(
@@ -2465,21 +2449,100 @@ public struct TicketChatDetailView: View {
                             .foregroundColor(Color.gray)
                     }
 
-                    // Huy hiệu thông báo tệp đính kèm gọn gàng (xem tập trung tại 1 nơi bên trên)
+                    // Hiển thị trực tiếp thumbnail ảnh hiện trường / ảnh đính kèm & tệp tin ngay dưới tin nhắn giống Zalo
                     if !msg.attachments.isEmpty {
-                        HStack(spacing: 4) {
-                            Image(systemName: "paperclip")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(hex: "#1D4ED8"))
-                            Text("Đã đính kèm \(msg.attachments.count) tệp (xem tại mục tệp đính kèm bên trên)")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(Color(hex: "#1D4ED8"))
+                        let validAtts = msg.attachments.filter { !$0.url.isEmpty && !currentTicket.isSignatureUrl($0.url, fileName: $0.name) }
+                        let isImgAtt: (AttachmentItem) -> Bool = { att in
+                            let t = att.type.lowercased()
+                            let n = att.name.lowercased()
+                            let u = (att.url.components(separatedBy: "?").first ?? att.url).lowercased()
+                            return t == "image" || [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"].contains(where: { n.hasSuffix($0) || u.hasSuffix($0) })
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color(hex: "#EFF6FF"))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#BFDBFE"), lineWidth: 0.5))
+                        let imgAtts = validAtts.filter(isImgAtt)
+                        let fileAtts = validAtts.filter { !isImgAtt($0) }
+
+                        if !imgAtts.isEmpty {
+                            if imgAtts.count == 1, let singleImg = imgAtts.first, let url = URL(string: singleImg.url) {
+                                Button(action: { selectedPreviewImageUrl = singleImg.url }) {
+                                    AsyncImage(url: url) { phase in
+                                        switch phase {
+                                        case .empty:
+                                            Rectangle().fill(Color.gray.opacity(0.18)).frame(width: 190, height: 145)
+                                        case .success(let image):
+                                            image.resizable().scaledToFill().frame(width: 190, height: 145).clipped()
+                                        case .failure:
+                                            Image(systemName: "photo").frame(width: 190, height: 145).background(Color.gray.opacity(0.1))
+                                        @unknown default:
+                                            EmptyView()
+                                        }
+                                    }
+                                    .cornerRadius(10)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "#CBD5E1"), lineWidth: 1))
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            } else {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(imgAtts) { att in
+                                            if let url = URL(string: att.url) {
+                                                Button(action: { selectedPreviewImageUrl = att.url }) {
+                                                    AsyncImage(url: url) { phase in
+                                                        switch phase {
+                                                        case .empty:
+                                                            Rectangle().fill(Color.gray.opacity(0.18)).frame(width: 86, height: 86)
+                                                        case .success(let image):
+                                                            image.resizable().scaledToFill().frame(width: 86, height: 86).clipped()
+                                                        case .failure:
+                                                            Image(systemName: "photo").frame(width: 86, height: 86).background(Color.gray.opacity(0.1))
+                                                        @unknown default:
+                                                            EmptyView()
+                                                        }
+                                                    }
+                                                    .cornerRadius(8)
+                                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#CBD5E1"), lineWidth: 1))
+                                                }
+                                                .buttonStyle(PlainButtonStyle())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !fileAtts.isEmpty {
+                            VStack(alignment: isRightSide ? .trailing : .leading, spacing: 4) {
+                                ForEach(fileAtts) { att in
+                                    let scanUp = att.scanStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                                    let isInfected = scanUp == "INFECTED"
+                                    let docKind = iosDetectDocKind(url: att.url, name: att.name)
+                                    let canPreviewDoc = !isInfected && docKind != "other" && !att.url.isEmpty
+                                    Button(action: {
+                                        guard !isInfected else { return }
+                                        if canPreviewDoc {
+                                            activeFullScreen = .previewDoc(PreviewDocTarget(url: att.url, name: att.name))
+                                        } else if let url = URL(string: att.url) {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }) {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: documentIconName(att.type))
+                                                .font(.system(size: 12))
+                                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                            Text(att.name)
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundColor(Color(hex: "#1D4ED8"))
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(Color(hex: "#EFF6FF"))
+                                        .cornerRadius(7)
+                                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#BFDBFE"), lineWidth: 0.75))
+                                    }
+                                    .buttonStyle(PlainButtonStyle())
+                                }
+                            }
+                        }
                     }
                 }
 
