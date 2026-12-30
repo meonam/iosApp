@@ -59,11 +59,11 @@ public struct DeviceListView: View {
     }
 
     private var isTechnician: Bool {
-        viewModel.user.isTechnician
+        viewModel.user.isTechnician || viewModel.user.isClusterLeader
     }
 
     private var isUnitStaff: Bool {
-        viewModel.user.isStaff && !isDeptDeviceManager
+        viewModel.user.isStaff && !isDeptDeviceManager && !isTechnician
     }
 
     private var isManager: Bool {
@@ -71,7 +71,7 @@ public struct DeviceListView: View {
     }
 
     private var canAddDevice: Bool {
-        isAdmin || isDeptManager || isDeptStaff || isUnitStaff
+        isAdmin || isDeptManager || isDeptStaff || isTechnician || isUnitStaff
     }
 
     private var canBatchAction: Bool {
@@ -775,7 +775,7 @@ public struct DeviceListView: View {
         let canQuickStatusThis = !isBorrowedByMe && !isOnLoan && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
         // Phương án 2: Nhân viên đơn vị được phép bấm Cho mượn tạm thiết bị Phòng ban cấp tại đơn vị mình
         let canLoanOnlyThis = isUnitStaff && !isUnitSelfPurchased && !isBorrowedByMe && !isOnLoan && !isLiquidated
-        let canEditInfoThis = !isBorrowedByMe && (canFullEdit || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
+        let canEditInfoThis = !isBorrowedByMe && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
 
         return VStack(alignment: .leading, spacing: 8) {
             // HÀNG 1: Tên thiết bị (trái) & Nút thao tác (phải)
