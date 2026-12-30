@@ -31,6 +31,7 @@ public struct ShiftScheduleView: View {
     @State private var didInitLeaderCluster: Bool = false
     @State private var pendingOnsiteBaseCode: String? = nil
     @State private var onsiteUnitSearchQuery: String = ""
+    @State private var scheduleViewMode: String = "CARD" // "CARD" (Thẻ 7 ngày) | "TABLE" (Bảng cố định cột trái)
 
     struct DaySelectionItem: Identifiable, Hashable {
         let key: String
@@ -441,7 +442,7 @@ public struct ShiftScheduleView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
                             .font(.system(size: 12, weight: .bold))
-                        Text("+ Thêm KTV")
+                        Text("Thêm KTV")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundColor(.white)
@@ -456,7 +457,7 @@ public struct ShiftScheduleView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 12))
-                        Text("⚡ Gán ca nhanh")
+                        Text("Gán ca nhanh")
                             .font(.system(size: 11.5, weight: .bold))
                     }
                     .foregroundColor(.white)
@@ -666,167 +667,388 @@ public struct ShiftScheduleView: View {
             return a.employeeName.localizedCaseInsensitiveCompare(b.employeeName) == .orderedAscending
         }
         let labels = viewModel.shortDateLabels
+        let todayKeyStr: String = {
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            return df.string(from: Date())
+        }()
 
-        return ScrollView([.horizontal, .vertical]) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // HEADER ROW
-                HStack(spacing: 0) {
-                    headerCell("MNV", width: 72)
-                    headerCell("Tên KTV", width: 145)
-                    headerCell("Cụm", width: 85)
+        return VStack(spacing: 0) {
+            // Thanh chuyển nhanh 2 chế độ xem: Thẻ 7 ngày (không cần vuốt ngang) ↔ Bảng cố định cột trái
+            HStack(spacing: 6) {
+                Text("Hiển thị:")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Color.appTextSecondary)
 
-                    ForEach(0..<dayKeys.count, id: \.self) { idx in
-                        let dateStr = labels.indices.contains(idx) ? labels[idx] : ""
-                        headerCell("\(dayNames[idx])\n\(dateStr)", width: 68)
+                Button(action: { withAnimation(.easeInOut(duration: 0.15)) { scheduleViewMode = "CARD" } }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "rectangle.grid.1x2.fill")
+                            .font(.system(size: 10.5))
+                        Text("Thẻ 7 ngày")
+                            .font(.system(size: 11, weight: .bold))
                     }
-
-                    if viewModel.canEditShift {
-                        headerCell("Xóa", width: 44)
-                    }
+                    .foregroundColor(scheduleViewMode == "CARD" ? .white : Color.appSecondaryDarkBlue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(scheduleViewMode == "CARD" ? Color.appHeaderDarkNavy : Color.appSurface)
+                    .cornerRadius(7)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.appHeaderDarkNavy.opacity(0.35), lineWidth: 0.8))
                 }
-                .background(Color.appHeaderDarkNavy)
+                .buttonStyle(PlainButtonStyle())
 
-                // DATA ROWS
-                if entries.isEmpty {
-                    Text("Chưa có nhân viên nào trong danh sách. Nhấn '+ Thêm KTV' hoặc 'Đồng Bộ KTV' để bắt đầu.")
-                        .font(.system(size: 13))
-                        .foregroundColor(.gray)
-                        .padding(24)
-                } else {
-                    ForEach(Array(entries.enumerated()), id: \.element.employeeId) { idx, entry in
-                        let myEmailLow = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        let entryEmailLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        let isSelf = (!myEmailLow.isEmpty && !entryEmailLow.isEmpty && entryEmailLow == myEmailLow) ||
-                                     (entryEmailLow.isEmpty && !myEmailLow.isEmpty && entry.employeeId.lowercased() == myEmailLow) ||
-                                     (entryEmailLow.isEmpty && !viewModel.user.fullName.isEmpty && entry.employeeName.lowercased() == viewModel.user.fullName.lowercased())
-                        let rowBg = isSelf ? Color.dynamic(light: "#FFF9C4", dark: "#3E381E") : (idx % 2 == 0 ? Color.appSurface : Color.appSurfaceVariant)
+                Button(action: { withAnimation(.easeInOut(duration: 0.15)) { scheduleViewMode = "TABLE" } }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "tablecells.fill")
+                            .font(.system(size: 10.5))
+                        Text("Bảng cố định")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(scheduleViewMode == "TABLE" ? .white : Color.appSecondaryDarkBlue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(scheduleViewMode == "TABLE" ? Color.appHeaderDarkNavy : Color.appSurface)
+                    .cornerRadius(7)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.appHeaderDarkNavy.opacity(0.35), lineWidth: 0.8))
+                }
+                .buttonStyle(PlainButtonStyle())
 
-                        HStack(spacing: 0) {
-                            // MNV
-                            Text(entry.employeeId)
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(Color.appTextPrimary)
-                                .frame(width: 72, height: 46, alignment: .center)
-                                .border(Color.appCardBorder, width: 0.5)
+                Spacer()
 
-                            // Tên KTV (kèm biểu tượng 👑 cho Trưởng cụm & lũy kế OT tháng)
+                Text("\(entries.count) KTV")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(Color.appTextSecondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.appSurfaceVariant)
+            .overlay(Divider(), alignment: .bottom)
+
+            if entries.isEmpty {
+                Spacer()
+                Text("Chưa có nhân viên nào trong danh sách. Nhấn 'Thêm KTV' hoặc 'Đồng Bộ KTV' để bắt đầu.")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+                Spacer()
+            } else if scheduleViewMode == "CARD" {
+                // CHẾ ĐỘ 1: THẺ KTV 7 NGÀY (KHÔNG CẦN VUỐT NGANG, CHẠM TRỰC TIẾP TỪNG NGÀY)
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 8) {
+                        ForEach(Array(entries.enumerated()), id: \.element.employeeId) { _, entry in
+                            let myEmailLow = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            let entryEmailLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            let isSelf = (!myEmailLow.isEmpty && !entryEmailLow.isEmpty && entryEmailLow == myEmailLow) ||
+                                         (entryEmailLow.isEmpty && !myEmailLow.isEmpty && entry.employeeId.lowercased() == myEmailLow) ||
+                                         (entryEmailLow.isEmpty && !viewModel.user.fullName.isEmpty && entry.employeeName.lowercased() == viewModel.user.fullName.lowercased())
                             let rawKvUp = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                             let parentKv = parentClusterOf(rawKvUp)
-                            let emLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                            let isLeaderRow = !rawKvUp.isEmpty && !emLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == emLow
-                            let monthOtHrs = viewModel.monthlyOtHoursByEmail[emLow] ?? 0
-                            Button(action: { weeklyPreviewKtv = entry }) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 2) {
+                            let isLeaderRow = !rawKvUp.isEmpty && !entryEmailLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == entryEmailLow
+                            let monthOtHrs = viewModel.monthlyOtHoursByEmail[entryEmailLow] ?? 0
+                            let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(entry)
+
+                            VStack(alignment: .leading, spacing: 7) {
+                                // Hàng đầu thẻ: Tên KTV + MNV + Cụm + OT + nút Xóa
+                                HStack(alignment: .center, spacing: 6) {
+                                    Button(action: { weeklyPreviewKtv = entry }) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 4) {
+                                                Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
+                                                    .font(.system(size: 13.5, weight: .bold))
+                                                    .foregroundColor(Color(hex: "#002A8F"))
+                                                    .lineLimit(1)
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 9.5, weight: .bold))
+                                                    .foregroundColor(.gray)
+                                            }
+                                            HStack(spacing: 5) {
+                                                Text("MNV: \(entry.employeeId)")
+                                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                                    .foregroundColor(Color.appTextSecondary)
+                                                Text(entry.maKhuVuc.isEmpty ? "Chưa gán" : "Cụm \(entry.maKhuVuc)")
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .foregroundColor(entry.maKhuVuc.isEmpty ? .gray : Color.appSecondaryDarkBlue)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1.5)
+                                                    .background(entry.maKhuVuc.isEmpty ? Color.appSurfaceVariant : Color.dynamic(light: "#E0F2FE", dark: "#1E3A8A"))
+                                                    .cornerRadius(4)
+                                                if monthOtHrs > 0 {
+                                                    let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0
+                                                        ? "\(Int(monthOtHrs))h"
+                                                        : String(format: "%.1fh", monthOtHrs)
+                                                    Text("⏱️ OT \(otLbl)")
+                                                        .font(.system(size: 9.5, weight: .bold))
+                                                        .foregroundColor(monthOtHrs >= 32 ? Color(hex: "#BE123C") : Color(hex: "#7C3AED"))
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 1.5)
+                                                        .background(monthOtHrs >= 32 ? Color(hex: "#FFE4E6") : Color(hex: "#F3E8FF"))
+                                                        .cornerRadius(4)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(PlainButtonStyle())
+
+                                    Spacer(minLength: 4)
+
+                                    if viewModel.canEditShift && rowEditable {
+                                        Button(action: { self.ktvToDelete = entry }) {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 12.5))
+                                                .foregroundColor(Color(hex: "#EF4444"))
+                                                .frame(width: 28, height: 28)
+                                                .background(Color(hex: "#FEE2E2").opacity(0.6))
+                                                .cornerRadius(6)
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                    }
+                                }
+
+                                // 7 ô ngày T2 -> CN chia đều 100% chiều ngang
+                                HStack(spacing: 4) {
+                                    ForEach(0..<dayKeys.count, id: \.self) { dIdx in
+                                        let shortKey = dayKeys[dIdx]
+                                        let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
+                                        let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
+                                        let fullLabelDate = viewModel.dateLabels.indices.contains(dIdx) ? viewModel.dateLabels[dIdx] : ""
+                                        let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
+                                        let isToday = !fullKey.isEmpty && fullKey == todayKeyStr
+
+                                        let code = (!fullKey.isEmpty ? entry.days[fullKey] : nil)
+                                            ?? entry.days[shortKey]
+                                            ?? (!labelDate.isEmpty ? entry.days[labelDate] : nil)
+                                            ?? (!fullLabelDate.isEmpty ? entry.days[fullLabelDate] : nil)
+                                            ?? (!shortDateKey.isEmpty ? entry.days[shortDateKey] : nil)
+                                            ?? ""
+                                        let otHours: Double = (!entryEmailLow.isEmpty && !fullKey.isEmpty)
+                                            ? (viewModel.approvedOtMap["\(entryEmailLow)|\(fullKey)"] ?? 0)
+                                            : 0
+                                        let onsiteUnit: String = {
+                                            if !fullKey.isEmpty, let v = entry.onsiteUnits[fullKey], !v.isEmpty { return v }
+                                            if let v = entry.onsiteUnits[shortKey], !v.isEmpty { return v }
+                                            if !labelDate.isEmpty, let v = entry.onsiteUnits[labelDate], !v.isEmpty { return v }
+                                            return ""
+                                        }()
+                                        let shortDayNum = labelDate.components(separatedBy: "/").first ?? labelDate
+
+                                        Button(action: {
+                                            if rowEditable {
+                                                let title = "\(dayNames[dIdx]) (\(labelDate))"
+                                                self.selectedCell = (entry.employeeId, entry.employeeName, shortKey, title, code)
+                                                self.showingEditSheet = true
+                                            }
+                                        }) {
+                                            VStack(spacing: 2) {
+                                                Text(dayNames[dIdx])
+                                                    .font(.system(size: 10, weight: .bold))
+                                                    .foregroundColor(isToday ? Color.appPrimaryPink : (dIdx >= 5 ? Color(hex: "#B45309") : Color.appTextSecondary))
+                                                Text(shortDayNum)
+                                                    .font(.system(size: 9, weight: .medium))
+                                                    .foregroundColor(isToday ? Color.appPrimaryPink : Color.gray)
+                                                if code.isEmpty {
+                                                    Text("-")
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                        .foregroundColor(Color(hex: "#94A3B8"))
+                                                        .frame(height: 20)
+                                                } else {
+                                                    Text(ShiftCode.shortLabel(code))
+                                                        .font(.system(size: 10.5, weight: .black))
+                                                        .foregroundColor(.white)
+                                                        .lineLimit(1)
+                                                        .minimumScaleFactor(0.75)
+                                                        .frame(maxWidth: .infinity)
+                                                        .frame(height: 20)
+                                                        .padding(.horizontal, 2)
+                                                        .background(shiftColor(for: code))
+                                                        .cornerRadius(5)
+                                                }
+                                                if otHours > 0 {
+                                                    let otStr = otHours.truncatingRemainder(dividingBy: 1) == 0 ? "+\(Int(otHours))h" : String(format: "+%.1fh", otHours)
+                                                    Text(otStr)
+                                                        .font(.system(size: 8.5, weight: .bold))
+                                                        .foregroundColor(Color(hex: "#7C3AED"))
+                                                        .lineLimit(1)
+                                                } else if !onsiteUnit.isEmpty {
+                                                    Circle()
+                                                        .fill(Color(hex: "#D97706"))
+                                                        .frame(width: 5, height: 5)
+                                                }
+                                            }
+                                            .padding(.vertical, 5)
+                                            .padding(.horizontal, 2)
+                                            .frame(maxWidth: .infinity)
+                                            .background(isToday ? Color.appPrimaryPink.opacity(0.08) : Color.appSurfaceVariant.opacity(0.55))
+                                            .cornerRadius(7)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 7)
+                                                    .stroke(isToday ? Color.appPrimaryPink : Color.appCardBorder.opacity(0.7), lineWidth: isToday ? 1.2 : 0.6)
+                                            )
+                                        }
+                                        .buttonStyle(PlainButtonStyle())
+                                    }
+                                }
+                            }
+                            .padding(10)
+                            .background(isSelf ? Color.dynamic(light: "#FFFBEB", dark: "#3E381E") : Color.appSurface)
+                            .cornerRadius(11)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11)
+                                    .stroke(isSelf ? Color(hex: "#F59E0B") : Color.appCardBorder, lineWidth: isSelf ? 1.2 : 0.8)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                }
+            } else {
+                // CHẾ ĐỘ 2: BẢNG CỐ ĐỊNH CỘT TRÁI (FREEZE PANES — TÊN KTV + MNV + CỤM LUÔN ĐỨNG YÊN KHI VUỐT T2..CN)
+                let leftColWidth: CGFloat = 142
+                let dayColWidth: CGFloat = 58
+                let rowHeight: CGFloat = 50
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    HStack(alignment: .top, spacing: 0) {
+                        // CỘT TRÁI CỐ ĐỊNH (KHÔNG CUỘN NGANG)
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            headerCell("KTV / MNV", width: leftColWidth)
+                                .background(Color.appHeaderDarkNavy)
+
+                            ForEach(Array(entries.enumerated()), id: \.element.employeeId) { idx, entry in
+                                let myEmailLow = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let entryEmailLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                let isSelf = (!myEmailLow.isEmpty && !entryEmailLow.isEmpty && entryEmailLow == myEmailLow) ||
+                                             (entryEmailLow.isEmpty && !myEmailLow.isEmpty && entry.employeeId.lowercased() == myEmailLow) ||
+                                             (entryEmailLow.isEmpty && !viewModel.user.fullName.isEmpty && entry.employeeName.lowercased() == viewModel.user.fullName.lowercased())
+                                let rowBg = isSelf ? Color.dynamic(light: "#FFF9C4", dark: "#3E381E") : (idx % 2 == 0 ? Color.appSurface : Color.appSurfaceVariant)
+                                let rawKvUp = entry.maKhuVuc.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                                let parentKv = parentClusterOf(rawKvUp)
+                                let isLeaderRow = !rawKvUp.isEmpty && !entryEmailLow.isEmpty && viewModel.parentLeaderByCluster[parentKv] == entryEmailLow
+                                let monthOtHrs = viewModel.monthlyOtHoursByEmail[entryEmailLow] ?? 0
+
+                                Button(action: { weeklyPreviewKtv = entry }) {
+                                    VStack(alignment: .leading, spacing: 2) {
                                         Text(isLeaderRow ? "👑 \(entry.employeeName)" : entry.employeeName)
-                                            .font(.system(size: 12, weight: isLeaderRow ? .bold : .semibold))
+                                            .font(.system(size: 11.5, weight: .bold))
                                             .foregroundColor(Color(hex: "#002A8F"))
                                             .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(.gray)
-                                    }
-                                    if monthOtHrs > 0 {
-                                        let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0
-                                            ? "\(Int(monthOtHrs))h"
-                                            : String(format: "%.1fh", monthOtHrs)
-                                        Text("⏱️ OT \(otLbl)/40h")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(monthOtHrs >= 32 ? Color(hex: "#BE123C") : (monthOtHrs >= 16 ? Color(hex: "#B45309") : Color(hex: "#7C3AED")))
-                                            .padding(.horizontal, 4)
-                                            .padding(.vertical, 1)
-                                            .background(monthOtHrs >= 32 ? Color(hex: "#FFE4E6") : (monthOtHrs >= 16 ? Color(hex: "#FEF3C7") : Color(hex: "#F3E8FF")))
-                                            .cornerRadius(3)
-                                    }
-                                }
-                                .frame(width: 145, height: 46, alignment: .leading)
-                                .padding(.horizontal, 6)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            .border(Color.appCardBorder, width: 0.5)
-
-                            // Cụm / Khu vực
-                            BoxView(width: 85, height: 46) {
-                                Text(entry.maKhuVuc.isEmpty ? "Chưa gán" : "Cụm \(entry.maKhuVuc)")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(entry.maKhuVuc.isEmpty ? .gray : Color.appSecondaryDarkBlue)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(entry.maKhuVuc.isEmpty ? Color.appSurfaceVariant : Color.dynamic(light: "#E0F2FE", dark: "#1E3A8A"))
-                                    .cornerRadius(4)
-                            }
-                            .border(Color.appCardBorder, width: 0.5)
-
-                            // 7 Ngày trong tuần
-                            ForEach(0..<dayKeys.count, id: \.self) { dIdx in
-                                let shortKey = dayKeys[dIdx]
-                                let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
-                                let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
-                                let fullLabelDate = viewModel.dateLabels.indices.contains(dIdx) ? viewModel.dateLabels[dIdx] : ""
-                                let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
-
-                                let code = (!fullKey.isEmpty ? entry.days[fullKey] : nil)
-                                    ?? entry.days[shortKey]
-                                    ?? (!labelDate.isEmpty ? entry.days[labelDate] : nil)
-                                    ?? (!fullLabelDate.isEmpty ? entry.days[fullLabelDate] : nil)
-                                    ?? (!shortDateKey.isEmpty ? entry.days[shortDateKey] : nil)
-                                    ?? ""
-
-                                let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(entry)
-                                let otHours: Double = {
-                                    let em = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                    if !em.isEmpty && !fullKey.isEmpty {
-                                        return viewModel.approvedOtMap["\(em)|\(fullKey)"] ?? 0
-                                    }
-                                    return 0
-                                }()
-                                let onsiteUnit: String = {
-                                    if !fullKey.isEmpty, let v = entry.onsiteUnits[fullKey], !v.isEmpty { return v }
-                                    if let v = entry.onsiteUnits[shortKey], !v.isEmpty { return v }
-                                    if !labelDate.isEmpty, let v = entry.onsiteUnits[labelDate], !v.isEmpty { return v }
-                                    return ""
-                                }()
-                                shiftCell(
-                                    code: code,
-                                    otHours: otHours,
-                                    onsiteUnit: onsiteUnit,
-                                    width: 68,
-                                    height: 46,
-                                    isEditable: rowEditable
-                                ) {
-                                    if rowEditable {
-                                        let title = "\(dayNames[dIdx]) (\(labelDate))"
-                                        self.selectedCell = (entry.employeeId, entry.employeeName, shortKey, title, code)
-                                        self.showingEditSheet = true
-                                    }
-                                }
-                                .border(Color.appCardBorder, width: 0.5)
-                            }
-
-                            // Nút xóa (trong phạm vi quản lý)
-                            if viewModel.canEditShift {
-                                let rowCanDel = viewModel.canEditEntry(entry)
-                                BoxView(width: 44, height: 46) {
-                                    if rowCanDel {
-                                        Button(action: {
-                                            self.ktvToDelete = entry
-                                        }) {
-                                            Image(systemName: "trash")
-                                                .font(.system(size: 13))
-                                                .foregroundColor(Color(hex: "#EF4444"))
+                                        HStack(spacing: 4) {
+                                            Text("\(entry.employeeId) • \(entry.maKhuVuc.isEmpty ? "—" : entry.maKhuVuc)")
+                                                .font(.system(size: 9.5, weight: .medium))
+                                                .foregroundColor(Color.appTextSecondary)
+                                                .lineLimit(1)
+                                            if monthOtHrs > 0 {
+                                                let otLbl = monthOtHrs.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(monthOtHrs))h" : String(format: "%.1fh", monthOtHrs)
+                                                Text("OT \(otLbl)")
+                                                    .font(.system(size: 8.5, weight: .bold))
+                                                    .foregroundColor(Color(hex: "#7C3AED"))
+                                            }
                                         }
-                                    } else {
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 11))
-                                            .foregroundColor(Color.gray.opacity(0.4))
                                     }
+                                    .padding(.horizontal, 7)
+                                    .frame(width: leftColWidth, height: rowHeight, alignment: .leading)
+                                    .background(rowBg)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(PlainButtonStyle())
                                 .border(Color.appCardBorder, width: 0.5)
                             }
                         }
-                        .background(rowBg)
+                        .overlay(
+                            Rectangle()
+                                .fill(Color.appHeaderDarkNavy.opacity(0.25))
+                                .frame(width: 1.5),
+                            alignment: .trailing
+                        )
+
+                        // PHẦN PHẢI VUỐT NGANG (7 NGÀY T2..CN + XÓA)
+                        ScrollView(.horizontal, showsIndicators: true) {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                HStack(spacing: 0) {
+                                    ForEach(0..<dayKeys.count, id: \.self) { idx in
+                                        let dateStr = labels.indices.contains(idx) ? labels[idx] : ""
+                                        let fullKey = viewModel.fullDateKeys.indices.contains(idx) ? viewModel.fullDateKeys[idx] : ""
+                                        let isToday = !fullKey.isEmpty && fullKey == todayKeyStr
+                                        headerCell("\(dayNames[idx])\n\(dateStr)", width: dayColWidth)
+                                            .background(isToday ? Color.appPrimaryPink : Color.appHeaderDarkNavy)
+                                    }
+                                    if viewModel.canEditShift {
+                                        headerCell("Xóa", width: 42)
+                                            .background(Color.appHeaderDarkNavy)
+                                    }
+                                }
+
+                                ForEach(Array(entries.enumerated()), id: \.element.employeeId) { idx, entry in
+                                    let myEmailLow = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    let entryEmailLow = entry.employeeEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                    let isSelf = (!myEmailLow.isEmpty && !entryEmailLow.isEmpty && entryEmailLow == myEmailLow) ||
+                                                 (entryEmailLow.isEmpty && !myEmailLow.isEmpty && entry.employeeId.lowercased() == myEmailLow) ||
+                                                 (entryEmailLow.isEmpty && !viewModel.user.fullName.isEmpty && entry.employeeName.lowercased() == viewModel.user.fullName.lowercased())
+                                    let rowBg = isSelf ? Color.dynamic(light: "#FFF9C4", dark: "#3E381E") : (idx % 2 == 0 ? Color.appSurface : Color.appSurfaceVariant)
+
+                                    HStack(spacing: 0) {
+                                        ForEach(0..<dayKeys.count, id: \.self) { dIdx in
+                                            let shortKey = dayKeys[dIdx]
+                                            let fullKey = viewModel.fullDateKeys.indices.contains(dIdx) ? viewModel.fullDateKeys[dIdx] : ""
+                                            let labelDate = labels.indices.contains(dIdx) ? labels[dIdx] : ""
+                                            let fullLabelDate = viewModel.dateLabels.indices.contains(dIdx) ? viewModel.dateLabels[dIdx] : ""
+                                            let shortDateKey = labelDate.replacingOccurrences(of: "/", with: "-")
+
+                                            let code = (!fullKey.isEmpty ? entry.days[fullKey] : nil)
+                                                ?? entry.days[shortKey]
+                                                ?? (!labelDate.isEmpty ? entry.days[labelDate] : nil)
+                                                ?? (!fullLabelDate.isEmpty ? entry.days[fullLabelDate] : nil)
+                                                ?? (!shortDateKey.isEmpty ? entry.days[shortDateKey] : nil)
+                                                ?? ""
+
+                                            let rowEditable = viewModel.canEditShift && viewModel.canEditEntry(entry)
+                                            let otHours: Double = (!entryEmailLow.isEmpty && !fullKey.isEmpty)
+                                                ? (viewModel.approvedOtMap["\(entryEmailLow)|\(fullKey)"] ?? 0)
+                                                : 0
+                                            let onsiteUnit: String = {
+                                                if !fullKey.isEmpty, let v = entry.onsiteUnits[fullKey], !v.isEmpty { return v }
+                                                if let v = entry.onsiteUnits[shortKey], !v.isEmpty { return v }
+                                                if !labelDate.isEmpty, let v = entry.onsiteUnits[labelDate], !v.isEmpty { return v }
+                                                return ""
+                                            }()
+                                            shiftCell(
+                                                code: code,
+                                                otHours: otHours,
+                                                onsiteUnit: onsiteUnit,
+                                                width: dayColWidth,
+                                                height: rowHeight,
+                                                isEditable: rowEditable
+                                            ) {
+                                                if rowEditable {
+                                                    let title = "\(dayNames[dIdx]) (\(labelDate))"
+                                                    self.selectedCell = (entry.employeeId, entry.employeeName, shortKey, title, code)
+                                                    self.showingEditSheet = true
+                                                }
+                                            }
+                                            .border(Color.appCardBorder, width: 0.5)
+                                        }
+
+                                        if viewModel.canEditShift {
+                                            let rowCanDel = viewModel.canEditEntry(entry)
+                                            BoxView(width: 42, height: rowHeight) {
+                                                if rowCanDel {
+                                                    Button(action: { self.ktvToDelete = entry }) {
+                                                        Image(systemName: "trash")
+                                                            .font(.system(size: 13))
+                                                            .foregroundColor(Color(hex: "#EF4444"))
+                                                    }
+                                                } else {
+                                                    Image(systemName: "lock.fill")
+                                                        .font(.system(size: 11))
+                                                        .foregroundColor(Color.gray.opacity(0.4))
+                                                }
+                                            }
+                                            .border(Color.appCardBorder, width: 0.5)
+                                        }
+                                    }
+                                    .background(rowBg)
+                                }
+                            }
+                        }
                     }
                 }
             }
