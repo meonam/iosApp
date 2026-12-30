@@ -585,9 +585,16 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     public func stopAlert(ticketId: String? = nil) {
-        if let tid = ticketId, let cur = activeAlertTicketId, cur != tid {
-            // Không phải ticket đang cảnh báo
+        let shouldStopActive: Bool
+        if let tid = ticketId {
+            let cleanTid = tid.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cur = (activeAlertTicketId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            shouldStopActive = !cur.isEmpty && cur == cleanTid
         } else {
+            shouldStopActive = true
+        }
+
+        if shouldStopActive {
             activeAlertTicketId = nil
             activeAlertType = nil
             alertTask?.cancel()
