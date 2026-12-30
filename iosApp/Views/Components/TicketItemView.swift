@@ -199,6 +199,13 @@ public struct TicketItemView: View {
                 isDark ? Color(hex: "#065F46") : Color(hex: "#A7F3D0"),
                 isDark ? Color(hex: "#6EE7B7") : Color(hex: "#047857")
             )
+        } else if ticket.slaPaused && isOpen && !isResolved {
+            return (
+                "⏸️ Tạm ngưng SLA",
+                isDark ? Color(hex: "#3B0764") : Color(hex: "#EDE9FE"),
+                isDark ? Color(hex: "#7E22CE") : Color(hex: "#C4B5FD"),
+                isDark ? Color(hex: "#DDD6FE") : Color(hex: "#5B21B6")
+            )
         } else if isAssigned {
             return (
                 "Đang xử lý",

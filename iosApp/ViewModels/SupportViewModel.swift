@@ -386,6 +386,7 @@ public class SupportViewModel: ObservableObject {
         let zaloCount: Int
         let deptCount: Int
         let returnedCount: Int
+        let slaPausedCount: Int
     }
 
     private var derivedCache: DerivedTicketCache? = nil
@@ -1108,6 +1109,7 @@ public class SupportViewModel: ObservableObject {
         var zaloCnt = 0
         var deptCnt = 0
         var retCnt = 0
+        var slaPausedCnt = 0
         var channelList: [SupportTicket] = []
         channelList.reserveCapacity(statusList.count)
 
@@ -1115,14 +1117,17 @@ public class SupportViewModel: ObservableObject {
             let isEm = isEmailTicket(t)
             let isZa = isZaloTicket(t)
             let isAp = !isEm && !isZa
+            let isPausedActive = t.slaPaused && t.isOpen && t.status.uppercased() != "RESOLVED"
 
             if isAp { appCnt += 1 }
             if isEm { emailCnt += 1 }
             if isZa { zaloCnt += 1 }
             if t.isReturnedToHelpdesk { retCnt += 1 }
+            if isPausedActive { slaPausedCnt += 1 }
 
             let keep: Bool
             switch filterSource {
+            case "SLA_PAUSED": keep = isPausedActive
             case "RETURNED": keep = t.isReturnedToHelpdesk
             case "APP": keep = isAp
             case "ZALO": keep = isZa
@@ -1161,7 +1166,8 @@ public class SupportViewModel: ObservableObject {
             emailCount: emailCnt,
             zaloCount: zaloCnt,
             deptCount: deptCnt,
-            returnedCount: retCnt
+            returnedCount: retCnt,
+            slaPausedCount: slaPausedCnt
         )
         derivedCache = built
         return built
@@ -1203,6 +1209,7 @@ public class SupportViewModel: ObservableObject {
     public var zaloCount: Int { resolveDerivedCache().zaloCount }
     public var deptCount: Int { resolveDerivedCache().deptCount }
     public var returnedCount: Int { resolveDerivedCache().returnedCount }
+    public var slaPausedCount: Int { resolveDerivedCache().slaPausedCount }
 
     // MARK: - FILTERED TICKETS BY STATUS, CHANNEL & SEARCH
     public var filteredTickets: [SupportTicket] { resolveDerivedCache().filtered }

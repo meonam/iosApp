@@ -139,7 +139,7 @@ public struct SystemNotificationsView: View {
         // TUYỆT ĐỐI KHÔNG hiển thị lệnh điều phối hoặc thông báo ticket trong Thông báo hệ thống
         let notifType = notif.type.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let notifTitle = notif.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if notifType == "SLA_PAUSE_REQUEST" {
+        if notifType == "SLA_PAUSE_REQUEST" || notifType == "SLA_PAUSE_REMINDER" {
             let cleanRole = userRole.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let adminUser = isAdmin || cleanRole == "admin" || cleanRole == "superadmin"
             let helpDeskUser = isHelpDesk || cleanRole == "helpdesk" || cleanRole == "it"
@@ -547,7 +547,8 @@ public struct SystemNotificationsView: View {
         )
         .onTapGesture {
             markAsRead(notif.id)
-            if notif.type.uppercased() == "SLA_PAUSE_REQUEST" && !notif.ticketId.isEmpty && (isAdmin || isHelpDesk) {
+            let tUp = notif.type.uppercased()
+            if (tUp == "SLA_PAUSE_REQUEST" || tUp == "SLA_PAUSE_REMINDER") && !notif.ticketId.isEmpty && (isAdmin || isHelpDesk) {
                 onBack()
                 NotificationCenter.default.post(
                     name: Notification.Name("QLTB_NavigateToTicket"),

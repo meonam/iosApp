@@ -408,6 +408,28 @@ public struct SupportHubView: View {
                         )
                     }
 
+                    // Phiếu đang Tạm ngưng SLA
+                    if viewModel.slaPausedCount > 0 || viewModel.filterSource == "SLA_PAUSED" {
+                        let isPausedSelected = viewModel.filterSource == "SLA_PAUSED"
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.filterSource = isPausedSelected ? "ALL" : "SLA_PAUSED"
+                            }
+                        }) {
+                            Text("⏸️ Tạm ngưng (\(viewModel.slaPausedCount))")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(isPausedSelected ? .white : Color(hex: "#5B21B6"))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(isPausedSelected ? Color(hex: "#5B21B6") : Color(hex: "#EDE9FE"))
+                                .cornerRadius(16)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16)
+                                        .stroke(Color(hex: "#C4B5FD"), lineWidth: 1)
+                                )
+                        }
+                    }
+
                     // Phiếu bị L2 / Trưởng cụm trả về HelpDesk (nhấp nháy nhắc HelpDesk khi còn phiếu trả về)
                     if isHelpDeskOrAdmin && (viewModel.returnedCount > 0 || viewModel.filterSource == "RETURNED") {
                         let isRetSelected = viewModel.filterSource == "RETURNED"
