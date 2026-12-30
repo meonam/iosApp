@@ -1178,7 +1178,7 @@ public struct AttendanceCheckInView: View {
                     return String(format: "✏️ QL đã điều chỉnh: %.1f km%@", trip?.distanceKm ?? 0, r)
                 }
                 let capPrefix = (trip?.outboundExceededCap == true) ? "⚠️ Trần +20% • " : ""
-                return "\(capPrefix)Bấm 'Về Hub' nếu quay lại Hub (tính 2 chiều)"
+                return "\(capPrefix)Tự động kích hoạt chiều về Hub khi hết ca hoặc rời điểm"
             case "RETURNING_TO_HUB": return String(format: "Chiều về %.1f km • Tự chốt 2 chiều khi vào Hub", trip?.returnRawKm ?? 0)
             case "RETURNED_TO_HUB":
                 if trip?.isManuallyAdjusted == true {
@@ -1209,7 +1209,7 @@ public struct AttendanceCheckInView: View {
                     .lineLimit(2)
             }
             Spacer(minLength: 4)
-            if status != "RETURNED_TO_HUB" {
+            if status != "RETURNED_TO_HUB" && status != "ARRIVED_ONSITE" {
                 HStack(spacing: 5) {
                     if trip != nil && (status == "EN_ROUTE_TO_ONSITE" || status == "RETURNING_TO_HUB") {
                         Button(action: { viewModel.showOnsiteNavMap = true }) {
@@ -1224,7 +1224,6 @@ public struct AttendanceCheckInView: View {
                     Button(action: {
                         switch status {
                         case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
-                        case "ARRIVED_ONSITE": viewModel.startReturnFromOnsiteToHub()
                         case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
                         default: viewModel.startOnsiteTrip()
                         }
@@ -2914,7 +2913,7 @@ private struct OnsiteNavigationMapSheet: View {
                         Text(
                             isReturnedHub ? String(format: "Đã chốt 2 chiều: Đi %.2f + Về %.2f = %.2f km.", trip?.outboundLockedKm ?? 0, trip?.returnLockedKm ?? 0, trip?.distanceKm ?? 0) :
                             (isWithinArrival ? "Bạn đã vào trong bán kính \(Int(arrivalRadiusM))m! Có thể xác nhận tới nơi ngay." :
-                            (isArrivedOnsite ? String(format: "Đã chốt lượt đi (%.2f km). Khi chuẩn bị về Hub hãy bấm nút bên dưới TRƯỚC KHI LÊN XE!", trip?.outboundLockedKm ?? 0) :
+                            (isArrivedOnsite ? String(format: "Đã chốt lượt đi (%.2f km). Hệ thống sẽ tự động kích hoạt đo lượt về Hub khi hết ca hoặc rời điểm Onsite.", trip?.outboundLockedKm ?? 0) :
                             "Hệ thống đang tự ghi vệt GPS thực tế liên tục cả khi chuyển sang Google/Apple Maps dẫn đường."))
                         )
                         .font(.system(size: 11.5))
@@ -2943,16 +2942,12 @@ private struct OnsiteNavigationMapSheet: View {
                     }
 
                     Button(action: {
-                        if isReturnedHub {
+                        if isReturnedHub || isArrivedOnsite {
                             viewModel.showOnsiteNavMap = false
                             return
                         }
                         switch status {
                         case "EN_ROUTE_TO_ONSITE": viewModel.arriveOnsiteTrip()
-                        case "ARRIVED_ONSITE":
-                            lastRouteFetchCoord = nil
-                            liveTrail = []
-                            viewModel.startReturnFromOnsiteToHub()
                         case "RETURNING_TO_HUB": viewModel.confirmArrivedHubFromOnsite()
                         default: viewModel.startOnsiteTrip()
                         }
@@ -2966,7 +2961,7 @@ private struct OnsiteNavigationMapSheet: View {
                                     return "📍 Đã đến đơn vị (còn \(dStr))"
                                 }
                                 return "📍 Xác nhận Đã đến đơn vị"
-                            case "ARRIVED_ONSITE": return "🏠 Bắt đầu quay về Hub (Đo GPS chiều về)"
+                            case "ARRIVED_ONSITE": return "✅ Đang trực tại điểm • Đóng bản đồ"
                             case "RETURNING_TO_HUB":
                                 if isWithinArrival { return "✓ Xác nhận Đã về tới Hub" }
                                 if remainMeters > 0 {
