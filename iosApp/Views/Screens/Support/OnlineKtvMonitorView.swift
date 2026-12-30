@@ -959,7 +959,7 @@ public struct OnlineKtvMonitorView: View {
 
                     ForEach(clusters, id: \.self) { cl in
                         chipButton(
-                            title: cl,
+                            title: formatClusterOrTeamLabel(cl),
                             isSelected: selectedCluster == cl,
                             onTap: {
                                 selectedCluster = cl
@@ -980,13 +980,14 @@ public struct OnlineKtvMonitorView: View {
                             .foregroundColor(Color(hex: "#0E7490"))
 
                         chipButton(
-                            title: "Tất cả \(selectedCluster)",
+                            title: "Tất cả \(formatClusterOrTeamLabel(selectedCluster))",
                             isSelected: selectedSubCluster == "TẤT CẢ",
                             onTap: { selectedSubCluster = "TẤT CẢ" }
                         )
 
                         ForEach(subs, id: \.code) { sub in
-                            let lbl = sub.isLeader ? "👑 Trưởng cụm (\(sub.code)) (\(sub.count))" : "\(sub.code) (\(sub.count))"
+                            let subLabel = formatClusterOrTeamLabel(sub.code)
+                            let lbl = sub.isLeader ? "👑 Trưởng cụm (\(subLabel)) (\(sub.count))" : "\(subLabel) (\(sub.count))"
                             chipButton(
                                 title: lbl,
                                 isSelected: selectedSubCluster == sub.code,
@@ -1369,6 +1370,74 @@ public struct OnlineKtvMonitorView: View {
     }
 
     // MARK: - HELPER METHODS FOR STATUS & SHIFT
+    private func formatClusterOrTeamLabel(_ raw: String) -> String {
+        let up = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let map: [String: String] = [
+            "TO": "Tổ Chuyên viên",
+            "TO_HA_TANG_BAO_MAT": "Tổ Hạ tầng & Bảo mật",
+            "TO_KY_THUAT_UNG_DUNG": "Tổ Kỹ thuật Ứng dụng",
+            "TO_NEN_TANG_DU_LIEU": "Tổ Nền tảng Dữ liệu",
+            "TO_PHAN_TICH_NGHIEP_VU": "Tổ Phân tích Nghiệp vụ",
+            "TO_RND_CONG_NGHE": "Tổ R&D Công nghệ"
+        ]
+        if let mapped = map[up] { return mapped }
+        if up.hasPrefix("TO_") {
+            let clean = String(up.dropFirst(3)).replacingOccurrences(of: "_", with: " ").capitalized
+            return "Tổ \(clean)"
+        }
+        return raw
+    }
+
+    private func parseHmToMinutes(_ hm: String, fallback: Int) -> Int {
+        let parts = hm.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        if parts.count >= 2, let h = Int(parts[0]), let m = Int(parts[1]) {
+            return h * 60 + m
+        }
+        return fallback
+    }
+
+    private func computeShiftPhase(for code: String) -> String {
+        let up = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if up.isEmpty { return "NONE" }
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let nowMins = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        let s1 = supportVM.shiftHours["shift1"] ?? ("07:30", "15:30")
+        let s2 = supportVM.shiftHours["shift2"] ?? ("13:30", "21:30")
+        let hc = supportVM.shiftHours["hc"] ?? ("08:00", "17:00")
+        let night = supportVM.shiftHours["night"] ?? ("22:00", "06:00")
+
+        let startM: Int
+        let endM: Int
+        switch up {
+        case "S", "SL", "S-LE", "S-LỄ":
+            startM = parseHmToMinutes(s1.inTime, fallback: 7 * 60 + 30)
+            endM = parseHmToMinutes(s1.outTime, fallback: 15 * 60 + 30)
+        case "C", "CL", "C-LE", "C-LỄ":
+            startM = parseHmToMinutes(s2.inTime, fallback: 13 * 60 + 30)
+            endM = parseHmToMinutes(s2.outTime, fallback: 21 * 60 + 30)
+        case "T7":
+            startM = 7 * 60 + 30
+            endM = 11 * 60 + 30
+        case "TR", "T":
+            startM = parseHmToMinutes(night.inTime, fallback: 22 * 60)
+            endM = parseHmToMinutes(night.outTime, fallback: 6 * 60)
+        case "HC", "HCL", "HC-LE", "HC-LỄ", "CT", "H", "HOP":
+            startM = parseHmToMinutes(hc.inTime, fallback: 8 * 60)
+            endM = parseHmToMinutes(hc.outTime, fallback: 17 * 60)
+        default:
+            return "ACTIVE"
+        }
+
+        if endM > startM {
+            if nowMins < startM { return "BEFORE" }
+            if nowMins > endM { return "ENDED" }
+            return "ACTIVE"
+        } else {
+            if nowMins >= startM || nowMins <= endM { return "ACTIVE" }
+            return nowMins < 12 * 60 ? "ENDED" : "BEFORE"
+        }
+    }
+
     private func getStatusInfo(for tech: KtvOnlineLocation) -> (label: String, bg: Color, fg: Color, dot: Color) {
         if tech.isScheduledOff && tech.isOnline {
             return ("⭐ TĂNG CƯỜNG", Color(hex: "#FEF3C7"), Color(hex: "#B45309"), Color(hex: "#F59E0B"))
@@ -1377,6 +1446,12 @@ public struct OnlineKtvMonitorView: View {
         } else if tech.isOnline {
             return ("ONLINE", Color(hex: "#DCFCE7"), Color(hex: "#166534"), Color(hex: "#10B981"))
         } else if !tech.todayShiftCode.isEmpty {
+            let phase = computeShiftPhase(for: tech.todayShiftCode)
+            if phase == "ENDED" {
+                return ("⏰ HẾT CA", Color(hex: "#F1F5F9"), Color(hex: "#475569"), Color(hex: "#94A3B8"))
+            } else if phase == "BEFORE" {
+                return ("🕒 CHƯA VÀO CA", Color(hex: "#F1F5F9"), Color(hex: "#475569"), Color(hex: "#94A3B8"))
+            }
             return ("🔴 VẮNG CA", Color(hex: "#FEE2E2"), Color(hex: "#B91C1C"), Color(hex: "#DC2626"))
         } else {
             return ("OFFLINE", Color(hex: "#F1F5F9"), Color(hex: "#64748B"), Color(hex: "#94A3B8"))
