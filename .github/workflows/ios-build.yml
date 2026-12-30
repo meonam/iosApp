@@ -14,16 +14,21 @@ permissions:
 jobs:
   build-ios:
     name: Build, Sign & Upload iOS (.ipa -> TestFlight)
-    runs-on: macos-15-intel
+    runs-on: xcode-27
 
     steps:
       - name: 1. Tải mã nguồn dự án (Checkout Code)
         uses: actions/checkout@v4
 
-      - name: 2. Kiểm tra & chọn phiên bản Xcode mới nhất (iOS 26+ SDK)
+      - name: 2. Kiểm tra & chọn phiên bản Xcode mới nhất (iOS 27+ SDK)
         run: |
+          sw_vers || true
           ls -d /Applications/Xcode*.app || true
-          BEST_XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          BEST_XCODE=$(for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            ver=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist" 2>/dev/null || echo "0")
+            echo "$ver $app"
+          done | sort -V | tail -n 1 | awk '{$1=""; sub(/^ /,""); print}')
           if [ -n "$BEST_XCODE" ]; then
             echo "Selecting Xcode: $BEST_XCODE"
             sudo xcode-select -s "$BEST_XCODE/Contents/Developer"

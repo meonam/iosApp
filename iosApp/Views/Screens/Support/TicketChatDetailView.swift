@@ -668,7 +668,8 @@ public struct TicketChatDetailView: View {
                     currentTicket.isSpecialistAssigned
                 let isRemoteMethod = currentTicket.handlingMethod.uppercased() == "REMOTE"
                 let hasActiveTrip = currentTicket.tracking?.status == "EN_ROUTE" || currentTicket.tracking?.status == "ARRIVED"
-                if !isSpecOrDept && !isRemoteMethod && currentTicket.hasAssignee && (!isClosed || hasActiveTrip) {
+                let canViewHistoryOnClosed = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isManager || viewModel.user.isClusterLeader || viewModel.user.isTechnician || isAssignedTech
+                if !isSpecOrDept && !isRemoteMethod && currentTicket.hasAssignee && (!isClosed || (hasActiveTrip && canViewHistoryOnClosed)) {
                     Button(action: { activeSheet = .liveTracking }) {
                         Image(systemName: "bicycle")
                             .font(.system(size: 14, weight: .bold))

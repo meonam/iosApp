@@ -309,7 +309,7 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
         if context.coordinator.lastFitBoundsTrigger != fitBoundsTrigger {
             context.coordinator.lastFitBoundsTrigger = fitBoundsTrigger
             if !annotationsToAdd.isEmpty {
-                uiView.showAnnotations(annotationsToAdd, animated: true)
+                fitAnnotationsSafe(uiView, annotations: annotationsToAdd, animated: true)
             }
         }
 
@@ -318,8 +318,8 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
             context.coordinator.lastZoomTrigger = zoomTrigger
             var region = uiView.region
             if diff > 0 {
-                region.span.latitudeDelta /= 2.0
-                region.span.longitudeDelta /= 2.0
+                region.span.latitudeDelta = max(region.span.latitudeDelta / 2.0, 0.0012)
+                region.span.longitudeDelta = max(region.span.longitudeDelta / 2.0, 0.0012)
             } else if diff < 0 {
                 region.span.latitudeDelta = min(region.span.latitudeDelta * 2.0, 180.0)
                 region.span.longitudeDelta = min(region.span.longitudeDelta * 2.0, 180.0)
@@ -327,16 +327,30 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
             uiView.setRegion(region, animated: true)
         }
 
-        // Lần đầu mở: Tự động fit bounds
+        // Lần đầu mở: Tự động fit bounds (khung nhìn tối thiểu ~600m + lề 45% tránh zoom quá sát 17m che kín tile Google Maps)
         if !context.coordinator.hasInitializedBounds && !annotationsToAdd.isEmpty {
             context.coordinator.hasInitializedBounds = true
-            if annotationsToAdd.count == 1, let single = annotationsToAdd.first {
-                let region = MKCoordinateRegion(center: single.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000)
-                uiView.setRegion(region, animated: false)
-            } else {
-                uiView.showAnnotations(annotationsToAdd, animated: false)
-            }
+            fitAnnotationsSafe(uiView, annotations: annotationsToAdd, animated: false)
         }
+    }
+
+    private func fitAnnotationsSafe(_ mapView: MKMapView, annotations: [MKAnnotation], animated: Bool) {
+        let validCoords = annotations.map { $0.coordinate }.filter { $0.latitude != 0 && $0.longitude != 0 }
+        guard !validCoords.isEmpty else { return }
+        if validCoords.count == 1, let single = validCoords.first {
+            let region = MKCoordinateRegion(center: single, latitudinalMeters: 900, longitudinalMeters: 900)
+            mapView.setRegion(region, animated: animated)
+            return
+        }
+        let minLat = validCoords.map { $0.latitude }.min()!
+        let maxLat = validCoords.map { $0.latitude }.max()!
+        let minLng = validCoords.map { $0.longitude }.min()!
+        let maxLng = validCoords.map { $0.longitude }.max()!
+        let center = CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2.0, longitude: (minLng + maxLng) / 2.0)
+        let latDelta = max((maxLat - minLat) * 1.45, 0.0055)
+        let lngDelta = max((maxLng - minLng) * 1.45, 0.0055)
+        let region = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lngDelta))
+        mapView.setRegion(region, animated: animated)
     }
 
     class Coordinator: NSObject, MKMapViewDelegate {
@@ -1602,8 +1616,9 @@ public struct LiveTrackingMapView: View {
 
     // MARK: - ADMIN ACTIONS
     private var adminActionButtons: some View {
-        VStack(spacing: 8) {
-            if isEnRoute || isArrived {
+        let isTicketClosed = ["CLOSED", "RESOLVED", "COMPLETED", "CANCELED", "CANCELLED", "REJECTED"].contains(currentTicket.status.uppercased())
+        return VStack(spacing: 8) {
+            if !isTicketClosed && (isEnRoute || isArrived) {
                 Button(action: { showCancelConfirmDialog = true }) {
                     HStack(spacing: 6) {
                         Image(systemName: "xmark.octagon.fill")
