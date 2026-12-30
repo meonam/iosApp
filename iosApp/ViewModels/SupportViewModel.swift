@@ -1114,13 +1114,11 @@ public class SupportViewModel: ObservableObject {
         for t in statusList {
             let isEm = isEmailTicket(t)
             let isZa = isZaloTicket(t)
-            let isDep = !isEm && !isZa && isDeptTicket(t)
-            let isAp = !isEm && !isZa && !isDep
+            let isAp = !isEm && !isZa
 
             if isAp { appCnt += 1 }
             if isEm { emailCnt += 1 }
             if isZa { zaloCnt += 1 }
-            if isDep { deptCnt += 1 }
             if t.isReturnedToHelpdesk { retCnt += 1 }
 
             let keep: Bool
@@ -1129,7 +1127,6 @@ public class SupportViewModel: ObservableObject {
             case "APP": keep = isAp
             case "ZALO": keep = isZa
             case "EMAIL": keep = isEm
-            case "DEPARTMENT": keep = isDep
             default: keep = true
             }
             if keep { channelList.append(t) }

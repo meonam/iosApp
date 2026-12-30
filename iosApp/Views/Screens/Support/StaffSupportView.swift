@@ -82,16 +82,14 @@ public struct StaffSupportView: View {
             if filterStatus == "OPEN" && isClosed { return false }
             if filterStatus == "CLOSED" && !isClosed { return false }
 
-            // Channel filter
+            // Channel filter (gộp Phòng ban vào App)
             let isEm = ticket.source.uppercased() == "EMAIL" || ticket.externalSenderId.contains("@")
             let isZa = ticket.source.uppercased() == "ZALO" || ticket.externalChannelName.localizedCaseInsensitiveContains("zalo")
-            let isDept = !isEm && !isZa && supportVM.isDeptTicket(ticket)
-            let isAp = !isEm && !isZa && !isDept
+            let isAp = !isEm && !isZa
 
             if selectedChannel == "APP" && !isAp { return false }
             if selectedChannel == "ZALO" && !isZa { return false }
             if selectedChannel == "EMAIL" && !isEm { return false }
-            if selectedChannel == "DEPARTMENT" && !isDept { return false }
 
             // Search query
             if !searchQuery.isEmpty {
@@ -298,31 +296,26 @@ public struct StaffSupportView: View {
     private var channelFilterChips: some View {
         let isEm = { (t: SupportTicket) in t.source.uppercased() == "EMAIL" || t.externalSenderId.contains("@") }
         let isZa = { (t: SupportTicket) in t.source.uppercased() == "ZALO" || t.externalChannelName.localizedCaseInsensitiveContains("zalo") }
-        let isDept = { (t: SupportTicket) in !isEm(t) && !isZa(t) && supportVM.isDeptTicket(t) }
-        let isAp = { (t: SupportTicket) in !isEm(t) && !isZa(t) && !isDept(t) }
+        let isAp = { (t: SupportTicket) in !isEm(t) && !isZa(t) }
 
         let activeTickets = myScopedTickets
         let appCount = activeTickets.filter { isAp($0) }.count
         let zaloCount = activeTickets.filter { isZa($0) }.count
         let emailCount = activeTickets.filter { isEm($0) }.count
-        let deptCount = activeTickets.filter { isDept($0) }.count
-        let nonZeroCount = (appCount > 0 ? 1 : 0) + (zaloCount > 0 ? 1 : 0) + (emailCount > 0 ? 1 : 0) + (deptCount > 0 ? 1 : 0)
+        let nonZeroCount = (appCount > 0 ? 1 : 0) + (zaloCount > 0 ? 1 : 0) + (emailCount > 0 ? 1 : 0)
 
         if nonZeroCount > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     channelChip(title: "Tất cả (\(activeTickets.count))", tag: "ALL")
                     if appCount > 0 || selectedChannel == "APP" {
-                        channelChip(title: "📱 Ứng dụng (\(appCount))", tag: "APP")
+                        channelChip(title: "📱 App (\(appCount))", tag: "APP")
                     }
                     if zaloCount > 0 || selectedChannel == "ZALO" {
                         channelChip(title: "💬 Zalo (\(zaloCount))", tag: "ZALO")
                     }
                     if emailCount > 0 || selectedChannel == "EMAIL" {
                         channelChip(title: "✉️ Email (\(emailCount))", tag: "EMAIL")
-                    }
-                    if deptCount > 0 || selectedChannel == "DEPARTMENT" {
-                        channelChip(title: "🏢 Phòng ban (\(deptCount))", tag: "DEPARTMENT")
                     }
                 }
                 .padding(.horizontal, 12)

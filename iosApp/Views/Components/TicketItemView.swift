@@ -160,13 +160,6 @@ public struct TicketItemView: View {
                 isDark ? Color(hex: "#0369A1") : Color(hex: "#BAE6FD"),
                 isDark ? Color(hex: "#7DD3FC") : Color(hex: "#0369A1")
             )
-        } else if isDeptTicket {
-            return (
-                "🏢 Phòng ban",
-                isDark ? Color(hex: "#1E1B4B") : Color(hex: "#EEF2FF"),
-                isDark ? Color(hex: "#3730A3") : Color(hex: "#C7D2FE"),
-                isDark ? Color(hex: "#A5B4FC") : Color(hex: "#4338CA")
-            )
         } else {
             return (
                 "📱 App",

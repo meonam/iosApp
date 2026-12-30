@@ -351,7 +351,7 @@ public struct SupportHubView: View {
     @ViewBuilder
     private var omniChannelChipsRow: some View {
         let isHelpDeskOrAdmin = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
-        let nonZeroCount = (viewModel.appCount > 0 ? 1 : 0) + (viewModel.emailCount > 0 ? 1 : 0) + (viewModel.zaloCount > 0 ? 1 : 0) + (viewModel.deptCount > 0 ? 1 : 0)
+        let nonZeroCount = (viewModel.appCount > 0 ? 1 : 0) + (viewModel.emailCount > 0 ? 1 : 0) + (viewModel.zaloCount > 0 ? 1 : 0)
         if isHelpDeskOrAdmin || nonZeroCount > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -405,20 +405,6 @@ public struct SupportHubView: View {
                             inactiveBg: Color(hex: "#EFF6FF"),
                             inactiveFg: Color(hex: "#0068FF"),
                             borderColor: Color(hex: "#BFDBFE")
-                        )
-                    }
-
-                    // Phòng ban
-                    if isHelpDeskOrAdmin || viewModel.deptCount > 0 || viewModel.filterSource == "DEPARTMENT" {
-                        channelChip(
-                            title: "Phòng ban (\(viewModel.deptCount))",
-                            icon: "building.2.fill",
-                            tag: "DEPARTMENT",
-                            activeBg: Color(hex: "#0D9488"),
-                            activeFg: .white,
-                            inactiveBg: Color(hex: "#F0FDFA"),
-                            inactiveFg: Color(hex: "#0D9488"),
-                            borderColor: Color(hex: "#99F6E4")
                         )
                     }
 
