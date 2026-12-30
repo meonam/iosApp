@@ -1212,7 +1212,7 @@ public struct TicketChatDetailView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 3)
                 }
-            } else if !isTicketCreator && !["NHANVIEN", "NHAN_VIEN", "STAFF", "USER", "EMPLOYEE"].contains(viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) {
+            } else if !isCreator && !["NHANVIEN", "NHAN_VIEN", "STAFF", "USER", "EMPLOYEE"].contains(viewModel.user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) {
                 HStack {
                     if currentTicket.slaPauseRequested {
                         Text("⏳ Đã gửi xin tạm ngưng SLA (Chờ HD duyệt)")
