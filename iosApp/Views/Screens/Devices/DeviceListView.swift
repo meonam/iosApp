@@ -369,7 +369,6 @@ public struct DeviceListView: View {
                                                         if isL2Expanded {
                                                             ForEach(Array(devs.enumerated()), id: \.element.id) { idx, dev in
                                                                 deviceItemCard(dev, index: idx)
-                                                                    .padding(.leading, 10)
                                                             }
                                                         }
                                                     }
@@ -423,7 +422,6 @@ public struct DeviceListView: View {
                                                         if isL2Expanded {
                                                             ForEach(Array(devs.enumerated()), id: \.element.id) { idx, dev in
                                                                 deviceItemCard(dev, index: idx)
-                                                                    .padding(.leading, 10)
                                                             }
                                                         }
                                                     }
@@ -433,7 +431,8 @@ public struct DeviceListView: View {
                                     }
                                 }
                             }
-                            .padding(12)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 10)
                             .padding(.bottom, viewModel.isBatchModeEnabled && !viewModel.selectedBatchDeviceIds.isEmpty ? 80 : 20)
                         }
                         .refreshable {
@@ -746,7 +745,7 @@ public struct DeviceListView: View {
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(isExpanded ? Color.appSecondaryDarkBlue.opacity(0.3) : Color(hex: "#E2E8F0"), lineWidth: 1)
             )
-            .padding(.leading, 8)
+            .padding(.leading, 4)
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -886,69 +885,7 @@ public struct DeviceListView: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
 
-            // HÀNG 2A: MÃ THIẾT BỊ & SỐ SERIAL (1 dòng chuẩn, không bao giờ vỡ chữ dọc)
-            let sn = device.serialNumber?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            HStack(spacing: 6) {
-                // 1. Tag Mã thiết bị (Click để copy)
-                Button(action: {
-                    UIPasteboard.general.string = device.id
-                    showToast("📋 Đã sao chép: \(device.id)")
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(hex: "#475569"))
-                        Text(device.id)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#0F172A"))
-                            .lineLimit(1)
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 9.5))
-                            .foregroundColor(Color(hex: "#94A3B8"))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4.5)
-                    .background(Color(hex: "#F1F5F9"))
-                    .cornerRadius(6)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#CBD5E1"), lineWidth: 0.75))
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                // 2. Tag Số Serial nhà sản xuất (S/N)
-                Button(action: {
-                    if !sn.isEmpty {
-                        UIPasteboard.general.string = sn
-                        showToast("🔢 Đã sao chép S/N: \(sn)")
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "tag.fill")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(sn.isEmpty ? Color(hex: "#94A3B8") : Color(hex: "#2563EB"))
-                        Text(sn.isEmpty ? "S/N: —" : "S/N: \(sn)")
-                            .font(.system(size: 11.5, weight: sn.isEmpty ? .regular : .semibold))
-                            .foregroundColor(sn.isEmpty ? Color(hex: "#64748B") : Color(hex: "#1E40AF"))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if !sn.isEmpty {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 9.5))
-                                .foregroundColor(Color(hex: "#93C5FD"))
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4.5)
-                    .background(sn.isEmpty ? Color(hex: "#F8FAFC") : Color(hex: "#EFF6FF"))
-                    .cornerRadius(6)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(sn.isEmpty ? Color(hex: "#E2E8F0") : Color(hex: "#BFDBFE"), lineWidth: 0.75))
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                Spacer(minLength: 0)
-            }
-
-            // HÀNG 2B: NGUỒN GỐC + TRẠNG THÁI + NÚT TRẢ/THU HỒI (1 dòng gọn đẹp)
+            // HÀNG 2: NGUỒN GỐC + TRẠNG THÁI + NÚT TRẢ/THU HỒI (1 dòng gọn đẹp)
             let normStatus = device.statusNormalized
             let badgeText: String = {
                 if isBorrowedByMe {
@@ -1053,6 +990,78 @@ public struct DeviceListView: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
+            }
+
+            // HÀNG 3: MÃ THIẾT BỊ & SỐ SERIAL (Mỗi mã 1 dòng full-width để S/N dài 13+ ký tự không bao giờ rớt dòng)
+            let sn = device.serialNumber?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            VStack(spacing: 5) {
+                Button(action: {
+                    UIPasteboard.general.string = device.id
+                    showToast("📋 Đã sao chép: \(device.id)")
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(Color(hex: "#475569"))
+                            .frame(width: 14)
+                        Text("Mã TB:")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(device.id)
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(Color(hex: "#0F172A"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color(hex: "#94A3B8"))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(hex: "#F8FAFC"))
+                    .cornerRadius(7)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#E2E8F0"), lineWidth: 0.75))
+                }
+                .buttonStyle(PlainButtonStyle())
+
+                Button(action: {
+                    if !sn.isEmpty {
+                        UIPasteboard.general.string = sn
+                        showToast("🔢 Đã sao chép S/N: \(sn)")
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "tag.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(sn.isEmpty ? Color(hex: "#94A3B8") : Color(hex: "#2563EB"))
+                            .frame(width: 14)
+                        Text("S/N:")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(sn.isEmpty ? Color(hex: "#94A3B8") : Color(hex: "#3B82F6"))
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(sn.isEmpty ? "—" : sn)
+                            .font(.system(size: 12, weight: sn.isEmpty ? .regular : .semibold, design: .monospaced))
+                            .foregroundColor(sn.isEmpty ? Color(hex: "#64748B") : Color(hex: "#1E40AF"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        if !sn.isEmpty {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(Color(hex: "#93C5FD"))
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(sn.isEmpty ? Color(hex: "#F8FAFC") : Color(hex: "#EFF6FF"))
+                    .cornerRadius(7)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(sn.isEmpty ? Color(hex: "#E2E8F0") : Color(hex: "#BFDBFE"), lineWidth: 0.75))
+                }
+                .buttonStyle(PlainButtonStyle())
             }
 
             Divider()
