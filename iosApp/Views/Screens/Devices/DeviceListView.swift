@@ -369,7 +369,7 @@ public struct DeviceListView: View {
                                                         if isL2Expanded {
                                                             ForEach(Array(devs.enumerated()), id: \.element.id) { idx, dev in
                                                                 deviceItemCard(dev, index: idx)
-                                                                    .padding(.leading, 24)
+                                                                    .padding(.leading, 10)
                                                             }
                                                         }
                                                     }
@@ -423,7 +423,7 @@ public struct DeviceListView: View {
                                                         if isL2Expanded {
                                                             ForEach(Array(devs.enumerated()), id: \.element.id) { idx, dev in
                                                                 deviceItemCard(dev, index: idx)
-                                                                    .padding(.leading, 24)
+                                                                    .padding(.leading, 10)
                                                             }
                                                         }
                                                     }
@@ -746,7 +746,7 @@ public struct DeviceListView: View {
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(isExpanded ? Color.appSecondaryDarkBlue.opacity(0.3) : Color(hex: "#E2E8F0"), lineWidth: 1)
             )
-            .padding(.leading, 14)
+            .padding(.leading, 8)
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -777,9 +777,9 @@ public struct DeviceListView: View {
         let canLoanOnlyThis = isUnitStaff && !isUnitSelfPurchased && !isBorrowedByMe && !isOnLoan && !isLiquidated
         let canEditInfoThis = !isBorrowedByMe && (canFullEdit || isTechnician || (isUnitStaff && isUnitSelfPurchased && isOwnCreator))
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 9) {
             // HÀNG 1: Tên thiết bị (trái) & Nút thao tác (phải)
-            HStack(alignment: .center) {
+            HStack(alignment: .top, spacing: 8) {
                 if viewModel.isBatchModeEnabled {
                     Button(action: {
                         if isSelectedInBatch {
@@ -792,24 +792,26 @@ public struct DeviceListView: View {
                             .font(.system(size: 18))
                             .foregroundColor(isSelectedInBatch ? Color.appPrimaryPink : Color.gray)
                     }
-                    .padding(.trailing, 4)
+                    .padding(.top, 2)
                 }
 
                 Text("\(index + 1). \(device.ten)")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 14.5, weight: .bold))
                     .foregroundColor(Color.appSecondaryDarkBlue)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
-
-                // Nút thao tác góc trên
+                // Nút thao tác góc trên (gọn gàng, nền bo tròn nhẹ)
                 HStack(spacing: 4) {
                     // Lịch sử
                     Button(action: { selectedDeviceForHistory = device.id }) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 16))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(Color.appSecondaryDarkBlue)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 28, height: 28)
+                            .background(Color.appSecondaryDarkBlue.opacity(0.08))
+                            .cornerRadius(7)
                     }
 
                     // Đổi trạng thái (Ma trận 4 tầng: Admin/PB/NV-PB/KTV; Nhân viên đơn vị chỉ trên TB tự mua của chính mình)
@@ -820,9 +822,11 @@ public struct DeviceListView: View {
                             showActionBottomSheet = true
                         }) {
                             Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 16))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(isLiquidated ? Color.gray : Color.appPrimaryPink)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 28, height: 28)
+                                .background((isLiquidated ? Color.gray : Color.appPrimaryPink).opacity(0.1))
+                                .cornerRadius(7)
                         }
                         .disabled(isLiquidated)
                     } else if canLoanOnlyThis {
@@ -833,9 +837,11 @@ public struct DeviceListView: View {
                             showActionBottomSheet = true
                         }) {
                             Image(systemName: "arrow.left.arrow.right.circle.fill")
-                                .font(.system(size: 16))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(Color(hex: "#7E22CE"))
-                                .frame(width: 32, height: 32)
+                                .frame(width: 28, height: 28)
+                                .background(Color(hex: "#7E22CE").opacity(0.1))
+                                .cornerRadius(7)
                         }
                     }
 
@@ -849,9 +855,11 @@ public struct DeviceListView: View {
                             showEditDialog = true
                         }) {
                             Image(systemName: "pencil")
-                                .font(.system(size: 16))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(isLiquidated ? Color.gray : Color.appSecondaryDarkBlue)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 28, height: 28)
+                                .background(Color.appSecondaryDarkBlue.opacity(0.08))
+                                .cornerRadius(7)
                         }
                         .disabled(isLiquidated)
                     }
@@ -867,41 +875,47 @@ public struct DeviceListView: View {
                             }
                         }) {
                             Image(systemName: "trash")
-                                .font(.system(size: 16))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(Color.appDanger)
-                                .frame(width: 32, height: 32)
+                                .frame(width: 28, height: 28)
+                                .background(Color.appDanger.opacity(0.09))
+                                .cornerRadius(7)
                         }
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
 
-            // HÀNG 2: MÃ THIẾT BỊ (BARCODE) + TRẠNG THÁI + NÚT TRẢ/THU HỒI
-            HStack(spacing: 8) {
+            // HÀNG 2A: MÃ THIẾT BỊ & SỐ SERIAL (1 dòng chuẩn, không bao giờ vỡ chữ dọc)
+            let sn = device.serialNumber?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            HStack(spacing: 6) {
                 // 1. Tag Mã thiết bị (Click để copy)
                 Button(action: {
                     UIPasteboard.general.string = device.id
                     showToast("📋 Đã sao chép: \(device.id)")
                 }) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "qrcode")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(hex: "#64748B"))
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(hex: "#475569"))
                         Text(device.id)
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(Color(hex: "#0F172A"))
+                            .lineLimit(1)
                         Image(systemName: "doc.on.doc")
-                            .font(.system(size: 10))
+                            .font(.system(size: 9.5))
                             .foregroundColor(Color(hex: "#94A3B8"))
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 4.5)
                     .background(Color(hex: "#F1F5F9"))
                     .cornerRadius(6)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#E2E8F0"), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: "#CBD5E1"), lineWidth: 0.75))
                 }
+                .buttonStyle(PlainButtonStyle())
 
                 // 2. Tag Số Serial nhà sản xuất (S/N)
-                let sn = device.serialNumber?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 Button(action: {
                     if !sn.isEmpty {
                         UIPasteboard.general.string = sn
@@ -910,93 +924,102 @@ public struct DeviceListView: View {
                 }) {
                     HStack(spacing: 4) {
                         Image(systemName: "tag.fill")
-                            .font(.system(size: 11))
+                            .font(.system(size: 10.5))
                             .foregroundColor(sn.isEmpty ? Color(hex: "#94A3B8") : Color(hex: "#2563EB"))
-                        Text(sn.isEmpty ? "S/N: -" : "S/N: \(sn)")
-                            .font(.system(size: 12, weight: sn.isEmpty ? .regular : .semibold))
+                        Text(sn.isEmpty ? "S/N: —" : "S/N: \(sn)")
+                            .font(.system(size: 11.5, weight: sn.isEmpty ? .regular : .semibold))
                             .foregroundColor(sn.isEmpty ? Color(hex: "#64748B") : Color(hex: "#1E40AF"))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         if !sn.isEmpty {
                             Image(systemName: "doc.on.doc")
-                                .font(.system(size: 10))
+                                .font(.system(size: 9.5))
                                 .foregroundColor(Color(hex: "#93C5FD"))
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 4.5)
                     .background(sn.isEmpty ? Color(hex: "#F8FAFC") : Color(hex: "#EFF6FF"))
                     .cornerRadius(6)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(sn.isEmpty ? Color(hex: "#E2E8F0") : Color(hex: "#BFDBFE"), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(sn.isEmpty ? Color(hex: "#E2E8F0") : Color(hex: "#BFDBFE"), lineWidth: 0.75))
                 }
+                .buttonStyle(PlainButtonStyle())
 
-                // 3. Badge Trạng thái (Màu sắc chuẩn 1:1 Android)
-                let normStatus = device.statusNormalized
-                let badgeText: String = {
-                    if isBorrowedByMe {
-                        return "Đang mượn tạm (của: \(device.tenDonVi))"
-                    } else if isLentByMe {
-                        let targetDesc = !(device.donViMuon?.isEmpty ?? true) ? device.donViMuon! : (device.nguoiMuon ?? "")
-                        return "Đang cho mượn (cho: \(targetDesc))"
-                    } else {
-                        return normStatus
-                    }
-                }()
+                Spacer(minLength: 0)
+            }
 
-                let (badgeBg, badgeFg): (Color, Color) = {
-                    let lower = normStatus.lowercased()
-                    if isBorrowedByMe {
-                        return (Color(hex: "#DBEAFE"), Color(hex: "#1D4ED8"))
-                    } else if isLentByMe {
-                        return (Color(hex: "#F3E8FF"), Color(hex: "#7E22CE"))
-                    } else if lower.contains("mới") || lower.contains("moi") {
-                        return (Color(hex: "#CCFBF1"), Color(hex: "#0F766E"))
-                    } else if lower.contains("trong kho") || lower.contains("sẵn sàng") || lower.contains("san sang") {
-                        return (Color(hex: "#DCFCE7"), Color(hex: "#15803D"))
-                    } else if lower.contains("sử dụng") || lower.contains("su dung") {
-                        return (Color(hex: "#DBEAFE"), Color(hex: "#1D4ED8"))
-                    } else if lower.contains("mượn") || lower.contains("muon") {
-                        return (Color(hex: "#F3E8FF"), Color(hex: "#7E22CE"))
-                    } else if lower.contains("bảo hành") || lower.contains("sửa") || lower.contains("bao hanh") {
-                        return (Color(hex: "#FFEDD5"), Color(hex: "#C2410C"))
-                    } else if lower.contains("hỏng") || lower.contains("xử lý") || lower.contains("hong") {
-                        return (Color(hex: "#FEE2E2"), Color(hex: "#B91C1C"))
-                    } else if lower.contains("thanh lý") || lower.contains("thanh ly") {
-                        return (Color(hex: "#F1F5F9"), Color(hex: "#475569"))
-                    } else {
-                        return (Color(hex: "#DCFCE7"), Color(hex: "#15803D"))
-                    }
-                }()
+            // HÀNG 2B: NGUỒN GỐC + TRẠNG THÁI + NÚT TRẢ/THU HỒI (1 dòng gọn đẹp)
+            let normStatus = device.statusNormalized
+            let badgeText: String = {
+                if isBorrowedByMe {
+                    return "Đang mượn tạm (\(device.tenDonVi))"
+                } else if isLentByMe {
+                    let targetDesc = !(device.donViMuon?.isEmpty ?? true) ? device.donViMuon! : (device.nguoiMuon ?? "")
+                    return "Cho mượn (\(targetDesc))"
+                } else {
+                    return normStatus
+                }
+            }()
 
-                // 1.5 Badge Nguồn gốc tài sản
-                let (origBg, origFg): (Color, Color) = {
-                    let org = device.originDisplay
-                    if org == DeviceOriginConstants.originUnit {
-                        return (Color(hex: "#FEF3C7"), Color(hex: "#B45309"))
-                    } else if org == DeviceOriginConstants.originSponsor {
-                        return (Color(hex: "#EDE9FE"), Color(hex: "#6D28D9"))
-                    } else {
-                        return (Color(hex: "#CCFBF1"), Color(hex: "#0F766E"))
-                    }
-                }()
+            let (badgeBg, badgeFg): (Color, Color) = {
+                let lower = normStatus.lowercased()
+                if isBorrowedByMe {
+                    return (Color(hex: "#DBEAFE"), Color(hex: "#1D4ED8"))
+                } else if isLentByMe {
+                    return (Color(hex: "#F3E8FF"), Color(hex: "#7E22CE"))
+                } else if lower.contains("mới") || lower.contains("moi") {
+                    return (Color(hex: "#CCFBF1"), Color(hex: "#0F766E"))
+                } else if lower.contains("trong kho") || lower.contains("sẵn sàng") || lower.contains("san sang") {
+                    return (Color(hex: "#DCFCE7"), Color(hex: "#15803D"))
+                } else if lower.contains("sử dụng") || lower.contains("su dung") {
+                    return (Color(hex: "#DBEAFE"), Color(hex: "#1D4ED8"))
+                } else if lower.contains("mượn") || lower.contains("muon") {
+                    return (Color(hex: "#F3E8FF"), Color(hex: "#7E22CE"))
+                } else if lower.contains("bảo hành") || lower.contains("sửa") || lower.contains("bao hanh") {
+                    return (Color(hex: "#FFEDD5"), Color(hex: "#C2410C"))
+                } else if lower.contains("hỏng") || lower.contains("xử lý") || lower.contains("hong") {
+                    return (Color(hex: "#FEE2E2"), Color(hex: "#B91C1C"))
+                } else if lower.contains("thanh lý") || lower.contains("thanh ly") {
+                    return (Color(hex: "#F1F5F9"), Color(hex: "#475569"))
+                } else {
+                    return (Color(hex: "#DCFCE7"), Color(hex: "#15803D"))
+                }
+            }()
 
+            let (origBg, origFg): (Color, Color) = {
+                let org = device.originDisplay
+                if org == DeviceOriginConstants.originUnit {
+                    return (Color(hex: "#FEF3C7"), Color(hex: "#B45309"))
+                } else if org == DeviceOriginConstants.originSponsor {
+                    return (Color(hex: "#EDE9FE"), Color(hex: "#6D28D9"))
+                } else {
+                    return (Color(hex: "#CCFBF1"), Color(hex: "#0F766E"))
+                }
+            }()
+
+            HStack(spacing: 6) {
                 Text(device.originShortLabel)
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundColor(origFg)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3.5)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                     .background(origBg)
                     .cornerRadius(6)
 
                 Text(badgeText)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(badgeFg)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(badgeBg)
                     .cornerRadius(6)
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                // 3. Nút Trả máy / Thu hồi
                 if isBorrowedByMe {
                     Button(action: { viewModel.returnBorrowedDevice(deviceId: device.id) }) {
                         HStack(spacing: 3) {
@@ -1005,11 +1028,14 @@ public struct DeviceListView: View {
                         }
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.white)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Color(hex: "#2563EB"))
                         .cornerRadius(6)
                     }
+                    .buttonStyle(PlainButtonStyle())
                 } else if isLentByMe {
                     Button(action: { viewModel.returnBorrowedDevice(deviceId: device.id) }) {
                         HStack(spacing: 3) {
@@ -1018,36 +1044,55 @@ public struct DeviceListView: View {
                         }
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.white)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Color(hex: "#9333EA"))
                         .cornerRadius(6)
                     }
+                    .buttonStyle(PlainButtonStyle())
                 }
             }
 
-            // HÀNG 3: Đơn vị (Màu hồng chuẩn Android)
-            Text("🏢 Đơn vị: \(device.tenDonVi)")
-                .font(.system(size: 12))
-                .foregroundColor(Color.appPrimaryPink)
-                .lineLimit(1)
+            Divider()
+                .background(Color.appCardBorder.opacity(0.6))
 
-            // HÀNG 4: Phòng ban chuyên môn (Màu xanh đen chuẩn Android)
-            if let pb = device.phongBan, !pb.isEmpty {
-                Text("🏛️ Phòng ban chuyên môn: \(pb)")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color.appSecondaryDarkBlue.opacity(0.8))
-                    .lineLimit(1)
+            // HÀNG 3 & 4: Thông tin Đơn vị & Phòng ban chuyên môn gọn gàng
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "building.2.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color.appPrimaryPink)
+                        .frame(width: 14)
+                    Text("Đơn vị: \(device.tenDonVi)")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(Color.appPrimaryPink)
+                        .lineLimit(1)
+                }
+
+                if let pb = device.phongBan, !pb.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "building.columns.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color.appSecondaryDarkBlue.opacity(0.75))
+                            .frame(width: 14)
+                        Text("Phòng ban: \(pb)")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color.appSecondaryDarkBlue.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                }
             }
 
             // HÀNG 5: Ghi chú nếu có
             if let moTa = device.moTa, !moTa.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "note.text")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundColor(Color(hex: "#E65100"))
                     Text("Ghi chú: \(moTa)")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(Color(hex: "#E65100"))
                         .lineLimit(3)
                 }
@@ -1057,11 +1102,11 @@ public struct DeviceListView: View {
                 .cornerRadius(8)
             }
         }
-        .padding(14)
+        .padding(12)
         .background(isSelectedInBatch ? Color.appPrimaryPink.opacity(0.06) : Color.appSurface)
-        .cornerRadius(14)
+        .cornerRadius(13)
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: 13)
                 .stroke(isSelectedInBatch ? Color.appPrimaryPink : Color.appCardBorder, lineWidth: isSelectedInBatch ? 1.5 : 1)
         )
         .opacity(isLiquidated ? 0.5 : 1.0)
