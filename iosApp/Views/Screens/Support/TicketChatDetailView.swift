@@ -552,7 +552,11 @@ public struct TicketChatDetailView: View {
                 }
             case .emailHtml:
                 NavigationView {
-                    EmailHtmlSheetWebView(html: currentTicket.emailBodyHtml)
+                    EmailHtmlSheetWebView(
+                        html: currentTicket.emailBodyHtml,
+                        fallbackText: currentTicket.initialMessage
+                    )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .navigationTitle("Định dạng Email gốc")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -4453,6 +4457,7 @@ struct IosDocumentPreviewSheet: View {
 
 private struct EmailHtmlSheetWebView: UIViewRepresentable {
     let html: String
+    var fallbackText: String = ""
     @Environment(\.colorScheme) private var colorScheme
 
     final class Coordinator {
@@ -4467,6 +4472,33 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = true
         return webView
+    }
+
+    private func extractVisibleText(_ frag: String) -> String {
+        var s = frag
+        let stripPatterns = [
+            "<head\\b[^>]*>[\\s\\S]*?</head>",
+            "<style\\b[^>]*>[\\s\\S]*?</style>",
+            "<script\\b[^>]*>[\\s\\S]*?</script>",
+            "<!--[\\s\\S]*?-->",
+            "<[^>]+>"
+        ]
+        for pat in stripPatterns {
+            s = s.replacingOccurrences(of: pat, with: " ", options: [.regularExpression, .caseInsensitive])
+        }
+        s = s.replacingOccurrences(of: "&nbsp;", with: " ", options: .caseInsensitive)
+        s = s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func isOnlyGreetingOrEmpty(_ txt: String) -> Bool {
+        let clean = txt.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—:,!.")))
+        if clean.count < 15 { return true }
+        if clean.count <= 90,
+           clean.range(of: "^(?:dear|hi|hello|chào|kính\\s+gửi|thân\\s+gửi|gửi|anh/?chị|quý\\s+(?:bộ\\s+phận|phòng|trung\\s+tâm))\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        return false
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
@@ -4492,8 +4524,24 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
             if let range = cleanHtml.range(of: pat, options: [.regularExpression, .caseInsensitive]),
                range.lowerBound > cleanHtml.startIndex {
                 let candidate = String(cleanHtml[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !candidate.isEmpty { cleanHtml = candidate }
+                let visibleBefore = extractVisibleText(candidate)
+                let hasImgBefore = candidate.range(of: "<img\\b", options: [.regularExpression, .caseInsensitive]) != nil
+                // Chỉ cắt khối #Signature / appendonsend khi phía trước thực sự có nội dung hiển thị (tránh xóa sạch toàn bộ thân thư Outlook 365)
+                if (!visibleBefore.isEmpty && !isOnlyGreetingOrEmpty(visibleBefore)) || hasImgBefore {
+                    cleanHtml = candidate
+                }
             }
+        }
+        // Fallback nếu sau khi xử lý vẫn không còn nội dung hiển thị
+        let finalVisible = extractVisibleText(cleanHtml)
+        let finalHasImg = cleanHtml.range(of: "<img\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        if finalVisible.isEmpty && !finalHasImg {
+            let escapedFallback = fallbackText
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\n", with: "<br/>")
+            cleanHtml = escapedFallback.isEmpty ? html : "<div style=\"white-space:pre-wrap;\">\(escapedFallback)</div>"
         }
         let themeCss = isDark
             ? "html,body{margin:12px;background:#0f172a !important;color:#f1f5f9 !important;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.55;word-wrap:break-word;}body *{color:#f1f5f9 !important;background-color:transparent !important;border-color:#334155 !important;}a,a *{color:#60a5fa !important;}blockquote{border-left:3px solid #475569 !important;padding-left:10px;color:#cbd5e1 !important;}img{max-width:100%;height:auto;background:#ffffff;border-radius:6px;}table{max-width:100%;border-collapse:collapse;}"
@@ -4504,7 +4552,7 @@ private struct EmailHtmlSheetWebView: UIViewRepresentable {
         <style>\(themeCss)</style>
         </head><body>\(cleanHtml)</body></html>
         """
-        uiView.loadHTMLString(wrapped, baseURL: nil)
+        uiView.loadHTMLString(wrapped, baseURL: URL(string: ServerConfig.serverBaseUrl))
     }
 }
 
