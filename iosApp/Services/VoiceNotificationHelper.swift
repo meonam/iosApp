@@ -39,6 +39,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         let speechText: String
         let fallbackBundledName: String?
         let type: String
+        let enqueuedAt: TimeInterval
     }
     private var notificationQueue: [NotificationQueueItem] = []
     private var isQueueWorkerRunning = false
@@ -394,7 +395,10 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             return
         }
         processedNotificationKeys.insert(dedupKey)
-        notificationQueue.append(NotificationQueueItem(ticketId: ticketId, speechText: speechText, fallbackBundledName: fallbackBundledName, type: type))
+        if notificationQueue.count >= 3 {
+            notificationQueue.removeFirst(notificationQueue.count - 2)
+        }
+        notificationQueue.append(NotificationQueueItem(ticketId: ticketId, speechText: speechText, fallbackBundledName: fallbackBundledName, type: type, enqueuedAt: Date().timeIntervalSince1970))
         queueLock.unlock()
 
         processNextQueueItem()
@@ -409,6 +413,16 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
         isQueueWorkerRunning = true
         let item = notificationQueue.removeFirst()
         queueLock.unlock()
+
+        // Bỏ qua các thông báo đã nằm chờ quá 90 giây (chống đọc dồn các thông báo cũ)
+        if Date().timeIntervalSince1970 - item.enqueuedAt > 90.0 {
+            queueLock.lock()
+            isQueueWorkerRunning = false
+            let hasMoreStale = !notificationQueue.isEmpty
+            queueLock.unlock()
+            if hasMoreStale { processNextQueueItem() }
+            return
+        }
 
         beginBackgroundTask()
 
