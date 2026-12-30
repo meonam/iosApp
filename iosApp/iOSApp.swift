@@ -405,8 +405,10 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // Phát giọng nói trực tiếp nếu nhận được remote push khi đang mở app (foreground)
         VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
 
-        // Đồng bộ Android (setSound(null)): Khi đang mở app và bật giọng đọc TTS, tắt chuông hệ thống để không đè lên giọng đọc
-        let muteSystemSound = VoiceNotificationHelper.shared.isVoiceEnabled
+        // Tin nhắn chat (NEW_MESSAGE) không đọc TTS nên LUÔN giữ tiếng ping (.sound) kiểu Zalo ngay cả khi đang mở app
+        let pushType = (userInfo["type"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isChatMessage = (pushType == "NEW_MESSAGE")
+        let muteSystemSound = !isChatMessage && VoiceNotificationHelper.shared.isVoiceEnabled
         if #available(iOS 14.0, *) {
             completionHandler(muteSystemSound ? [.banner, .badge, .list] : [.banner, .badge, .list, .sound])
         } else {
