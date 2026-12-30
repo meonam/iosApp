@@ -610,12 +610,35 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
         if let tid = ticketId {
             let prefix = "qltb_\(tid)_"
-            UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+            let center = UNUserNotificationCenter.current()
+            center.getDeliveredNotifications { delivered in
                 let matchedIds = delivered
+                    .filter { notif in
+                        let ident = notif.request.identifier
+                        let payloadTid = (notif.request.content.userInfo["ticketId"] as? String) ?? ""
+                        return ident.hasPrefix(prefix)
+                            || ident == "qltb_\(tid)_ACK_DISPATCH"
+                            || ident == "qltb_\(tid)_ACK_NEW_TICKET"
+                            || payloadTid == tid
+                    }
                     .map { $0.request.identifier }
-                    .filter { $0.hasPrefix(prefix) || $0 == "qltb_\(tid)_ACK_DISPATCH" || $0 == "qltb_\(tid)_ACK_NEW_TICKET" }
                 if !matchedIds.isEmpty {
-                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: matchedIds)
+                    center.removeDeliveredNotifications(withIdentifiers: matchedIds)
+                }
+            }
+            center.getPendingNotificationRequests { pending in
+                let matchedPending = pending
+                    .filter { req in
+                        let ident = req.identifier
+                        let payloadTid = (req.content.userInfo["ticketId"] as? String) ?? ""
+                        return ident.hasPrefix(prefix)
+                            || ident == "qltb_\(tid)_ACK_DISPATCH"
+                            || ident == "qltb_\(tid)_ACK_NEW_TICKET"
+                            || payloadTid == tid
+                    }
+                    .map { $0.identifier }
+                if !matchedPending.isEmpty {
+                    center.removePendingNotificationRequests(withIdentifiers: matchedPending)
                 }
             }
         }
@@ -1048,10 +1071,23 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
 
         let cleanEmail = currentUser.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        // 0. Nếu vé đang cảnh báo lặp lại đã được tiếp nhận / giải quyết / đóng -> DỪNG NGAY CẢNH BÁO
-        if let activeId = activeAlertTicketId,
-           let currentTicket = tickets.first(where: { $0.id == activeId }) {
-            if currentTicket.isEffectivelyAcknowledged || currentTicket.isUserAcknowledged(email: cleanEmail) || currentTicket.isClosed || currentTicket.isResolved {
+        // 0. Nếu vé đang cảnh báo lặp lại đã được KTV khác tiếp nhận (rút khỏi danh sách hoặc đổi người phụ trách) / giải quyết / đóng -> DỪNG NGAY CẢNH BÁO & XÓA BANNER
+        if let activeId = activeAlertTicketId {
+            if let currentTicket = tickets.first(where: { $0.id == activeId }) {
+                let assignedLow = currentTicket.assignedToEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let isCoTech = currentTicket.coTechnicians.contains(where: {
+                    $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail
+                })
+                let claimedByOther = !assignedLow.isEmpty && assignedLow != cleanEmail && !isCoTech
+                if currentTicket.isEffectivelyAcknowledged
+                    || currentTicket.isUserAcknowledged(email: cleanEmail)
+                    || currentTicket.isClosed
+                    || currentTicket.isResolved
+                    || claimedByOther {
+                    stopAlert(ticketId: activeId)
+                }
+            } else if !tickets.isEmpty {
+                // Phiếu đã rút khỏi hàng đợi của tôi (ví dụ KTV khác trong cụm đã nhận) -> tắt chuông & xóa banner ngay
                 stopAlert(ticketId: activeId)
             }
         }

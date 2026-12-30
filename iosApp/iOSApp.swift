@@ -176,6 +176,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
                     CallKitManager.shared.reportCallEnded(callId: cid, reason: .remoteEnded)
                     IncomingCallManager.shared.cancelIncomingCall(callId: cid)
                 }
+            } else if type == "TICKET_CLAIMED" || type == "CANCEL_DISPATCH_ALERT" {
+                let tid = (userInfo["ticketId"] as? String) ?? ""
+                if !tid.isEmpty {
+                    VoiceNotificationHelper.shared.stopAlert(ticketId: tid)
+                }
+                completionHandler(.noData)
+                return
             } else {
                 let voiceDelay: Double = application.applicationState == .active ? 0.0 : 0.85
                 DispatchQueue.main.asyncAfter(deadline: .now() + voiceDelay) {
@@ -402,11 +409,20 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         let userInfo = notification.request.content.userInfo
         print("[AppDelegate] willPresent notification received: \(userInfo)")
 
+        let pushType = (userInfo["type"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if pushType == "TICKET_CLAIMED" || pushType == "CANCEL_DISPATCH_ALERT" {
+            let tid = (userInfo["ticketId"] as? String) ?? ""
+            if !tid.isEmpty {
+                VoiceNotificationHelper.shared.stopAlert(ticketId: tid)
+            }
+            completionHandler([])
+            return
+        }
+
         // Phát giọng nói trực tiếp nếu nhận được remote push khi đang mở app (foreground)
         VoiceNotificationHelper.shared.handlePushNotification(userInfo: userInfo)
 
         // Tin nhắn chat (NEW_MESSAGE) không đọc TTS nên LUÔN giữ tiếng ping (.sound) kiểu Zalo ngay cả khi đang mở app
-        let pushType = (userInfo["type"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let isChatMessage = (pushType == "NEW_MESSAGE")
         let muteSystemSound = !isChatMessage && VoiceNotificationHelper.shared.isVoiceEnabled
         if #available(iOS 14.0, *) {
