@@ -51,6 +51,7 @@ public struct SystemNotificationsView: View {
         public var isRead: Bool
         public let timestamp: Int64
         public var readBy: [String]
+        public let ticketId: String
     }
 
     public init(
@@ -138,6 +139,12 @@ public struct SystemNotificationsView: View {
         // TUYỆT ĐỐI KHÔNG hiển thị lệnh điều phối hoặc thông báo ticket trong Thông báo hệ thống
         let notifType = notif.type.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let notifTitle = notif.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if notifType == "SLA_PAUSE_REQUEST" {
+            let cleanRole = userRole.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let adminUser = isAdmin || cleanRole == "admin" || cleanRole == "superadmin"
+            let helpDeskUser = isHelpDesk || cleanRole == "helpdesk" || cleanRole == "it"
+            return adminUser || helpDeskUser
+        }
         if notifType == "DISPATCHED" || notifType == "TICKET" ||
            notifTitle.contains("điều phối") || notifTitle.contains("lệnh điều phối") || notifTitle.contains("phiếu hỗ trợ") {
             return false
@@ -540,7 +547,16 @@ public struct SystemNotificationsView: View {
         )
         .onTapGesture {
             markAsRead(notif.id)
-            selectedDetailNotif = notif
+            if notif.type.uppercased() == "SLA_PAUSE_REQUEST" && !notif.ticketId.isEmpty && (isAdmin || isHelpDesk) {
+                onBack()
+                NotificationCenter.default.post(
+                    name: Notification.Name("QLTB_NavigateToTicket"),
+                    object: nil,
+                    userInfo: ["ticketId": notif.ticketId]
+                )
+            } else {
+                selectedDetailNotif = notif
+            }
         }
     }
 
@@ -694,7 +710,8 @@ public struct SystemNotificationsView: View {
                 senderRole: DatabaseHelper.getString(fields["senderRole"] as? [String: Any]),
                 isRead: isReadFinal,
                 timestamp: finalTs,
-                readBy: readByList
+                readBy: readByList,
+                ticketId: DatabaseHelper.getString(fields["ticketId"] as? [String: Any])
             ))
         }
 
