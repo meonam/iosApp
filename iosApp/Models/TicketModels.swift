@@ -290,6 +290,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var previousFeedback: String
     public var isObjectiveExclusion: Bool
     public var objectiveExclusionReason: String
+    public var slaPaused: Bool
+    public var slaPausedAt: Int64
+    public var slaPausedTotalMs: Int64
+    public var slaPauseReason: String
+    public var slaPausedBy: String
     public var reopenedAt: Int64
     public var reopenedByEmail: String
     public var reopenedByName: String
@@ -402,6 +407,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         previousFeedback: String = "",
         isObjectiveExclusion: Bool = false,
         objectiveExclusionReason: String = "",
+        slaPaused: Bool = false,
+        slaPausedAt: Int64 = 0,
+        slaPausedTotalMs: Int64 = 0,
+        slaPauseReason: String = "",
+        slaPausedBy: String = "",
         reopenedAt: Int64 = 0,
         reopenedByEmail: String = "",
         reopenedByName: String = "",
@@ -513,6 +523,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.previousFeedback = previousFeedback
         self.isObjectiveExclusion = isObjectiveExclusion
         self.objectiveExclusionReason = objectiveExclusionReason
+        self.slaPaused = slaPaused
+        self.slaPausedAt = slaPausedAt
+        self.slaPausedTotalMs = slaPausedTotalMs
+        self.slaPauseReason = slaPauseReason
+        self.slaPausedBy = slaPausedBy
         self.reopenedAt = reopenedAt
         self.reopenedByEmail = reopenedByEmail
         self.reopenedByName = reopenedByName

@@ -77,6 +77,7 @@ public struct TicketChatDetailView: View {
     @State private var rejectReasonText: String = ""
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
+    @State private var showPauseSlaDialog: Bool = false
     @State private var isHeaderExpanded: Bool = false
     @State private var showNotifLogPanel: Bool = false
     @State private var overviewCollapsed: Bool = false
@@ -593,6 +594,21 @@ public struct TicketChatDetailView: View {
             }
             Button("Hủy", role: .cancel) {}
         }
+        .confirmationDialog("⏸️ Tạm ngưng đồng hồ SLA", isPresented: $showPauseSlaDialog, titleVisibility: .visible) {
+            Button("Đang phân tích / tìm nguyên nhân lỗi") {
+                viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: "Đang phân tích / tìm nguyên nhân lỗi")
+            }
+            Button("Chờ đối tác thứ 3 / Hãng bảo hành") {
+                viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: "Chờ đối tác thứ 3 / Hãng bảo hành")
+            }
+            Button("Chờ linh kiện / thiết bị thay thế") {
+                viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: "Chờ linh kiện / thiết bị thay thế")
+            }
+            Button("Chờ đơn vị / người dùng phản hồi thêm") {
+                viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: "Chờ đơn vị / người dùng phản hồi thêm")
+            }
+            Button("Hủy", role: .cancel) {}
+        }
         .onReceive(WebRtcCallManager.shared.$isCallPresented) { presented in
             if !presented, case .callView = activeFullScreen {
                 activeFullScreen = nil
@@ -1075,18 +1091,70 @@ public struct TicketChatDetailView: View {
     }
 
     // MARK: - SLA COUNTDOWN BAR (Tách sang LiveSlaCountdownBarView để không re-render toàn khung chat mỗi 1s)
+    @ViewBuilder
     private var slaCountdownBar: some View {
         LiveSlaCountdownBarView(
             startMs: currentTicket.assignedAt > 0 ? currentTicket.assignedAt : currentTicket.createdAt,
             slaTargetMinutes: currentTicket.slaTargetMinutes,
             slaMode: SlaWorkingHoursCalculator.resolveTicketSlaMode(ticket: currentTicket, forResponseP1: false),
             priorityRaw: currentTicket.priority,
-            isPaused: isTicketDone || activeFullScreen != nil || activeSheet != nil,
+            isPaused: currentTicket.slaPaused || isTicketDone || activeFullScreen != nil || activeSheet != nil,
             priorityText: priorityLabel(currentTicket.priority),
             priorityBg: priorityColor(currentTicket.priority),
             canChangePriority: !isTicketDone && (isAdminOrHelpDesk || viewModel.user.isClusterLeader),
             onTapPriority: { showChangePriorityDialog = true }
         )
+        if !isTicketDone {
+            if currentTicket.slaPaused {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("⏸️ ĐÃ TẠM NGƯNG ĐỒNG HỒ SLA")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Color(hex: "#5B21B6"))
+                        Text(currentTicket.slaPauseReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseReason)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color(hex: "#6D28D9"))
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    if isAdminOrHelpDesk {
+                        Button(action: {
+                            viewModel.resumeTicketSla(ticketId: currentTicket.id)
+                        }) {
+                            Text("▶️ Tiếp tục")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color(hex: "#059669"))
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Color(hex: "#EDE9FE"))
+                .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#C4B5FD")), alignment: .bottom)
+            } else if isAdminOrHelpDesk {
+                HStack {
+                    Button(action: { showPauseSlaDialog = true }) {
+                        Text("⏸️ Tạm ngưng SLA (KTV/L2 báo tìm nguyên nhân)")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#5B21B6"))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: "#F5F3FF"))
+                            .cornerRadius(7)
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(hex: "#C4B5FD"), lineWidth: 1))
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 3)
+            }
+        }
     }
 
     // MARK: - BANNER CHIỀU VỀ HUB CHO TICKET ONSITE (2 CHIỀU + AUTO-HANDOFF + CHẶN TRẦN +20%)

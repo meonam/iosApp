@@ -1789,6 +1789,11 @@ public class SupportViewModel: ObservableObject {
                     previousFeedback: DatabaseHelper.getString(fields["previousFeedback"] as? [String: Any]),
                     isObjectiveExclusion: DatabaseHelper.getBool(fields["isObjectiveExclusion"] as? [String: Any]),
                     objectiveExclusionReason: DatabaseHelper.getString(fields["objectiveExclusionReason"] as? [String: Any]),
+                    slaPaused: DatabaseHelper.getBool(fields["slaPaused"] as? [String: Any]),
+                    slaPausedAt: DatabaseHelper.getInt64(fields["slaPausedAt"] as? [String: Any]),
+                    slaPausedTotalMs: DatabaseHelper.getInt64(fields["slaPausedTotalMs"] as? [String: Any]),
+                    slaPauseReason: DatabaseHelper.getString(fields["slaPauseReason"] as? [String: Any]),
+                    slaPausedBy: DatabaseHelper.getString(fields["slaPausedBy"] as? [String: Any]),
                     reopenedAt: DatabaseHelper.getInt64(fields["reopenedAt"] as? [String: Any]),
                     reopenedByEmail: DatabaseHelper.getString(fields["reopenedByEmail"] as? [String: Any]),
                     reopenedByName: DatabaseHelper.getString(fields["reopenedByName"] as? [String: Any]),
@@ -2303,6 +2308,20 @@ public class SupportViewModel: ObservableObject {
             rawTickets[idx] = updated
         }
         performTicketActionApi(ticketId: ticketId, action: "UPDATE_PRIORITY", priority: cleanPriority) { ok, _ in
+            completion?(ok)
+        }
+    }
+
+    public func pauseTicketSla(ticketId: String, reason: String, completion: ((Bool) -> Void)? = nil) {
+        performTicketActionApi(ticketId: ticketId, action: "PAUSE_SLA", note: reason) { ok, _ in
+            if ok { self.fetchTickets() }
+            completion?(ok)
+        }
+    }
+
+    public func resumeTicketSla(ticketId: String, completion: ((Bool) -> Void)? = nil) {
+        performTicketActionApi(ticketId: ticketId, action: "RESUME_SLA") { ok, _ in
+            if ok { self.fetchTickets() }
             completion?(ok)
         }
     }
