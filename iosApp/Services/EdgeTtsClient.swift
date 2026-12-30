@@ -64,18 +64,21 @@ public class EdgeTtsClient: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - AUDIO PLAYER DELEGATE
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        playerLock.lock()
-        // Chỉ dọn dẹp nếu đúng player hiện hành (tránh player cũ hủy nhầm player mới đang đọc)
-        guard player === audioPlayer else {
-            playerLock.unlock()
-            return
+        // Chờ 220ms cho bộ đệm loa ngoài / Bluetooth xả hết âm tiết cuối trước khi giải phóng player (chống ngắt chữ cuối ở lần đọc 2)
+        audioQueue.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+            guard let self = self else { return }
+            self.playerLock.lock()
+            guard player === self.audioPlayer else {
+                self.playerLock.unlock()
+                return
+            }
+            let cont = self.playbackContinuation
+            self.playbackContinuation = nil
+            self.audioPlayer = nil
+            self.playerLock.unlock()
+            cont?.resume()
+            self.restoreNormalAudioSession()
         }
-        let cont = playbackContinuation
-        playbackContinuation = nil
-        audioPlayer = nil
-        playerLock.unlock()
-        cont?.resume()
-        restoreNormalAudioSession()
     }
 
     public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {

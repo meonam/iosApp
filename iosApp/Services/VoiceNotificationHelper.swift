@@ -259,9 +259,9 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             return name
         }
 
-        // 2. Dọn dẹp tiền tố mã đơn vị như "[047] - ", "047 - ", "Đơn vị: "
+        // 2. Dọn dẹp tiền tố mã đơn vị như "[047] - ", "047 - ", "CTY - ", "Đơn vị: " (CHỈ cắt mã số hoặc CTY, KHÔNG cắt nhầm "Co." trong "Co.opFood" / "Co.opmart")
         var cleaned = trimmed
-        cleaned = cleaned.replacingOccurrences(of: "^\\[?[0-9A-Za-z_-]+\\]?\\s*[-_:–.]\\s*", with: "", options: .regularExpression)
+        cleaned = cleaned.replacingOccurrences(of: "(?i)^\\[?(?:[0-9]{2,5}|CTY)\\]?\\s*[-_:–.]\\s*", with: "", options: .regularExpression)
         cleaned = cleaned.replacingOccurrences(of: "(?i)^(don vi|chi nhanh|st|kho|van phong)\\s*:\\s*", with: "", options: .regularExpression)
         cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
 
