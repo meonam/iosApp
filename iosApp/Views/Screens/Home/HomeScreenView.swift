@@ -460,16 +460,16 @@ public struct HomeScreenView: View {
                             onNavigate(.supportHub)
                         }
                     },
-                    onOpenDevices: {
-                        activeSheet = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            onNavigate(.deviceList)
-                        }
-                    },
                     onOpenTicket: { _ in
                         activeSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             onNavigate(.supportHub)
+                        }
+                    },
+                    onOpenDevices: {
+                        activeSheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            onNavigate(.deviceList)
                         }
                     }
                 )
