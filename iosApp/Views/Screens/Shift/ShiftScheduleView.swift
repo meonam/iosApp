@@ -953,6 +953,7 @@ public struct ShiftScheduleView: View {
                                 .border(Color.appCardBorder, width: 0.5)
                             }
                         }
+                        .frame(width: leftColWidth, alignment: .leading)
                         .overlay(
                             Rectangle()
                                 .fill(Color.appHeaderDarkNavy.opacity(0.25))
@@ -1049,6 +1050,7 @@ public struct ShiftScheduleView: View {
                                 }
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }

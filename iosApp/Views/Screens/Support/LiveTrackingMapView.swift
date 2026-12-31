@@ -188,112 +188,120 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
     func updateUIView(_ uiView: MKMapView, context: Context) {
         context.coordinator.parent = self
 
-        // 1. Cập nhật các Annotations
-        uiView.removeAnnotations(uiView.annotations)
-        var annotationsToAdd: [MKAnnotation] = []
+        let coSignature = collaboratorTrackings
+            .sorted(by: { $0.key < $1.key })
+            .map { "\($0.key):\($0.value.currentLat),\($0.value.currentLng),\($0.value.status),\($0.value.isGpsLost),\($0.value.routeCoordinates.count)" }
+            .joined(separator: ";")
+        let renderSignature = [
+            "\(destCoord?.latitude ?? 0),\(destCoord?.longitude ?? 0),\(destName)",
+            "\(startCoord?.latitude ?? 0),\(startCoord?.longitude ?? 0)",
+            "\(techCoord?.latitude ?? 0),\(techCoord?.longitude ?? 0),\(techName),\(isSpecialist),\(isEnRoute),\(isGpsLost)",
+            "\(arrivalRadiusMeters)|\(trailPoints.count)|\(trailPoints.last?.description ?? "")|\(roadCoordinates.count)|\(coSignature)"
+        ].joined(separator: "|")
 
-        // Điểm đến
+        var annotationsToAdd: [MKAnnotation] = []
         if let dest = destCoord, dest.latitude != 0, dest.longitude != 0 {
-            let destPin = CustomMapPin(
+            annotationsToAdd.append(CustomMapPin(
                 coordinate: dest,
                 title: destName.isEmpty ? "Điểm hỗ trợ" : destName,
                 subtitle: "Điểm đến",
                 pinType: .destination
-            )
-            annotationsToAdd.append(destPin)
+            ))
         }
-
-        // Điểm xuất phát (Start Point A)
         if let start = startCoord, start.latitude != 0, start.longitude != 0 {
-            let startPin = CustomMapPin(
+            annotationsToAdd.append(CustomMapPin(
                 coordinate: start,
                 title: "Điểm xuất phát",
                 subtitle: "Khởi hành",
                 pinType: .startPoint
-            )
-            annotationsToAdd.append(startPin)
+            ))
         }
-
-        // KTV / Chuyên viên chính
         if let tech = techCoord, tech.latitude != 0, tech.longitude != 0 {
             let roleTitle = isSpecialist ? "Chuyên viên" : "KTV"
-            let techPin = CustomMapPin(
+            annotationsToAdd.append(CustomMapPin(
                 coordinate: tech,
                 title: techName.isEmpty ? roleTitle : techName,
                 subtitle: isEnRoute ? "Đang di chuyển" : "Vị trí",
                 pinType: .mainTech,
                 isSpecialist: isSpecialist,
                 isGpsLost: isGpsLost
-            )
-            annotationsToAdd.append(techPin)
+            ))
         }
-
-        // KTV / Chuyên viên Phối Hợp (Collaborators)
         for (_, coTracking) in collaboratorTrackings {
             if coTracking.currentLat != 0 && coTracking.currentLng != 0 {
-                let coPin = CustomMapPin(
+                annotationsToAdd.append(CustomMapPin(
                     coordinate: CLLocationCoordinate2D(latitude: coTracking.currentLat, longitude: coTracking.currentLng),
                     title: coTracking.technicianName.isEmpty ? "Phối hợp" : coTracking.technicianName,
                     subtitle: coTracking.status == "ARRIVED" ? "Đã đến nơi" : "Đang phối hợp",
                     pinType: .coTech,
                     isGpsLost: coTracking.isGpsLost
-                )
-                annotationsToAdd.append(coPin)
+                ))
             }
         }
 
-        uiView.addAnnotations(annotationsToAdd)
+        if context.coordinator.lastRenderSignature != renderSignature {
+            context.coordinator.lastRenderSignature = renderSignature
 
-        // 2. Cập nhật Overlays (Bán kính đến nơi + Tuyến đường thực tế OSRM)
-        if !uiView.overlays.contains(where: { $0 is MKTileOverlay }) {
-            let googleTileOverlay = GoogleMapsTileOverlay()
-            uiView.addOverlay(googleTileOverlay, level: .aboveRoads)
-        }
-        let nonTileOverlays = uiView.overlays.filter { !($0 is MKTileOverlay) }
-        uiView.removeOverlays(nonTileOverlays)
+            // 1. Cập nhật các Annotations
+            uiView.removeAnnotations(uiView.annotations)
+            uiView.addAnnotations(annotationsToAdd)
 
-        // Vùng tròn bán kính xác nhận đến nơi
-        if let dest = destCoord, dest.latitude != 0, dest.longitude != 0 {
-            let circle = MKCircle(center: dest, radius: arrivalRadiusMeters)
-            uiView.addOverlay(circle, level: .aboveRoads)
-        }
+            // 2. Cập nhật Overlays (Bán kính đến nơi + Tuyến đường thực tế OSRM)
+            if !uiView.overlays.contains(where: { $0 is MKTileOverlay }) {
+                let googleTileOverlay = GoogleMapsTileOverlay()
+                uiView.addOverlay(googleTileOverlay, level: .aboveRoads)
+            }
+            let nonTileOverlays = uiView.overlays.filter { !($0 is MKTileOverlay) }
+            uiView.removeOverlays(nonTileOverlays)
 
-        // Vết đường GPS thực tế KTV đã đi qua (nét liền xanh lá đậm)
-        if trailPoints.count >= 2 {
-            var tCoords = trailPoints.compactMap { pt -> CLLocationCoordinate2D? in
+            // Vùng tròn bán kính xác nhận đến nơi
+            if let dest = destCoord, dest.latitude != 0, dest.longitude != 0 {
+                let circle = MKCircle(center: dest, radius: arrivalRadiusMeters)
+                uiView.addOverlay(circle, level: .aboveRoads)
+            }
+
+            // Vết đường GPS thực tế KTV đã đi qua (nét liền xanh lá đậm)
+            if trailPoints.count >= 2 {
+                var tCoords = trailPoints.compactMap { pt -> CLLocationCoordinate2D? in
+                    guard pt.count >= 2, pt[0] != 0, pt[1] != 0 else { return nil }
+                    return CLLocationCoordinate2D(latitude: pt[0], longitude: pt[1])
+                }
+                if tCoords.count >= 2 {
+                    let trailPoly = MKPolyline(coordinates: &tCoords, count: tCoords.count)
+                    trailPoly.title = "TrailRoute"
+                    uiView.addOverlay(trailPoly, level: .aboveRoads)
+                }
+            }
+
+            // Tuyến đường KTV / Chuyên viên chính (đoạn đường còn lại tới siêu thị)
+            var mainCoords = roadCoordinates.compactMap { pt -> CLLocationCoordinate2D? in
                 guard pt.count >= 2, pt[0] != 0, pt[1] != 0 else { return nil }
                 return CLLocationCoordinate2D(latitude: pt[0], longitude: pt[1])
             }
-            if tCoords.count >= 2 {
-                let trailPoly = MKPolyline(coordinates: &tCoords, count: tCoords.count)
-                trailPoly.title = "TrailRoute"
-                uiView.addOverlay(trailPoly, level: .aboveRoads)
-            }
-        }
-
-        // Tuyến đường KTV / Chuyên viên chính (đoạn đường còn lại tới siêu thị)
-        if roadCoordinates.count >= 2 {
-            var coords = roadCoordinates.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
-            let polyline = MKPolyline(coordinates: &coords, count: coords.count)
-            polyline.title = "MainRoute"
-            uiView.addOverlay(polyline, level: .aboveRoads)
-        } else if let tech = techCoord, let dest = destCoord,
-                  tech.latitude != 0, tech.longitude != 0,
-                  dest.latitude != 0, dest.longitude != 0 {
-            var coords = [tech, dest]
-            let polyline = MKPolyline(coordinates: &coords, count: 2)
-            polyline.title = "MainRoute"
-            uiView.addOverlay(polyline, level: .aboveRoads)
-        }
-
-        // Tuyến đường của KTV / Chuyên viên phối hợp
-        for (_, coTracking) in collaboratorTrackings {
-            let coCoords = coTracking.routeCoordinates
-            if coCoords.count >= 2 {
-                var coords = coCoords.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
-                let polyline = MKPolyline(coordinates: &coords, count: coords.count)
-                polyline.title = "CoTechRoute"
+            if mainCoords.count >= 2 {
+                let polyline = MKPolyline(coordinates: &mainCoords, count: mainCoords.count)
+                polyline.title = "MainRoute"
                 uiView.addOverlay(polyline, level: .aboveRoads)
+            } else if let tech = techCoord, let dest = destCoord,
+                      tech.latitude != 0, tech.longitude != 0,
+                      dest.latitude != 0, dest.longitude != 0 {
+                var coords = [tech, dest]
+                let polyline = MKPolyline(coordinates: &coords, count: 2)
+                polyline.title = "MainRoute"
+                uiView.addOverlay(polyline, level: .aboveRoads)
+            }
+
+            // Tuyến đường của KTV / Chuyên viên phối hợp
+            for (_, coTracking) in collaboratorTrackings {
+                var coCoords = coTracking.routeCoordinates.compactMap { pt -> CLLocationCoordinate2D? in
+                    guard pt.count >= 2, pt[0] != 0, pt[1] != 0 else { return nil }
+                    return CLLocationCoordinate2D(latitude: pt[0], longitude: pt[1])
+                }
+                if coCoords.count >= 2 {
+                    let polyline = MKPolyline(coordinates: &coCoords, count: coCoords.count)
+                    polyline.title = "CoTechRoute"
+                    uiView.addOverlay(polyline, level: .aboveRoads)
+                }
             }
         }
 
@@ -356,12 +364,85 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
     class Coordinator: NSObject, MKMapViewDelegate {
         var parent: LiveTrackingMKMapView
         var hasInitializedBounds = false
+        var lastRenderSignature = ""
         var lastRecenterTrigger = 0
         var lastFitBoundsTrigger = 0
         var lastZoomTrigger = 0
 
         init(_ parent: LiveTrackingMKMapView) {
             self.parent = parent
+        }
+
+        private func renderPillPinImage(label: String, iconText: String, accentHex: String, circleSize: CGFloat, maxWidth: CGFloat) -> UIImage {
+            let font = UIFont.systemFont(ofSize: 11, weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(hex: accentHex)]
+            let rawText = "\(iconText) \(label)"
+            let measured = (rawText as NSString).size(withAttributes: attrs)
+            let pillW = min(maxWidth, max(64, ceil(measured.width) + 18))
+            let pillH: CGFloat = 22
+            let totalH = pillH + 4 + circleSize + 4
+            let totalW = max(pillW, circleSize + 8)
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH))
+            return renderer.image { ctx in
+                let cg = ctx.cgContext
+                let pillRect = CGRect(x: (totalW - pillW) / 2.0, y: 1, width: pillW, height: pillH)
+                let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: 11)
+                cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.18).cgColor)
+                UIColor.white.setFill()
+                pillPath.fill()
+                cg.setShadow(offset: .zero, blur: 0, color: nil)
+                UIColor(hex: accentHex).setStroke()
+                pillPath.lineWidth = 1.4
+                pillPath.stroke()
+
+                let pStyle = NSMutableParagraphStyle()
+                pStyle.alignment = .center
+                pStyle.lineBreakMode = .byTruncatingTail
+                let drawAttrs: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: UIColor(hex: accentHex),
+                    .paragraphStyle: pStyle
+                ]
+                (rawText as NSString).draw(in: pillRect.insetBy(dx: 7, dy: 4), withAttributes: drawAttrs)
+
+                let cx = totalW / 2.0
+                let cy = pillH + 4 + circleSize / 2.0
+                let cRect = CGRect(x: cx - circleSize / 2.0, y: cy - circleSize / 2.0, width: circleSize, height: circleSize)
+                cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.22).cgColor)
+                UIColor.white.setFill()
+                cg.fillEllipse(in: cRect)
+                cg.setShadow(offset: .zero, blur: 0, color: nil)
+                UIColor(hex: accentHex).setStroke()
+                cg.setLineWidth(2.4)
+                cg.strokeEllipse(in: cRect.insetBy(dx: 1.2, dy: 1.2))
+
+                let iconFont = UIFont.systemFont(ofSize: circleSize * 0.5)
+                let iconSize = (iconText as NSString).size(withAttributes: [.font: iconFont])
+                (iconText as NSString).draw(
+                    at: CGPoint(x: cx - iconSize.width / 2.0, y: cy - iconSize.height / 2.0),
+                    withAttributes: [.font: iconFont]
+                )
+            }
+        }
+
+        private func renderStartPointImage() -> UIImage {
+            let size: CGFloat = 30
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+            return renderer.image { ctx in
+                let cg = ctx.cgContext
+                let rect = CGRect(x: 2, y: 2, width: size - 4, height: size - 4)
+                UIColor(hex: "#16A34A").setFill()
+                cg.fillEllipse(in: rect)
+                UIColor.white.setStroke()
+                cg.setLineWidth(2.0)
+                cg.strokeEllipse(in: rect)
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 12, weight: .bold),
+                    .foregroundColor: UIColor.white
+                ]
+                let tSize = ("A" as NSString).size(withAttributes: attrs)
+                ("A" as NSString).draw(at: CGPoint(x: (size - tSize.width) / 2.0, y: (size - tSize.height) / 2.0), withAttributes: attrs)
+            }
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
@@ -383,138 +464,27 @@ struct LiveTrackingMKMapView: UIViewRepresentable {
                 view?.annotation = customPin
             }
 
-            view?.subviews.forEach { $0.removeFromSuperview() }
-
             switch customPin.pinType {
             case .destination:
-                let hosting = UIHostingController(
-                    rootView: VStack(spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text("📍")
-                                .font(.system(size: 11))
-                            Text(customPin.title ?? "Điểm đến")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: "#DC2626"))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.white)
-                        .cornerRadius(12)
-                        .shadow(color: Color.black.opacity(0.18), radius: 3, x: 0, y: 1)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "#EF4444"), lineWidth: 1.5))
-
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(Color(hex: "#DC2626"))
-                            .background(Circle().fill(Color.white).frame(width: 14, height: 14))
-                    }
-                )
-                hosting.view.backgroundColor = .clear
-                hosting.view.frame = CGRect(x: 0, y: 0, width: 170, height: 52)
-                view?.frame = hosting.view.frame
-                view?.addSubview(hosting.view)
-                view?.centerOffset = CGPoint(x: 0, y: -26)
-
+                let img = renderPillPinImage(label: customPin.title ?? "Điểm đến", iconText: "📍", accentHex: "#DC2626", circleSize: 28, maxWidth: 170)
+                view?.image = img
+                view?.centerOffset = CGPoint(x: 0, y: -img.size.height / 2.0 + 4)
             case .startPoint:
-                let hosting = UIHostingController(
-                    rootView: ZStack {
-                        Circle()
-                            .fill(Color(hex: "#16A34A"))
-                            .frame(width: 26, height: 26)
-                            .shadow(radius: 2)
-                        Circle()
-                            .stroke(Color.white, lineWidth: 2)
-                            .frame(width: 26, height: 26)
-                        Text("A")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                )
-                hosting.view.backgroundColor = .clear
-                hosting.view.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
-                view?.frame = hosting.view.frame
-                view?.addSubview(hosting.view)
-                view?.centerOffset = CGPoint(x: 0, y: -15)
-
+                let img = renderStartPointImage()
+                view?.image = img
+                view?.centerOffset = CGPoint(x: 0, y: -img.size.height / 2.0)
             case .mainTech:
                 let name = customPin.title ?? (customPin.isSpecialist ? "Chuyên viên" : "KTV")
                 let rolePrefix = customPin.isSpecialist ? "Chuyên viên: " : "KTV: "
                 let themeHex = customPin.isGpsLost ? "#DC2626" : (customPin.isSpecialist ? "#7C3AED" : "#002A8F")
-                let hosting = UIHostingController(
-                    rootView: VStack(spacing: 3) {
-                        HStack(spacing: 4) {
-                            Text(customPin.isGpsLost ? "⚠️" : "🛵")
-                                .font(.system(size: 11))
-                            Text("\(rolePrefix)\(name)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: themeHex))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.white)
-                        .cornerRadius(12)
-                        .shadow(color: Color.black.opacity(0.18), radius: 3, x: 0, y: 1)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: themeHex), lineWidth: 1.3))
-
-                        ZStack {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 40, height: 40)
-                                .shadow(radius: 3)
-                            Circle()
-                                .stroke(Color(hex: themeHex), lineWidth: 2.5)
-                                .frame(width: 40, height: 40)
-                            Text(customPin.isGpsLost ? "⚠️" : "🛵")
-                                .font(.system(size: 20))
-                        }
-                    }
-                )
-                hosting.view.backgroundColor = .clear
-                hosting.view.frame = CGRect(x: 0, y: 0, width: 175, height: 68)
-                view?.frame = hosting.view.frame
-                view?.addSubview(hosting.view)
-                view?.centerOffset = CGPoint(x: 0, y: -28)
-
+                let img = renderPillPinImage(label: "\(rolePrefix)\(name)", iconText: customPin.isGpsLost ? "⚠️" : "🛵", accentHex: themeHex, circleSize: 38, maxWidth: 175)
+                view?.image = img
+                view?.centerOffset = CGPoint(x: 0, y: -img.size.height / 2.0 + 4)
             case .coTech:
                 let name = customPin.title ?? "Phối hợp"
-                let themeHex = "#7C3AED"
-                let hosting = UIHostingController(
-                    rootView: VStack(spacing: 3) {
-                        HStack(spacing: 4) {
-                            Text("🛵")
-                                .font(.system(size: 11))
-                            Text("[Phối hợp] \(name)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: themeHex))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.white)
-                        .cornerRadius(12)
-                        .shadow(color: Color.black.opacity(0.18), radius: 3, x: 0, y: 1)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: themeHex), lineWidth: 1.3))
-
-                        ZStack {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 36, height: 36)
-                                .shadow(radius: 3)
-                            Circle()
-                                .stroke(Color(hex: themeHex), lineWidth: 2.2)
-                                .frame(width: 36, height: 36)
-                            Text("🛵")
-                                .font(.system(size: 18))
-                        }
-                    }
-                )
-                hosting.view.backgroundColor = .clear
-                hosting.view.frame = CGRect(x: 0, y: 0, width: 160, height: 62)
-                view?.frame = hosting.view.frame
-                view?.addSubview(hosting.view)
-                view?.centerOffset = CGPoint(x: 0, y: -25)
+                let img = renderPillPinImage(label: "[Phối hợp] \(name)", iconText: "🛵", accentHex: "#7C3AED", circleSize: 34, maxWidth: 160)
+                view?.image = img
+                view?.centerOffset = CGPoint(x: 0, y: -img.size.height / 2.0 + 4)
             }
 
             return view
@@ -1039,8 +1009,8 @@ public struct LiveTrackingMapView: View {
                 request.setValue("Bearer \(viewModel.idToken)", forHTTPHeaderField: "Authorization")
             }
             request.timeoutInterval = 6.0
-            if let (data, resp) = await DatabaseHelper.executeSafeRequest(request),
-               let http = resp as? HTTPURLResponse, http.statusCode == 200,
+            if let (data, http) = await DatabaseHelper.executeSafeRequest(request),
+               http.statusCode == 200,
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let fields = json["fields"] as? [String: Any] {
                 let lat = DatabaseHelper.getDouble(fields["lat"] as? [String: Any])

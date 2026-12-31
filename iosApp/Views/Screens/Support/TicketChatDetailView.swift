@@ -1102,6 +1102,9 @@ public struct TicketChatDetailView: View {
             slaMode: SlaWorkingHoursCalculator.resolveTicketSlaMode(ticket: currentTicket, forResponseP1: false),
             priorityRaw: currentTicket.priority,
             isPaused: currentTicket.slaPaused || isTicketDone || activeFullScreen != nil || activeSheet != nil,
+            slaPaused: currentTicket.slaPaused,
+            slaPausedAt: currentTicket.slaPausedAt,
+            slaPausedTotalMs: currentTicket.slaPausedTotalMs,
             priorityText: priorityLabel(currentTicket.priority),
             priorityBg: priorityColor(currentTicket.priority),
             canChangePriority: !isTicketDone && (isAdminOrHelpDesk || viewModel.user.isClusterLeader),
@@ -4627,6 +4630,9 @@ private struct LiveSlaCountdownBarView: View {
     let slaMode: String
     let priorityRaw: String
     let isPaused: Bool
+    let slaPaused: Bool
+    let slaPausedAt: Int64
+    let slaPausedTotalMs: Int64
     let priorityText: String
     let priorityBg: Color
     let canChangePriority: Bool
@@ -4635,13 +4641,15 @@ private struct LiveSlaCountdownBarView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: isPaused ? 60.0 : 1.0)) { context in
             let nowMs = Int64(context.date.timeIntervalSince1970 * 1000)
-            let elapsedWorkingMs = SlaWorkingHoursCalculator.computeWorkingMs(
+            let effectiveEndMs = (slaPaused && slaPausedAt > 0) ? slaPausedAt : nowMs
+            let rawWorkingMs = SlaWorkingHoursCalculator.computeWorkingMs(
                 startMs: startMs,
-                endMs: nowMs,
+                endMs: effectiveEndMs,
                 mode: slaMode,
                 priority: priorityRaw
             )
-            let isOffHoursPaused = !SlaWorkingHoursCalculator.isWithinWorkingHours(
+            let elapsedWorkingMs = max(0, rawWorkingMs - slaPausedTotalMs)
+            let isOffHoursPaused = !slaPaused && !SlaWorkingHoursCalculator.isWithinWorkingHours(
                 nowMs: nowMs,
                 mode: slaMode,
                 priority: priorityRaw
@@ -4655,15 +4663,15 @@ private struct LiveSlaCountdownBarView: View {
             let textStr = isOverdue
                 ? String(format: "+%02d:%02d:%02d", h, m, s)
                 : String(format: "%02d:%02d:%02d", h, m, s)
-            let statusColor: Color = isOverdue
-                ? Color(hex: "#EF4444")
-                : (isOffHoursPaused ? Color(hex: "#475569") : Color(hex: "#16A34A"))
-            let statusText: String = isOverdue
-                ? "⚠ QUÁ HẠN SLA: \(textStr)"
-                : (isOffHoursPaused ? "⏸ Tạm dừng SLA (Ngoài giờ) • Còn \(textStr)" : "SLA còn lại: \(textStr)")
+            let statusColor: Color = slaPaused
+                ? Color(hex: "#5B21B6")
+                : (isOverdue ? Color(hex: "#EF4444") : (isOffHoursPaused ? Color(hex: "#475569") : Color(hex: "#16A34A")))
+            let statusText: String = slaPaused
+                ? (isOverdue ? "⏸ SLA tạm ngưng • Quá hạn \(textStr)" : "⏸ SLA tạm ngưng • Còn \(textStr)")
+                : (isOverdue ? "⚠ QUÁ HẠN SLA: \(textStr)" : (isOffHoursPaused ? "⏸ Tạm dừng SLA (Ngoài giờ) • Còn \(textStr)" : "SLA còn lại: \(textStr)"))
 
             HStack(spacing: 6) {
-                Image(systemName: isOffHoursPaused && !isOverdue ? "pause.circle.fill" : "clock.fill")
+                Image(systemName: (slaPaused || isOffHoursPaused) && !isOverdue ? "pause.circle.fill" : "clock.fill")
                     .font(.system(size: 11))
                     .foregroundColor(statusColor)
 
@@ -4694,7 +4702,7 @@ private struct LiveSlaCountdownBarView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(isOverdue ? Color(hex: "#FEE2E2") : Color(hex: "#DCFCE7"))
+            .background(slaPaused ? Color(hex: "#EDE9FE") : (isOverdue ? Color(hex: "#FEE2E2") : Color(hex: "#DCFCE7")))
         }
     }
 }

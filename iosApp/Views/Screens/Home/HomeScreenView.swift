@@ -19,6 +19,7 @@ public struct HomeScreenView: View {
 
     @State private var showLogoutConfirmDialog: Bool = false
     @State private var showOverflowMenu: Bool = false
+    @State private var showRatingDetailAlert: Bool = false
     @State private var accessRestrictedMessage: String? = nil
 
     // Image Picker for Avatar
@@ -37,6 +38,7 @@ public struct HomeScreenView: View {
         case printQr
         case statistics
         case broadcastBanner
+        case chatbot
 
         var id: String {
             switch self {
@@ -51,6 +53,7 @@ public struct HomeScreenView: View {
             case .printQr: return "printQr"
             case .statistics: return "statistics"
             case .broadcastBanner: return "broadcastBanner"
+            case .chatbot: return "chatbot"
             }
         }
     }
@@ -106,6 +109,15 @@ public struct HomeScreenView: View {
                             }
 
                             Spacer()
+
+                            // Nút Trợ lý IT
+                            Button(action: { activeSheet = .chatbot }) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundColor(Color(hex: "#FDE047"))
+                                    .frame(width: 40, height: 44)
+                                    .contentShape(Rectangle())
+                            }
 
                             // Nút Chuông thông báo (Kèm Badge số lượng màu hồng #F40266)
                             Button(action: { activeSheet = .notifications }) {
@@ -437,6 +449,30 @@ public struct HomeScreenView: View {
                         }
                     }
                 )
+            case .chatbot:
+                ChatbotSheetView(
+                    isGuest: false,
+                    onDismiss: { activeSheet = nil },
+                    onCreateTicket: { draft in
+                        activeSheet = nil
+                        ChatbotPendingDraftStore.shared.draft = draft
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            onNavigate(.supportHub)
+                        }
+                    },
+                    onOpenDevices: {
+                        activeSheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            onNavigate(.deviceList)
+                        }
+                    },
+                    onOpenTicket: { _ in
+                        activeSheet = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            onNavigate(.supportHub)
+                        }
+                    }
+                )
             }
         }
         .onChange(of: activeSheet) { sheet in
@@ -510,8 +546,44 @@ public struct HomeScreenView: View {
 
             // Thông tin cá nhân theo Bố cục Phân tầng (Tiered Hierarchy)
             VStack(alignment: .leading, spacing: 4) {
-                // Tầng 1: Huy hiệu vai trò (Role Badge)
-                roleBadgeView
+                // Tầng 1: Huy hiệu vai trò (Role Badge) + Sao đánh giá trong tháng
+                HStack(spacing: 6) {
+                    roleBadgeView
+                    if let rs = viewModel.ratingSummary, rs.eligible, rs.month.count > 0 {
+                        let starColor: Color = rs.month.avg >= 4.5
+                            ? Color(hex: "#B45309")
+                            : (rs.month.avg >= 3.5 ? Color(hex: "#C2410C") : Color(hex: "#BE123C"))
+                        let starBg: Color = rs.month.avg >= 4.5
+                            ? Color(hex: "#F59E0B").opacity(0.16)
+                            : (rs.month.avg >= 3.5 ? Color(hex: "#EA580C").opacity(0.16) : Color(hex: "#E11D48").opacity(0.16))
+                        Button(action: { showRatingDetailAlert = true }) {
+                            Text("⭐ \(String(format: "%.1f", rs.month.avg)) (\(rs.month.count))")
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .foregroundColor(starColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(starBg)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(starColor.opacity(0.3), lineWidth: 1))
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                }
+                .alert("Đánh giá chất lượng xử lý", isPresented: $showRatingDetailAlert) {
+                    Button("Đóng", role: .cancel) {}
+                } message: {
+                    if let rs = viewModel.ratingSummary {
+                        let mStr = rs.month.count > 0
+                            ? "Tháng này (\(rs.monthLabel)): ⭐ \(String(format: "%.1f", rs.month.avg)) (\(rs.month.count) lượt)\n5★: \(rs.month.s5) • 4★: \(rs.month.s4) • 3★: \(rs.month.s3) • 2★: \(rs.month.s2) • 1★: \(rs.month.s1)"
+                            : "Tháng này (\(rs.monthLabel)): Chưa có đánh giá"
+                        let tStr = rs.today.count > 0
+                            ? "Hôm nay: ⭐ \(String(format: "%.1f", rs.today.avg)) (\(rs.today.count) lượt)\n5★: \(rs.today.s5) • 4★: \(rs.today.s4) • 3★: \(rs.today.s3) • 2★: \(rs.today.s2) • 1★: \(rs.today.s1)"
+                            : "Hôm nay: Chưa có đánh giá"
+                        Text("\(mStr)\n\n\(tStr)")
+                    }
+                }
 
                 // Tầng 2: Họ và tên người dùng (Khóa cố định tại Hồ sơ cá nhân — cập nhật tập trung tại Quản lý Nhân sự)
                 let displayName = !viewModel.user.fullName.isEmpty ? viewModel.user.fullName : (viewModel.user.email.components(separatedBy: "@").first ?? "Người dùng")
@@ -527,42 +599,18 @@ public struct HomeScreenView: View {
                     .foregroundColor(Color.secondary)
                     .lineLimit(1)
 
-                // Tầng 4: SĐT (Khóa cố định tại Hồ sơ cá nhân) & Nút Đổi mật khẩu
-                HStack(spacing: 4) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "phone.fill")
-                            .font(.system(size: 10))
-                            .foregroundColor(Color.appPrimaryPink)
+                // Tầng 4: SĐT (Khóa cố định tại Hồ sơ cá nhân; Đổi mật khẩu nằm trong menu dấu 3 chấm)
+                HStack(spacing: 3) {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.appPrimaryPink)
 
-                        Text(!viewModel.user.phone.isEmpty ? viewModel.user.phone : "Chưa có SĐT")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(!viewModel.user.phone.isEmpty ? Color.primary : Color.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .layoutPriority(1)
-
-                    Spacer(minLength: 4)
-
-                    // Nút Đổi mật khẩu Pill (Theme adaptive)
-                    Button(action: { activeSheet = .changePassword }) {
-                        HStack(spacing: 3) {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(Color.appPrimaryPink)
-                            Text("Đổi mật khẩu")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color.appPrimaryPink)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.appPrimaryPink.opacity(0.1))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.appPrimaryPink.opacity(0.3), lineWidth: 1))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
+                    Text(!viewModel.user.phone.isEmpty ? viewModel.user.phone : "Chưa có SĐT")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(!viewModel.user.phone.isEmpty ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 // Tầng 5: Đơn vị sở hữu thống nhất theo vai trò trên cả 4 nền tảng
@@ -838,6 +886,15 @@ public struct HomeScreenView: View {
                         bgColor: Color(hex: "#FFE4E6")
                     ) {
                         onNavigate(.supportHub)
+                    }
+
+                    quickAccessCard(
+                        icon: "sparkles",
+                        label: "Trợ lý IT",
+                        iconColor: Color(hex: "#4338CA"),
+                        bgColor: Color(hex: "#E0E7FF")
+                    ) {
+                        activeSheet = .chatbot
                     }
 
                     if canQrScanShortcut {

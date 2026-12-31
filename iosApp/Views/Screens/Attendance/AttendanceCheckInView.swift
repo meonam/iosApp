@@ -86,10 +86,15 @@ public struct AttendanceCheckInView: View {
                     } else if !canAccessAttendance {
                         restrictedAccessView
                     } else {
-                        zeroScrollAttendanceBody
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .padding(.bottom, max(geometry.safeAreaInsets.bottom, 8))
+                        GeometryReader { scrollGeo in
+                            ScrollView(.vertical, showsIndicators: false) {
+                                zeroScrollAttendanceBody
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 10)
+                                    .padding(.bottom, 16)
+                                    .frame(maxWidth: .infinity, minHeight: scrollGeo.size.height)
+                            }
+                        }
                     }
                 }
 
@@ -427,7 +432,7 @@ public struct AttendanceCheckInView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QltbSlaConfigUpdated"))) { _ in
             viewModel.fetchMyApprovedOtToday()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
         .onChange(of: effectiveExtraDutyOn) { newVal in
             if !newVal, viewModel.todayRecord?.isCheckedIn != true, let primary = scheduledPrimaryShift {
                 viewModel.selectedShiftType = primary
@@ -3003,7 +3008,7 @@ private struct OnsiteNavigationMapSheet: View {
             liveTrail = []
             fetchOsrmRouteIfNeeded(force: true)
         }
-        .onChange(of: viewModel.currentLocation?.latitude) { _ in
+        .onChange(of: "\(viewModel.currentLocation?.latitude ?? 0),\(viewModel.currentLocation?.longitude ?? 0)") { _ in
             appendTrailPointIfMoved()
             fetchOsrmRouteIfNeeded(force: false)
         }
@@ -3118,7 +3123,9 @@ private struct OnsiteNavMKMapView: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         // Chỉ xóa & vẽ lại overlays/pins khi dữ liệu tuyến thực sự thay đổi (tránh giật/treo MapKit Metal trên iOS 18/26)
-        let dataKey = "\(routeCoords.count)|\(liveTrail.count)|\(isReturning)|\(hubCoord?.latitude ?? 0),\(hubCoord?.longitude ?? 0)|\(destCoord?.latitude ?? 0),\(destCoord?.longitude ?? 0)|\(hubTitle)|\(destTitle)"
+        let lastTrailLat = liveTrail.last?.latitude ?? 0
+        let lastTrailLng = liveTrail.last?.longitude ?? 0
+        let dataKey = "\(routeCoords.count)|\(liveTrail.count)|\(lastTrailLat),\(lastTrailLng)|\(isReturning)|\(hubCoord?.latitude ?? 0),\(hubCoord?.longitude ?? 0)|\(destCoord?.latitude ?? 0),\(destCoord?.longitude ?? 0)|\(hubTitle)|\(destTitle)"
         if context.coordinator.lastRenderKey != dataKey {
             context.coordinator.lastRenderKey = dataKey
             map.removeOverlays(map.overlays)

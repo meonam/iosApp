@@ -894,6 +894,14 @@ public enum CoopmartDirectory {
             keyTokens: ["PRO VŨ YÊN", "CO.OPMART VŨ YÊN", "VŨ YÊN", "VU YEN"]
         ),
         CoopmartStore(
+            name: "CO.OPMART THỦ THỪA",
+            address: "Khu đô thị Agora City, Đường Tỉnh 818, Xã Thủ Thừa, Tỉnh Tây Ninh",
+            phone: "",
+            lat: 10.6136349,
+            lng: 106.4033748,
+            keyTokens: ["580", "CO.OPMART THỦ THỪA", "CO.OP THỦ THỪA", "THỦ THỪA", "THU THUA"]
+        ),
+        CoopmartStore(
             name: "CO.OP BẮC GIANG",
             address: "51 Nguyễn Văn Cừ, Phường Bắc Giang, Tỉnh Bắc Ninh",
             phone: "(0204) 3.549.999",
@@ -1600,6 +1608,7 @@ public enum SgcoopStores {
         SgcoopStore(code: "575", shortName: "PHAM_THE_HIEN", fullName: "575 - Co.opmart Phạm Thế Hiển"),
         SgcoopStore(code: "CM_THONG_NHAT", shortName: "THONG_NHAT", fullName: "Co.opmart Thống Nhất"),
         SgcoopStore(code: "577", shortName: "VU_YEN", fullName: "577 - Co.opmart Vũ Yên"),
+        SgcoopStore(code: "580", shortName: "THU_THUA", fullName: "580 - Co.opmart Thủ Thừa"),
         SgcoopStore(code: "VPLH", shortName: "VPLH", fullName: "Văn Phòng Liên Hiệp (131 Điện Biên Phủ)"),
         SgcoopStore(code: "PCNTT", shortName: "PCNTT", fullName: "Phòng CNTT & CĐS (IT Tập trung)"),
         SgcoopStore(code: "TTPP_ST", shortName: "TTPP_SONG_THAN", fullName: "Tổng kho SG Co.op / TTPP Sóng Thần"),

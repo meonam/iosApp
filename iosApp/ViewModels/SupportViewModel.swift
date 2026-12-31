@@ -4181,6 +4181,8 @@ public class SupportViewModel: ObservableObject {
                             }()
                             let uLat = (item["lastLat"] as? Double) ?? 0
                             let uLng = (item["lastLng"] as? Double) ?? 0
+                            let shiftStatus = (item["shiftStatus"] as? String) ?? ""
+                            let shiftBadgeLabel = (item["shiftBadgeLabel"] as? String) ?? ""
                             fastKtvs.append(KtvOnlineLocation(
                                 name: fn.isEmpty ? em : fn,
                                 email: em,
@@ -4203,7 +4205,9 @@ public class SupportViewModel: ObservableObject {
                                 isBlacklisted: isBlacklisted,
                                 isOnDuty: duty,
                                 onDutyShift: shift,
-                                isClusterLeader: isLeader
+                                isClusterLeader: isLeader,
+                                shiftStatus: shiftStatus,
+                                shiftBadgeLabel: shiftBadgeLabel
                             ))
                         }
                     }

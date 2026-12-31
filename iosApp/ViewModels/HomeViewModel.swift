@@ -3,6 +3,23 @@ import UIKit
 import UserNotifications
 
 // MARK: - HOME VIEW MODEL (ĐỒNG BỘ 1:1 VỚI HOMESCREEN.KT TRÊN ANDROID)
+public struct UserRatingBucket: Decodable {
+    public let avg: Double
+    public let count: Int
+    public let s5: Int
+    public let s4: Int
+    public let s3: Int
+    public let s2: Int
+    public let s1: Int
+}
+
+public struct UserRatingSummary: Decodable {
+    public let eligible: Bool
+    public let monthLabel: String
+    public let month: UserRatingBucket
+    public let today: UserRatingBucket
+}
+
 @MainActor
 public class HomeViewModel: ObservableObject {
     @Published public var user: User
@@ -14,6 +31,7 @@ public class HomeViewModel: ObservableObject {
     @Published public var openTicketsCount: Int = 0
     @Published public var pendingStaffCount: Int = 0
     @Published public var unreadNotificationCount: Int = 0
+    @Published public var ratingSummary: UserRatingSummary? = nil
     @Published public var isLoading: Bool = false
     @Published public var isUploadingAvatar: Bool = false
 
@@ -183,10 +201,37 @@ public class HomeViewModel: ObservableObject {
             }
             await fetchOpenTickets()
             await fetchUnreadNotifications()
+            await fetchMyRatingSummary()
             if self.sseObserver == nil {
                 self.startRealtimeSync()
             }
         }
+    }
+
+    // MARK: - TẢI TÓM TẮT SAO ĐÁNH GIÁ CÁ NHÂN (TRONG THÁNG & HÔM NAY)
+    public func fetchMyRatingSummary() async {
+        let isEligibleRole = user.isAdmin || user.isHelpDesk || user.isTechnician || user.isSpecialist
+        guard isEligibleRole, !companyId.isEmpty else {
+            self.ratingSummary = nil
+            return
+        }
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let baseUrl = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let urlStr = "\(baseUrl)/api/companies/\(cleanComp)/users/me/rating-summary"
+        guard let url = URL(string: urlStr) else { return }
+
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if !idToken.isEmpty {
+            request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        }
+
+        guard let (data, httpResponse) = await DatabaseHelper.executeSafeRequest(request),
+              (200...299).contains(httpResponse.statusCode),
+              let decoded = try? JSONDecoder().decode(UserRatingSummary.self, from: data) else {
+            return
+        }
+        self.ratingSummary = decoded
     }
 
     // MARK: - TẢI CẤU HÌNH BANNER DOANH NGHIỆP

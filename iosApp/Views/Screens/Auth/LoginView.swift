@@ -7,6 +7,7 @@ public struct LoginView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var showHelpSheet: Bool = false
+    @State private var showGuestChatbotSheet: Bool = false
     @State private var forgotEmailInput: String = ""
     @State private var showResetPasswordSheet: Bool = false
 
@@ -270,6 +271,18 @@ public struct LoginView: View {
                                     .foregroundColor(Color.appPrimaryPink)
                                 }
                                 .padding(.top, 4)
+
+                                // Nút Hỏi Trợ lý IT (Chế độ Khách)
+                                Button(action: { showGuestChatbotSheet = true }) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "sparkles")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text("Hỏi Trợ lý IT (Hỗ trợ đăng nhập)")
+                                            .font(.system(size: 12.5, weight: .bold))
+                                    }
+                                    .foregroundColor(Color(hex: "#4338CA"))
+                                }
+                                .padding(.top, 2)
                             }
                             .padding(.horizontal, 22)
                             .padding(.vertical, focusedField != nil ? 18 : 28)
@@ -312,10 +325,11 @@ public struct LoginView: View {
             focusedField = nil
             hideKeyboard()
         }
-        // Gộp 4 .sheet vào 1 trình điều phối đơn lẻ tránh kẹt UIPresentationController trên iOS 18/26
+        // Gộp các .sheet vào 1 trình điều phối đơn lẻ tránh kẹt UIPresentationController trên iOS 18/26
         .sheet(item: Binding<ModalToken?>(
             get: {
                 if showHelpSheet { return ModalToken("help") }
+                if showGuestChatbotSheet { return ModalToken("guestChat") }
                 if viewModel.showForgotPasswordDialog { return ModalToken("forgot") }
                 if viewModel.showForceChangePasswordModal { return ModalToken("forcePwd") }
                 if showResetPasswordSheet { return ModalToken("resetPwd") }
@@ -324,6 +338,7 @@ public struct LoginView: View {
             set: { newVal in
                 if newVal == nil {
                     showHelpSheet = false
+                    showGuestChatbotSheet = false
                     viewModel.showForgotPasswordDialog = false
                     viewModel.showForceChangePasswordModal = false
                     showResetPasswordSheet = false
@@ -333,6 +348,23 @@ public struct LoginView: View {
             switch sheetToken.id {
             case "help":
                 HelpInstructionSheet(isPresented: $showHelpSheet)
+            case "guestChat":
+                ChatbotSheetView(
+                    isGuest: true,
+                    onDismiss: { showGuestChatbotSheet = false },
+                    onOpenForgotPassword: {
+                        showGuestChatbotSheet = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            viewModel.showForgotPasswordDialog = true
+                        }
+                    },
+                    onOpenHelp: {
+                        showGuestChatbotSheet = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            showHelpSheet = true
+                        }
+                    }
+                )
             case "forgot":
                 ForgotPasswordSheet(
                     initialEmail: forgotEmailInput,

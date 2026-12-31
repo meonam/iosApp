@@ -519,7 +519,10 @@ public struct CreateTicketSheetView: View {
     var authViewModel: AuthViewModel? = nil
     public var initialAssetId: String = ""
     public var initialAssetName: String = ""
+    public var initialSubject: String = ""
+    public var initialMessage: String = ""
     public var initialCategory: String = "OTHER"
+    public var initialPriority: String = "NORMAL"
     public var onSuccess: () -> Void
     public var onCancel: () -> Void
 
@@ -528,7 +531,10 @@ public struct CreateTicketSheetView: View {
         authViewModel: AuthViewModel? = nil,
         initialAssetId: String = "",
         initialAssetName: String = "",
+        initialSubject: String = "",
+        initialMessage: String = "",
         initialCategory: String = "OTHER",
+        initialPriority: String = "NORMAL",
         onSuccess: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -536,9 +542,16 @@ public struct CreateTicketSheetView: View {
         self.authViewModel = authViewModel
         self.initialAssetId = initialAssetId
         self.initialAssetName = initialAssetName
+        self.initialSubject = initialSubject
+        self.initialMessage = initialMessage
         self.initialCategory = initialCategory
+        self.initialPriority = initialPriority
         self.onSuccess = onSuccess
         self.onCancel = onCancel
+        _subject = State(initialValue: initialSubject)
+        _message = State(initialValue: initialMessage)
+        _category = State(initialValue: initialCategory.isEmpty ? "OTHER" : initialCategory)
+        _priority = State(initialValue: initialPriority.isEmpty ? "NORMAL" : initialPriority)
     }
 
     @State private var ticketScope: String = "UNIT" // "UNIT" or "DEPARTMENT"
@@ -552,6 +565,8 @@ public struct CreateTicketSheetView: View {
     @State private var phone: String = ""
     @State private var subject: String = ""
     @State private var message: String = ""
+    @State private var botSuggest: ChatbotApiResponse? = nil
+    @State private var botSuggestTask: Task<Void, Never>? = nil
     @State private var donVi: String = ""
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
@@ -769,6 +784,51 @@ public struct CreateTicketSheetView: View {
                 TextEditor(text: $message)
                     .frame(minHeight: 96)
                     .font(.system(size: 13.5))
+            }
+            .onChange(of: "\(subject) \(message)") { combined in
+                botSuggestTask?.cancel()
+                let trimmed = combined.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.count < 6 {
+                    botSuggest = nil
+                    return
+                }
+                botSuggestTask = Task {
+                    try? await Task.sleep(nanoseconds: 550_000_000)
+                    if Task.isCancelled { return }
+                    if let res = try? await ChatbotApiService.ask(isGuest: false, message: trimmed, mode: "pre_ticket"),
+                       !(res.cards ?? []).isEmpty || (res.intent != nil && res.intent != "UNANSWERED" && res.intent != "DISABLED") {
+                        botSuggest = res
+                    } else {
+                        botSuggest = nil
+                    }
+                }
+            }
+            .onDisappear {
+                botSuggestTask?.cancel()
+                botSuggestTask = nil
+            }
+
+            if let suggest = botSuggest, let card = suggest.cards?.first {
+                Section(header: Text("💡 Trợ lý IT gợi ý xử lý nhanh")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(card.title)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color(hex: "#002A8F"))
+                        if let steps = card.steps {
+                            ForEach(Array(steps.prefix(3).enumerated()), id: \.offset) { idx, st in
+                                Text("\(idx + 1). \(st)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Color(hex: "#334155"))
+                            }
+                        }
+                        Button(action: onCancel) {
+                            Text("Đã tự xử lý được ✓ (Đóng)")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(Color(hex: "#059669"))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
             }
 
             Section(header: Text("Thông tin liên hệ *")) {

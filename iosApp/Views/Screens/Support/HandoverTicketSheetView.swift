@@ -426,6 +426,23 @@ public struct HandoverTicketSheetView: View {
                     }
 
                     HStack(spacing: 6) {
+                        let badgeLabel = tech.shiftBadgeLabel.isEmpty
+                            ? (tech.isScheduledOff ? "Nghỉ ca (\(tech.todayShiftCode.isEmpty ? "OFF" : tech.todayShiftCode))" : "")
+                            : tech.shiftBadgeLabel
+                        if !badgeLabel.isEmpty {
+                            let st = tech.shiftStatus.isEmpty ? (tech.isScheduledOff ? "OFF" : "") : tech.shiftStatus
+                            let stFg: Color = st == "IN_SHIFT" ? Color(hex: "#15803D") : (st == "UPCOMING" || st == "LUNCH_BREAK") ? Color(hex: "#B45309") : st == "OFF" ? Color(hex: "#B91C1C") : Color(hex: "#64748B")
+                            let stBg: Color = st == "IN_SHIFT" ? Color(hex: "#DCFCE7") : (st == "UPCOMING" || st == "LUNCH_BREAK") ? Color(hex: "#FEF3C7") : st == "OFF" ? Color(hex: "#FEE2E2") : Color(hex: "#F1F5F9")
+                            Text(badgeLabel)
+                                .font(.system(size: 9, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundColor(stFg)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(stBg)
+                                .cornerRadius(8)
+                        }
                         Text(tech.email)
                             .font(.system(size: 11))
                             .foregroundColor(Color.appTextSecondary)

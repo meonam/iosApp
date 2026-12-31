@@ -3,12 +3,14 @@ import SwiftUI
 // MARK: - ENUM SHEET QUẢN LÝ TẬP TRUNG (TRÁNH XUNG ĐỘT SHEET TRÊN IOS)
 enum SupportHubActiveSheet: Identifiable {
     case createTicket
+    case chatbot
     case ktvMonitor
     case liveTracking(SupportTicket)
 
     var id: String {
         switch self {
         case .createTicket: return "createTicket"
+        case .chatbot: return "chatbot"
         case .ktvMonitor: return "ktvMonitor"
         case .liveTracking(let t): return "liveTracking_\(t.id)"
         }
@@ -29,6 +31,7 @@ public struct SupportHubView: View {
 
     // Dialog & Sheet States
     @State private var activeSheet: SupportHubActiveSheet? = nil
+    @State private var draftFromChatbot: ChatbotDraft? = nil
     @State private var manuallyExpandedGroups: Set<String> = []
     @State private var manuallyCollapsedGroups: Set<String> = []
     @State private var ticketToDelete: SupportTicket? = nil
@@ -115,6 +118,15 @@ public struct SupportHubView: View {
             .ignoresSafeArea(edges: .top)
         }
         .onAppear {
+            if let pending = ChatbotPendingDraftStore.shared.draft {
+                ChatbotPendingDraftStore.shared.draft = nil
+                if authViewModel != nil && viewModel.user.canCreateTicket {
+                    draftFromChatbot = pending
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        activeSheet = .createTicket
+                    }
+                }
+            }
             if let u = authViewModel?.currentUser {
                 viewModel.user = u
             }
@@ -149,15 +161,40 @@ public struct SupportHubView: View {
                     CreateTicketSheetView(
                         supportVM: viewModel,
                         authViewModel: authVM,
+                        initialSubject: draftFromChatbot?.subject ?? "",
+                        initialMessage: draftFromChatbot?.message ?? "",
+                        initialCategory: draftFromChatbot?.category ?? "OTHER",
+                        initialPriority: draftFromChatbot?.priority ?? "NORMAL",
                         onSuccess: {
                             activeSheet = nil
+                            draftFromChatbot = nil
                             viewModel.fetchTickets()
                         },
                         onCancel: {
                             activeSheet = nil
+                            draftFromChatbot = nil
                         }
                     )
                 }
+            case .chatbot:
+                ChatbotSheetView(
+                    isGuest: false,
+                    onDismiss: { activeSheet = nil },
+                    onCreateTicket: { draft in
+                        activeSheet = nil
+                        guard authViewModel != nil && viewModel.user.canCreateTicket else { return }
+                        draftFromChatbot = draft
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            activeSheet = .createTicket
+                        }
+                    },
+                    onOpenTicket: { tid in
+                        activeSheet = nil
+                        if let found = viewModel.tickets.first(where: { $0.id == tid || $0.ticketCode == tid }) {
+                            onSelectTicket(found)
+                        }
+                    }
+                )
             case .ktvMonitor:
                 OnlineKtvMonitorView(supportVM: viewModel, onBack: {
                     activeSheet = nil
@@ -587,6 +624,15 @@ public struct SupportHubView: View {
                     .foregroundColor(.white)
 
                 Spacer()
+
+                // Nút Trợ lý IT nhanh
+                Button(action: { activeSheet = .chatbot }) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(Color(hex: "#FDE047"))
+                        .frame(width: 36, height: 40)
+                        .contentShape(Rectangle())
+                }
 
                 // Nút Tạo yêu cầu hỗ trợ mới (Chỉ hiển thị cho Nhân viên/Người dùng & Quản lý, ẩn đối với Admin, HelpDesk, KTV, Chuyên viên)
                 if authViewModel != nil && viewModel.user.canCreateTicket {

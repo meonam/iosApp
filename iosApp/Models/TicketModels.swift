@@ -748,7 +748,6 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         let rawUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         if rawUrl.isEmpty && rawName.isEmpty { return false }
-        let isEmail = source.uppercased() == "EMAIL" || (!externalSenderId.isEmpty && externalSenderId.contains("@"))
         let clean = rawUrl.lowercased().components(separatedBy: "/").last?.components(separatedBy: "?").first ?? ""
         let cleanNoPrefix = clean.replacingOccurrences(of: "^(email|att)_\\d+_\\d+_", with: "", options: .regularExpression)
         let cleanName = rawName.lowercased()
@@ -764,10 +763,6 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
             "saigonco-op", "saigoncoop", "coopmart", "coopfood", "vcard"
         ]
         if signatureKeywords.contains(where: { cleanNoPrefix.contains($0) || (!cleanName.isEmpty && cleanName.contains($0)) }) {
-            return true
-        }
-        let genericNames: Set<String> = ["image.png", "image.jpg", "image.jpeg", "image.gif", "image.webp"]
-        if isEmail && (genericNames.contains(cleanNoPrefix) || (!cleanName.isEmpty && genericNames.contains(cleanName))) {
             return true
         }
         return false

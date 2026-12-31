@@ -76,6 +76,7 @@
 		220010572C12345600000001 /* TicketItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000572C12345600000001 /* TicketItemView.swift */; };
 		220010582C12345600000001 /* ScannerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000582C12345600000001 /* ScannerSettingsView.swift */; };
 		220010612C12345600000001 /* DispatchTicketSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000612C12345600000001 /* DispatchTicketSheet.swift */; };
+		220010F12C12345600000001 /* ChatbotSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000F12C12345600000001 /* ChatbotSheetView.swift */; };
 		220010622C12345600000001 /* LiveTrackingMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000622C12345600000001 /* LiveTrackingMapView.swift */; };
 		220010632C12345600000001 /* HandoverTicketSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220000632C12345600000001 /* HandoverTicketSheetView.swift */; };
 		2200109D2C12345600000001 /* WorkingHoursHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2200009D2C12345600000001 /* WorkingHoursHelper.swift */; };
@@ -155,6 +156,7 @@
 		220000622C12345600000001 /* LiveTrackingMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTrackingMapView.swift; sourceTree = "<group>"; };
 		220000632C12345600000001 /* HandoverTicketSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandoverTicketSheetView.swift; sourceTree = "<group>"; };
 		2200009D2C12345600000001 /* WorkingHoursHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkingHoursHelper.swift; sourceTree = "<group>"; };
+		220000F12C12345600000001 /* ChatbotSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatbotSheetView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -342,6 +344,7 @@
 			isa = PBXGroup;
 			children = (
 				220000212C12345600000001 /* SupportHubView.swift */,
+				220000F12C12345600000001 /* ChatbotSheetView.swift */,
 				220000222C12345600000001 /* TicketChatDetailView.swift */,
 				220000412C12345600000001 /* SupportRatingReportView.swift */,
 				220000422C12345600000001 /* OnlineKtvMonitorView.swift */,
@@ -550,6 +553,7 @@
 				220010412C12345600000001 /* SupportRatingReportView.swift in Sources */,
 				220010422C12345600000001 /* OnlineKtvMonitorView.swift in Sources */,
 				220010432C12345600000001 /* StaffSupportView.swift in Sources */,
+				220010F12C12345600000001 /* ChatbotSheetView.swift in Sources */,
 				220010452C12345600000001 /* AttendanceHistoryView.swift in Sources */,
 				220010462C12345600000001 /* InfoView.swift in Sources */,
 				220010472C12345600000001 /* AttendanceReportView.swift in Sources */,
@@ -706,7 +710,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 307;
+				CURRENT_PROJECT_VERSION = 308;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -721,7 +725,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.6.51;
+				MARKETING_VERSION = 1.6.52;
 				PRODUCT_BUNDLE_IDENTIFIER = com.saigoncoop.qltb;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -736,7 +740,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 307;
+				CURRENT_PROJECT_VERSION = 308;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -751,7 +755,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.6.51;
+				MARKETING_VERSION = 1.6.52;
 				PRODUCT_BUNDLE_IDENTIFIER = com.saigoncoop.qltb;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

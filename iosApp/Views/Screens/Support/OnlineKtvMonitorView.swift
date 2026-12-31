@@ -35,6 +35,8 @@ public struct KtvOnlineLocation: Identifiable {
     public var destLng: Double
     public var distanceKm: Double?
     public var etaMinutes: Int?
+    public var shiftStatus: String = ""
+    public var shiftBadgeLabel: String = ""
 
     public init(
         name: String,
@@ -67,7 +69,9 @@ public struct KtvOnlineLocation: Identifiable {
         destLat: Double = 0,
         destLng: Double = 0,
         distanceKm: Double? = nil,
-        etaMinutes: Int? = nil
+        etaMinutes: Int? = nil,
+        shiftStatus: String = "",
+        shiftBadgeLabel: String = ""
     ) {
         self.name = name
         self.email = email
@@ -100,6 +104,8 @@ public struct KtvOnlineLocation: Identifiable {
         self.destLng = destLng
         self.distanceKm = distanceKm
         self.etaMinutes = etaMinutes
+        self.shiftStatus = shiftStatus
+        self.shiftBadgeLabel = shiftBadgeLabel
     }
 
     public var coordinate: CLLocationCoordinate2D {
