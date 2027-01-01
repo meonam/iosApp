@@ -1259,7 +1259,8 @@ public enum SlaWorkingHoursCalculator {
         for h in holidaysList {
             let c = h.trimmingCharacters(in: .whitespacesAndNewlines)
             if c.isEmpty { continue }
-            if c == yyyyMmDd || c == ddMm || c == dM || c.hasPrefix(yyyyMmDd) { return true }
+            let token = c.split(whereSeparator: { $0 == " " || $0 == "(" || $0 == "\t" }).first.map(String.init) ?? ""
+            if token == yyyyMmDd || token == ddMm || token == dM { return true }
         }
         return false
     }
