@@ -2691,7 +2691,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                     }
                     return self.isOtCheckInWindowOpen
                 }()
-                let isExplicitOtCheckIn = upperScheduled != "CT" && self.isOnDuty && self.hasApprovedOtToday && otWindowOpenNow && (isOff || isDiff)
+                let isExplicitOtCheckIn = upperScheduled != "CT" && (self.isOnDuty || isOff) && self.hasApprovedOtToday && otWindowOpenNow && (isOff || isDiff)
                 let srvBody: [String: Any] = [
                     "id": isExplicitOtCheckIn ? "att_\(cleanDate)_\(cleanEmail)_OT" : docId,
                     "userName": self.userName,

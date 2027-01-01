@@ -331,9 +331,13 @@ public struct AttendanceCheckInView: View {
         return viewModel.approvedOtStartTimeToday
     }
 
+    private var autoEnableApprovedOffDayOt: Bool {
+        viewModel.isScheduledOffDay && viewModel.hasApprovedOtToday && isOtWindowOpenNow
+    }
+
     private var effectiveExtraDutyOn: Bool {
         let isBusinessTrip = viewModel.scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CT"
-        return !isBusinessTrip && viewModel.isOnDuty && viewModel.hasApprovedOtToday && isOtWindowOpenNow
+        return !isBusinessTrip && (viewModel.isOnDuty || autoEnableApprovedOffDayOt) && viewModel.hasApprovedOtToday && isOtWindowOpenNow
     }
 
     private var isOffDayBlocked: Bool {
@@ -1306,7 +1310,7 @@ public struct AttendanceCheckInView: View {
         let hasOt = viewModel.hasApprovedOtToday
         let otUnlocked = isOtWindowOpenNow
         let switchChecked = isOnDutyNow ? true : effectiveExtraDutyOn
-        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting && hasOt && otUnlocked
+        let switchEnabled = !isOnDutyNow && !viewModel.isSubmitting && hasOt && otUnlocked && !autoEnableApprovedOffDayOt
 
         let friendlyShift: String = {
             switch viewModel.selectedShiftType {
@@ -1330,6 +1334,7 @@ public struct AttendanceCheckInView: View {
             if !hasOt { return "Chưa có lịch OT được duyệt hôm nay • Liên hệ Trưởng cụm" }
             if !otUnlocked { return "Chưa tới giờ OT • Mở khóa Check-in từ \(otUnlockTimeLabel) (trước \(viewModel.approvedOtUnlockLeadMinutes)p)" }
             let loc = viewModel.approvedOtLocationToday.isEmpty ? "theo lịch duyệt" : viewModel.approvedOtLocationToday
+            if autoEnableApprovedOffDayOt { return "⚡ Tự bật theo lịch OT đã duyệt • Bấm nút tròn để Check-in (\(loc))" }
             if effectiveExtraDutyOn { return "⚡ Đã bật • Bấm TĂNG CƯỜNG để Check-in (\(loc))" }
             let prefix = viewModel.approvedOtStartTimeToday.isEmpty ? "" : "Từ \(viewModel.approvedOtStartTimeToday) • "
             return "\(prefix)\(loc)"
@@ -2709,7 +2714,8 @@ private struct LiveIosAttendanceClockView: View {
             let baseDate = rawDate.prefix(1).capitalized + rawDate.dropFirst()
             let dateLine: String = {
                 if scheduledShiftCode.isEmpty { return baseDate }
-                let sched = isScheduledOffDay ? "Lịch: Nghỉ (\(scheduledShiftCode))" : "Phân ca: \(scheduledShiftCode)"
+                let isHolWork = ShiftCode.isHolidayWork(scheduledShiftCode)
+                let sched = isHolWork ? "Lịch: Trực Lễ (\(scheduledShiftCode))" : (isScheduledOffDay ? "Lịch: Nghỉ (\(scheduledShiftCode))" : "Phân ca: \(scheduledShiftCode)")
                 return "\(baseDate) • \(sched)"
             }()
 
