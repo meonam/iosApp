@@ -417,7 +417,7 @@ public struct AppSidebarDrawer: View {
                             )
                             if isReportExpanded {
                             VStack(spacing: 2) {
-                                if isAdmin || isHelpDesk || hasCustomReportsPerm {
+                                if isAdmin || isHelpDesk || user.isClusterLeader || hasCustomReportsPerm {
                                     drawerItemRow(
                                         title: "Báo cáo đánh giá SLA KTV",
                                         icon: "star.fill",

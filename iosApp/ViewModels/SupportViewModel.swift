@@ -362,6 +362,15 @@ public class SupportViewModel: ObservableObject {
     @Published public var filterSource: String = "ALL" { // "ALL", "APP", "ZALO", "EMAIL", "DEPARTMENT"
         didSet { invalidateTicketDerivedCache() }
     }
+    @Published public var filterPriority: String = "ALL" { // "ALL", "URGENT", "HIGH", "NORMAL", "LOW"
+        didSet { invalidateTicketDerivedCache() }
+    }
+    @Published public var filterCluster: String = "ALL" { // "ALL", "HCM1", "HCM2", "HCM3", "HO", "L2"
+        didSet { invalidateTicketDerivedCache() }
+    }
+    @Published public var filterSlaBreached: Bool = false {
+        didSet { invalidateTicketDerivedCache() }
+    }
     @Published public var selectedMonthKey: String = SupportViewModel.currentVnMonthString() {
         didSet {
             invalidateTicketDerivedCache()
@@ -1134,7 +1143,51 @@ public class SupportViewModel: ObservableObject {
             case "EMAIL": keep = isEm
             default: keep = true
             }
-            if keep { channelList.append(t) }
+            if !keep { continue }
+
+            if filterSlaBreached {
+                if !t.isOpen || t.slaPaused || !t.isSlaBreached() { continue }
+            }
+
+            if filterPriority != "ALL" {
+                let rawP = t.priority.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                let normP: String
+                switch rawP {
+                case "CRITICAL", "KHANCAP": normP = "URGENT"
+                case "CAO": normP = "HIGH"
+                case "THAP": normP = "LOW"
+                case "": normP = "NORMAL"
+                default: normP = rawP
+                }
+                if normP != filterPriority { continue }
+            }
+
+            if filterCluster != "ALL" {
+                if filterCluster == "L2" {
+                    let isL2 = t.assignedRole.uppercased() == "SPECIALIST" ||
+                        t.assignedDepartmentId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("TO_")
+                    if !isL2 { continue }
+                } else {
+                    let tokens: [String] = t.assignedCluster
+                        .split(separator: ",")
+                        .compactMap { raw in
+                            var s = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+                            for pfx in ["cụm", "cum", "khu vực", "khu vuc", "kv", "cluster", "vùng", "vung"] {
+                                if s.lowercased().hasPrefix(pfx) {
+                                    s = String(s.dropFirst(pfx.count)).trimmingCharacters(in: CharacterSet(charactersIn: " :-_"))
+                                    break
+                                }
+                            }
+                            let up = s.uppercased()
+                            if up.isEmpty { return nil }
+                            let parent = up.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? up
+                            return parent.isEmpty ? nil : parent
+                        }
+                    if !tokens.contains(where: { $0 == filterCluster }) { continue }
+                }
+            }
+
+            channelList.append(t)
         }
 
         let trimmedQ = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4183,6 +4236,11 @@ public class SupportViewModel: ObservableObject {
                             let uLng = (item["lastLng"] as? Double) ?? 0
                             let shiftStatus = (item["shiftStatus"] as? String) ?? ""
                             let shiftBadgeLabel = (item["shiftBadgeLabel"] as? String) ?? ""
+                            let currentYm = SupportViewModel.currentVnMonthString()
+                            let vdAll = item["violationDecisions"] as? [String: Any]
+                            let vdMonth = vdAll?[currentYm] as? [String: Any]
+                            let vdDecision = (vdMonth?["decision"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                            let vdReviewer = (vdMonth?["reviewedBy"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                             fastKtvs.append(KtvOnlineLocation(
                                 name: fn.isEmpty ? em : fn,
                                 email: em,
@@ -4207,7 +4265,9 @@ public class SupportViewModel: ObservableObject {
                                 onDutyShift: shift,
                                 isClusterLeader: isLeader,
                                 shiftStatus: shiftStatus,
-                                shiftBadgeLabel: shiftBadgeLabel
+                                shiftBadgeLabel: shiftBadgeLabel,
+                                violationDecision: vdDecision,
+                                violationReviewedBy: vdReviewer
                             ))
                         }
                     }
@@ -4977,6 +5037,61 @@ public class SupportViewModel: ObservableObject {
 
     public func rejectPauseTicketSla(ticketId: String, reason: String = "", completion: ((Bool, String?) -> Void)? = nil) {
         performTicketActionApi(ticketId: ticketId, action: "REJECT_PAUSE_SLA", note: reason, completion: completion)
+    }
+
+    public func updateKtvViolationDecision(email: String, decision: String) async -> Bool {
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let cleanComp = comp.isEmpty ? "SGCOOP" : comp
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !cleanEmail.isEmpty,
+              let encEmail = cleanEmail.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return false }
+        let ym = SupportViewModel.currentVnMonthString()
+        let fieldPath = "violationDecisions.\(ym)"
+        guard let fpEnc = fieldPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(ServerConfig.documentsBaseUrl)/companies/\(cleanComp)/users/\(encEmail)?updateMask.fieldPaths=\(fpEnc)") else {
+            return false
+        }
+        let reviewerName = user.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? user.email : user.fullName
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let body: [String: Any] = [
+            "fields": [
+                "violationDecisions": [
+                    "mapValue": [
+                        "fields": [
+                            ym: [
+                                "mapValue": [
+                                    "fields": [
+                                        "decision": ["stringValue": decision],
+                                        "reviewedBy": ["stringValue": reviewerName],
+                                        "reviewedAt": ["integerValue": String(nowMs)]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        var req = URLRequest(url: url)
+        req.httpMethod = "PATCH"
+        req.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (_, resp) = await DatabaseHelper.executeSafeRequest(req), (200...299).contains(resp.statusCode) else {
+            return false
+        }
+        await MainActor.run {
+            self.ktvTechnicians = self.ktvTechnicians.map { item in
+                if item.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail {
+                    var updated = item
+                    updated.violationDecision = decision
+                    updated.violationReviewedBy = reviewerName
+                    return updated
+                }
+                return item
+            }
+        }
+        return true
     }
 }
 

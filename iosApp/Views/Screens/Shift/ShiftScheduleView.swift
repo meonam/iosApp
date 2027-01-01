@@ -186,15 +186,24 @@ public struct ShiftScheduleView: View {
                     weeklyKtvPreviewSheet(entry: ktv)
                 }
             case "ot":
-                let activeMonth = viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? {
-                    let df = DateFormatter()
-                    df.dateFormat = "yyyy-MM"
-                    return df.string(from: Date())
+                let df = DateFormatter()
+                df.dateFormat = "yyyy-MM-dd"
+                let todayIso = df.string(from: Date())
+                let activeMonth: String = {
+                    if viewModel.fullDateKeys.contains(todayIso) {
+                        return String(todayIso.prefix(7))
+                    }
+                    if viewModel.fullDateKeys.count > 3 {
+                        return String(viewModel.fullDateKeys[3].prefix(7))
+                    }
+                    return viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? String(todayIso.prefix(7))
                 }()
                 OvertimeQuickApprovalSheet(
                     companyId: viewModel.companyId,
                     idToken: viewModel.freshIdToken,
                     initialMonth: activeMonth,
+                    weekDateKeys: viewModel.fullDateKeys,
+                    currentUserEmail: viewModel.user.email,
                     onDecisionSuccess: {
                         viewModel.loadApprovedOtBadges()
                     }
@@ -1792,7 +1801,7 @@ private struct ActivityViewController: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: UIViewControllerRepresentableContext<ActivityViewController>) {}
 }
 
-// MARK: - SHEET DUYỆT OT NHANH TRÊN iOS
+// MARK: - SHEET QUẢN LÝ & DUYỆT OT TRÊN iOS
 private struct IosOtEntryItem: Identifiable {
     let id = UUID()
     let fullName: String
@@ -1806,28 +1815,100 @@ private struct IosOtRequestItem: Identifiable {
     let reason: String
     let location: String
     let proposerName: String
+    let proposerEmail: String
     let status: String
     let rejectReason: String
     let entries: [IosOtEntryItem]
+}
+
+private struct IosOtCandidateItem: Identifiable {
+    var id: String { email }
+    let email: String
+    let fullName: String
+    let employeeCode: String
+    let cluster: String
+    let shiftCode: String
+    let isHolidayWork: Bool
+    let totalHours: Double
+    let remainingHours: Double
+    let tier: String
+    let badge: String
+    let blockReason: String
+}
+
+private struct IosOtDraftEntryItem: Identifiable {
+    let id = UUID()
+    let email: String
+    let employeeCode: String
+    let fullName: String
+    let date: String
+    let otHours: Double
+    let startTime: String
+}
+
+private struct IosOtTimesheetRowItem: Identifiable {
+    var id: String { email }
+    let email: String
+    let employeeCode: String
+    let fullName: String
+    let title: String
+    let c1NormalDay: Double
+    let c2OffDay: Double
+    let c3HolidayDay: Double
+    let c4NormalNightNoDayOt: Double
+    let c5NormalNightWithDayOt: Double
+    let c6OffNight: Double
+    let c7HolidayNight: Double
+    let totalHours: Double
+    let over40Limit: Bool
+    let convertedWorkDays: Double
+    let missingGpsCount: Int
 }
 
 private struct OvertimeQuickApprovalSheet: View {
     let companyId: String
     let idToken: String
     let initialMonth: String
+    var weekDateKeys: [String] = []
+    var currentUserEmail: String = ""
     let onDecisionSuccess: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var month: String = ""
+    @State private var activeTab: Int = 0 // 0: Phiếu OT, 1: Bảng OT Tháng
     @State private var loading: Bool = true
     @State private var errorMsg: String? = nil
     @State private var requests: [IosOtRequestItem] = []
     @State private var canApprove: Bool = false
+    @State private var canPropose: Bool = false
+    @State private var isAdmin: Bool = false
+    @State private var isClusterLeader: Bool = false
     @State private var rejectTarget: IosOtRequestItem? = nil
     @State private var rejectReason: String = ""
+    @State private var deleteTarget: IosOtRequestItem? = nil
     @State private var statusBanner: String? = nil
     @State private var isDeciding: Bool = false
     @State private var loadGeneration: Int = 0
+
+    // Monthly OT Timesheet (Tab 1)
+    @State private var timesheetMode: String = "RECONCILED"
+    @State private var timesheetLoading: Bool = false
+    @State private var timesheetError: String? = nil
+    @State private var timesheetRows: [IosOtTimesheetRowItem] = []
+
+    // Inline Create OT Form (tránh nested .sheet trên iOS 18/26)
+    @State private var isCreatingOt: Bool = false
+    @State private var createReason: String = ""
+    @State private var createLocation: String = ""
+    @State private var createDate: String = ""
+    @State private var createStartTime: String = "17:30"
+    @State private var createOtHours: String = "4"
+    @State private var candidateSearch: String = ""
+    @State private var candidatesLoading: Bool = false
+    @State private var candidatesError: String? = nil
+    @State private var candidates: [IosOtCandidateItem] = []
+    @State private var draftEntries: [IosOtDraftEntryItem] = []
+    @State private var isSubmittingCreate: Bool = false
 
     private var activeToken: String {
         let saved = (UserDefaults.standard.string(forKey: "saved_auth_token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1839,9 +1920,18 @@ private struct OvertimeQuickApprovalSheet: View {
         return p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : iso
     }
 
+    private func vnShortDate(_ iso: String) -> String {
+        let p = iso.prefix(10).split(separator: "-")
+        return p.count == 3 ? "\(p[2])/\(p[1])" : iso
+    }
+
     private func vnMonth(_ ym: String) -> String {
         let p = ym.split(separator: "-")
         return p.count == 2 ? "\(p[1])/\(p[0])" : ym
+    }
+
+    private func fmtHours(_ h: Double) -> String {
+        h.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(h))h" : String(format: "%.1fh", h)
     }
 
     private func shiftMonth(_ ym: String, delta: Int) -> String {
@@ -1887,6 +1977,9 @@ private struct OvertimeQuickApprovalSheet: View {
             }
             let roleObj = json["role"] as? [String: Any] ?? [:]
             let approveFlag = (roleObj["canApprove"] as? Bool) ?? false
+            let proposeFlag = (roleObj["canPropose"] as? Bool) ?? false
+            let adminFlag = (roleObj["isAdmin"] as? Bool) ?? false
+            let leaderFlag = (roleObj["isClusterLeader"] as? Bool) ?? false
             let arr = json["requests"] as? [[String: Any]] ?? []
             let parsed: [IosOtRequestItem] = arr.map { o in
                 let eArr = o["entries"] as? [[String: Any]] ?? []
@@ -1903,6 +1996,7 @@ private struct OvertimeQuickApprovalSheet: View {
                     reason: (o["reason"] as? String) ?? "",
                     location: (o["location"] as? String) ?? "",
                     proposerName: (o["proposerName"] as? String) ?? "",
+                    proposerEmail: (o["proposerEmail"] as? String) ?? "",
                     status: ((o["status"] as? String) ?? "PENDING").uppercased(),
                     rejectReason: (o["rejectReason"] as? String) ?? "",
                     entries: entries
@@ -1912,7 +2006,219 @@ private struct OvertimeQuickApprovalSheet: View {
                 guard self.loadGeneration == gen else { return }
                 self.loading = false
                 self.canApprove = approveFlag
+                self.canPropose = proposeFlag
+                self.isAdmin = adminFlag
+                self.isClusterLeader = leaderFlag
                 self.requests = parsed
+            }
+        }
+    }
+
+    private func loadTimesheet() {
+        let targetMonth = month.isEmpty ? initialMonth : month
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let mEnc = targetMonth.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let modeEnc = timesheetMode.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(base)/api/companies/\(comp)/overtime/monthly-timesheet?month=\(mEnc)&mode=\(modeEnc)") else { return }
+        timesheetLoading = true
+        timesheetError = nil
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        Task {
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                await MainActor.run {
+                    self.timesheetLoading = false
+                    self.timesheetError = "Không thể kết nối máy chủ."
+                }
+                return
+            }
+            if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                await MainActor.run {
+                    self.timesheetLoading = false
+                    self.timesheetError = (json["error"] as? String) ?? "Lỗi tải bảng công OT (HTTP \(resp.statusCode))"
+                }
+                return
+            }
+            let arr = json["rows"] as? [[String: Any]] ?? []
+            let parsed: [IosOtTimesheetRowItem] = arr.map { o in
+                let missingArr = o["missingGpsDays"] as? [[String: Any]] ?? []
+                return IosOtTimesheetRowItem(
+                    email: (o["email"] as? String) ?? "",
+                    employeeCode: (o["employeeCode"] as? String) ?? "",
+                    fullName: (o["fullName"] as? String) ?? "",
+                    title: (o["title"] as? String) ?? "KTV",
+                    c1NormalDay: (o["c1_normalDay"] as? Double) ?? Double(o["c1_normalDay"] as? Int ?? 0),
+                    c2OffDay: (o["c2_offDay"] as? Double) ?? Double(o["c2_offDay"] as? Int ?? 0),
+                    c3HolidayDay: (o["c3_holidayDay"] as? Double) ?? Double(o["c3_holidayDay"] as? Int ?? 0),
+                    c4NormalNightNoDayOt: (o["c4_normalNightNoDayOt"] as? Double) ?? Double(o["c4_normalNightNoDayOt"] as? Int ?? 0),
+                    c5NormalNightWithDayOt: (o["c5_normalNightWithDayOt"] as? Double) ?? Double(o["c5_normalNightWithDayOt"] as? Int ?? 0),
+                    c6OffNight: (o["c6_offNight"] as? Double) ?? Double(o["c6_offNight"] as? Int ?? 0),
+                    c7HolidayNight: (o["c7_holidayNight"] as? Double) ?? Double(o["c7_holidayNight"] as? Int ?? 0),
+                    totalHours: (o["totalHours"] as? Double) ?? Double(o["totalHours"] as? Int ?? 0),
+                    over40Limit: (o["over40Limit"] as? Bool) ?? false,
+                    convertedWorkDays: (o["convertedWorkDays"] as? Double) ?? Double(o["convertedWorkDays"] as? Int ?? 0),
+                    missingGpsCount: missingArr.count
+                )
+            }
+            await MainActor.run {
+                self.timesheetLoading = false
+                self.timesheetRows = parsed
+            }
+        }
+    }
+
+    private func loadCandidates(for dateStr: String) {
+        let clean = dateStr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count == 10 else { return }
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let dEnc = clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "\(base)/api/companies/\(comp)/overtime/candidates?date=\(dEnc)") else { return }
+        candidatesLoading = true
+        candidatesError = nil
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        Task {
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                await MainActor.run {
+                    self.candidatesLoading = false
+                    self.candidatesError = "Không thể kết nối máy chủ."
+                }
+                return
+            }
+            if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                await MainActor.run {
+                    self.candidatesLoading = false
+                    self.candidatesError = (json["error"] as? String) ?? "Lỗi tải danh sách KTV (HTTP \(resp.statusCode))"
+                }
+                return
+            }
+            let arr = json["candidates"] as? [[String: Any]] ?? []
+            let parsed: [IosOtCandidateItem] = arr.map { o in
+                IosOtCandidateItem(
+                    email: (o["email"] as? String) ?? "",
+                    fullName: (o["fullName"] as? String) ?? "",
+                    employeeCode: (o["employeeCode"] as? String) ?? "",
+                    cluster: (o["cluster"] as? String) ?? "",
+                    shiftCode: (o["shiftCode"] as? String) ?? "",
+                    isHolidayWork: (o["isHolidayWork"] as? Bool) ?? false,
+                    totalHours: (o["totalHours"] as? Double) ?? Double(o["totalHours"] as? Int ?? 0),
+                    remainingHours: (o["remainingHours"] as? Double) ?? Double(o["remainingHours"] as? Int ?? 40),
+                    tier: ((o["tier"] as? String) ?? "RECOMMENDED").uppercased(),
+                    badge: (o["badge"] as? String) ?? "",
+                    blockReason: (o["blockReason"] as? String) ?? ""
+                )
+            }
+            await MainActor.run {
+                self.candidatesLoading = false
+                self.candidates = parsed
+            }
+        }
+    }
+
+    private func submitCreateRequest() {
+        let r = createReason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let loc = createLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if r.isEmpty {
+            candidatesError = "Vui lòng nhập Lý do làm thêm giờ."
+            return
+        }
+        if loc.isEmpty {
+            candidatesError = "Vui lòng nhập Địa điểm làm thêm giờ."
+            return
+        }
+        if draftEntries.isEmpty {
+            candidatesError = "Vui lòng chọn ít nhất 1 KTV."
+            return
+        }
+        let targetMonth = String(draftEntries[0].date.prefix(7))
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests") else { return }
+        isSubmittingCreate = true
+        candidatesError = nil
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let entriesPayload: [[String: Any]] = draftEntries.map { e in
+            [
+                "email": e.email,
+                "employeeCode": e.employeeCode,
+                "fullName": e.fullName,
+                "title": "KTV",
+                "date": e.date,
+                "otHours": e.otHours,
+                "startTime": e.startTime
+            ]
+        }
+        let body: [String: Any] = [
+            "month": targetMonth,
+            "reason": r,
+            "location": loc,
+            "entries": entriesPayload
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        Task {
+            let result = await DatabaseHelper.executeSafeRequest(req)
+            await MainActor.run {
+                self.isSubmittingCreate = false
+                guard let (data, resp) = result,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.candidatesError = "Không thể kết nối máy chủ."
+                    return
+                }
+                if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                    self.candidatesError = (json["error"] as? String) ?? "Lỗi tạo phiếu OT (HTTP \(resp.statusCode))."
+                    return
+                }
+                self.statusBanner = "✅ Đã gửi phiếu đề xuất OT!"
+                self.isCreatingOt = false
+                self.draftEntries = []
+                self.createReason = ""
+                self.createLocation = ""
+                self.month = targetMonth
+                self.loadRequests()
+                self.onDecisionSuccess()
+            }
+        }
+    }
+
+    private func deleteOtRequest(requestId: String) {
+        guard !isDeciding else { return }
+        let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let rEnc = requestId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "\(base)/api/companies/\(comp)/overtime/requests/\(rEnc)") else { return }
+        isDeciding = true
+        errorMsg = nil
+        statusBanner = nil
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.setValue("Bearer \(activeToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        Task {
+            let result = await DatabaseHelper.executeSafeRequest(req)
+            await MainActor.run {
+                self.isDeciding = false
+                self.deleteTarget = nil
+                guard let (data, resp) = result,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    self.errorMsg = "Không thể kết nối máy chủ."
+                    return
+                }
+                if !(200...299).contains(resp.statusCode) || (json["success"] as? Bool) != true {
+                    self.errorMsg = (json["error"] as? String) ?? "Không thể xóa phiếu OT (HTTP \(resp.statusCode))."
+                    return
+                }
+                self.statusBanner = "Đã xóa phiếu OT."
+                self.loadRequests()
+                self.onDecisionSuccess()
             }
         }
     }
@@ -1955,156 +2261,25 @@ private struct OvertimeQuickApprovalSheet: View {
         }
     }
 
+    private func openCreateForm() {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        let todayIso = df.string(from: Date())
+        let m = month.isEmpty ? initialMonth : month
+        let defDate = weekDateKeys.contains(todayIso) ? todayIso : (weekDateKeys.first(where: { $0.hasPrefix(m) }) ?? "\(m)-01")
+        createDate = defDate
+        candidateSearch = ""
+        candidatesError = nil
+        isCreatingOt = true
+        loadCandidates(for: defDate)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Branded Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("⚡ Duyệt Làm Thêm Giờ (OT)")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(.white)
-                    Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month)) • Phê duyệt nhanh 1 chạm")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-                Spacer()
-                Button(action: { dismiss() }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 24))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing))
-
-            // Month switcher
-            HStack {
-                Button(action: {
-                    month = shiftMonth(month.isEmpty ? initialMonth : month, delta: -1)
-                    loadRequests()
-                }) {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold))
-                }
-                Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month))")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color(hex: "#003087"))
-                    .padding(.horizontal, 8)
-                Button(action: {
-                    month = shiftMonth(month.isEmpty ? initialMonth : month, delta: 1)
-                    loadRequests()
-                }) {
-                    Image(systemName: "chevron.right").font(.system(size: 16, weight: .bold))
-                }
-                Spacer()
-                Button(action: { loadRequests() }) {
-                    Image(systemName: "arrow.clockwise").foregroundColor(Color(hex: "#003087"))
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(.secondarySystemBackground))
-
-            if let banner = statusBanner {
-                Text(banner)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Color(hex: "#15803D"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color(hex: "#DCFCE7"))
-            }
-            if let err = errorMsg {
-                Text("⚠️ \(err)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Color(hex: "#BE123C"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color(hex: "#FFF1F2"))
-            }
-
-            if loading {
-                Spacer()
-                ProgressView("Đang tải danh sách phiếu OT...")
-                Spacer()
-            } else if requests.isEmpty {
-                Spacer()
-                Text("Không có phiếu đề xuất OT nào trong tháng \(vnMonth(month.isEmpty ? initialMonth : month)).")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding()
-                Spacer()
+            if isCreatingOt {
+                createOtFormView
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(requests) { req in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(req.status == "APPROVED" ? "✅ ĐÃ DUYỆT" : (req.status == "REJECTED" ? "❌ TỪ CHỐI" : "⏳ CHỜ DUYỆT"))
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(req.status == "APPROVED" ? Color(hex: "#15803D") : (req.status == "REJECTED" ? Color(hex: "#B91C1C") : Color(hex: "#B45309")))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(req.status == "APPROVED" ? Color(hex: "#DCFCE7") : (req.status == "REJECTED" ? Color(hex: "#FEE2E2") : Color(hex: "#FEF3C7")))
-                                        .cornerRadius(6)
-                                    Spacer()
-                                    let tot = req.entries.reduce(0) { $0 + $1.otHours }
-                                    let totStr = tot.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(tot))h" : String(format: "%.1fh", tot)
-                                    Text("Tổng: \(totStr)")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(Color(hex: "#BE123C"))
-                                }
-                                Text(req.reason)
-                                    .font(.system(size: 14, weight: .bold))
-                                Text("📍 \(req.location) • 👤 \(req.proposerName)")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                ForEach(req.entries) { e in
-                                    let hStr = e.otHours.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(e.otHours))h" : String(format: "%.1fh", e.otHours)
-                                    Text("• \(e.fullName): \(vnDate(e.date)) (+\(hStr) từ \(e.startTime))")
-                                        .font(.system(size: 12))
-                                }
-                                if !req.rejectReason.isEmpty {
-                                    Text("Lý do từ chối: \(req.rejectReason)")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(.red)
-                                }
-                                if req.status == "PENDING" && canApprove {
-                                    HStack(spacing: 10) {
-                                        Button(action: { sendDecision(requestId: req.id, decision: "APPROVE") }) {
-                                            Text(isDeciding ? "Đang xử lý..." : "✓ Phê duyệt")
-                                                .font(.system(size: 12.5, weight: .bold))
-                                                .foregroundColor(.white)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 8)
-                                                .background(Color(hex: "#059669").opacity(isDeciding ? 0.5 : 1.0))
-                                                .cornerRadius(8)
-                                        }
-                                        .disabled(isDeciding)
-                                        Button(action: { rejectTarget = req; rejectReason = "" }) {
-                                            Text("✕ Từ chối")
-                                                .font(.system(size: 12.5, weight: .bold))
-                                                .foregroundColor(Color(hex: "#DC2626"))
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 8)
-                                                .background(Color(hex: "#FEF2F2"))
-                                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
-                                                .cornerRadius(8)
-                                        }
-                                        .disabled(isDeciding)
-                                    }
-                                    .padding(.top, 4)
-                                }
-                            }
-                            .padding(12)
-                            .background(Color(.secondarySystemBackground))
-                            .cornerRadius(12)
-                        }
-                    }
-                    .padding(12)
-                }
+                mainOtContentView
             }
         }
         .onAppear {
@@ -2125,5 +2300,616 @@ private struct OvertimeQuickApprovalSheet: View {
                 }
             }
         }
+        .alert("Xóa phiếu OT?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
+            Button("Hủy", role: .cancel) { deleteTarget = nil }
+            Button("Xóa", role: .destructive) {
+                if let target = deleteTarget {
+                    deleteOtRequest(requestId: target.id)
+                }
+            }
+        } message: {
+            Text("Bạn có chắc muốn xóa phiếu OT \"\(deleteTarget?.reason ?? "")\" không?")
+        }
+    }
+
+    @ViewBuilder
+    private var mainOtContentView: some View {
+        // Branded Header
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("⚡ Quản lý & Duyệt OT")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(.white)
+                Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month)) • Lập phiếu, duyệt & bảng công OT")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            Spacer()
+            Button(action: { dismiss() }) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing))
+
+        // Month switcher + Create button
+        HStack {
+            Button(action: {
+                month = shiftMonth(month.isEmpty ? initialMonth : month, delta: -1)
+                loadRequests()
+                if activeTab == 1 { loadTimesheet() }
+            }) {
+                Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold))
+            }
+            Text("Tháng \(vnMonth(month.isEmpty ? initialMonth : month))")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(Color(hex: "#003087"))
+                .padding(.horizontal, 6)
+            Button(action: {
+                month = shiftMonth(month.isEmpty ? initialMonth : month, delta: 1)
+                loadRequests()
+                if activeTab == 1 { loadTimesheet() }
+            }) {
+                Image(systemName: "chevron.right").font(.system(size: 16, weight: .bold))
+            }
+            Spacer()
+            if canPropose || canApprove {
+                Button(action: { openCreateForm() }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                        Text("Lập phiếu OT")
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(hex: "#003087"))
+                    .cornerRadius(8)
+                }
+            }
+            Button(action: {
+                if activeTab == 0 { loadRequests() } else { loadTimesheet() }
+            }) {
+                Image(systemName: "arrow.clockwise").foregroundColor(Color(hex: "#003087"))
+            }
+            .padding(.leading, 4)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(.secondarySystemBackground))
+
+        // Segmented tabs
+        HStack(spacing: 8) {
+            Button(action: { activeTab = 0 }) {
+                Text("📝 Phiếu OT (\(requests.count))")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(activeTab == 0 ? .white : Color(hex: "#334155"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(activeTab == 0 ? Color(hex: "#003087") : Color(.tertiarySystemBackground))
+                    .cornerRadius(8)
+            }
+            Button(action: {
+                activeTab = 1
+                loadTimesheet()
+            }) {
+                Text("📊 Bảng OT Tháng")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(activeTab == 1 ? .white : Color(hex: "#334155"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(activeTab == 1 ? Color(hex: "#003087") : Color(.tertiarySystemBackground))
+                    .cornerRadius(8)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+
+        if activeTab == 0 {
+            requestsTabView
+        } else {
+            timesheetTabView
+        }
+    }
+
+    @ViewBuilder
+    private var requestsTabView: some View {
+        if let banner = statusBanner {
+            Text(banner)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(hex: "#15803D"))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(hex: "#DCFCE7"))
+        }
+        if let err = errorMsg {
+            Text("⚠️ \(err)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(hex: "#BE123C"))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(hex: "#FFF1F2"))
+        }
+
+        if loading {
+            Spacer()
+            ProgressView("Đang tải danh sách phiếu OT...")
+            Spacer()
+        } else if requests.isEmpty {
+            Spacer()
+            Text("Không có phiếu đề xuất OT nào trong tháng \(vnMonth(month.isEmpty ? initialMonth : month)).")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding()
+            Spacer()
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(requests) { req in
+                        otRequestCard(req: req)
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func otRequestCard(req: IosOtRequestItem) -> some View {
+        let canDelete = isAdmin || (
+            (req.status == "PENDING" || req.status == "REJECTED") &&
+            (req.proposerEmail.lowercased() == currentUserEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() || isClusterLeader)
+        )
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(req.status == "APPROVED" ? "✅ ĐÃ DUYỆT" : (req.status == "REJECTED" ? "❌ TỪ CHỐI" : "⏳ CHỜ DUYỆT"))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(req.status == "APPROVED" ? Color(hex: "#15803D") : (req.status == "REJECTED" ? Color(hex: "#B91C1C") : Color(hex: "#B45309")))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(req.status == "APPROVED" ? Color(hex: "#DCFCE7") : (req.status == "REJECTED" ? Color(hex: "#FEE2E2") : Color(hex: "#FEF3C7")))
+                    .cornerRadius(6)
+                Spacer()
+                let tot = req.entries.reduce(0) { $0 + $1.otHours }
+                Text("Tổng: \(fmtHours(tot))")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Color(hex: "#BE123C"))
+                if canDelete {
+                    Button(action: { deleteTarget = req }) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 13))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                            .padding(.leading, 6)
+                    }
+                }
+            }
+            Text(req.reason)
+                .font(.system(size: 14, weight: .bold))
+            Text("📍 \(req.location) • 👤 \(req.proposerName)")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+            ForEach(req.entries) { e in
+                Text("• \(e.fullName): \(vnDate(e.date)) (+\(fmtHours(e.otHours)) từ \(e.startTime))")
+                    .font(.system(size: 12))
+            }
+            if !req.rejectReason.isEmpty {
+                Text("Lý do từ chối: \(req.rejectReason)")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.red)
+            }
+            if req.status == "PENDING" && canApprove {
+                HStack(spacing: 10) {
+                    Button(action: { sendDecision(requestId: req.id, decision: "APPROVE") }) {
+                        Text(isDeciding ? "Đang xử lý..." : "✓ Phê duyệt")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Color(hex: "#059669").opacity(isDeciding ? 0.5 : 1.0))
+                            .cornerRadius(8)
+                    }
+                    .disabled(isDeciding)
+                    Button(action: { rejectTarget = req; rejectReason = "" }) {
+                        Text("✕ Từ chối")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(Color(hex: "#DC2626"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Color(hex: "#FEF2F2"))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
+                            .cornerRadius(8)
+                    }
+                    .disabled(isDeciding)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemBackground))
+        .cornerRadius(12)
+    }
+
+    @ViewBuilder
+    private var timesheetTabView: some View {
+        HStack(spacing: 8) {
+            Button(action: { timesheetMode = "RECONCILED"; loadTimesheet() }) {
+                Text("Đối chiếu GPS")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(timesheetMode == "RECONCILED" ? .white : Color(hex: "#003087"))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(timesheetMode == "RECONCILED" ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                    .cornerRadius(8)
+            }
+            Button(action: { timesheetMode = "APPROVED_ONLY"; loadTimesheet() }) {
+                Text("Chỉ phiếu duyệt")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(timesheetMode == "APPROVED_ONLY" ? .white : Color(hex: "#003087"))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(timesheetMode == "APPROVED_ONLY" ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                    .cornerRadius(8)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+
+        if let err = timesheetError {
+            Text("⚠️ \(err)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color(hex: "#BE123C"))
+                .padding(.horizontal, 14)
+        }
+
+        if timesheetLoading {
+            Spacer()
+            ProgressView("Đang tổng hợp bảng OT...")
+            Spacer()
+        } else if timesheetRows.isEmpty {
+            Spacer()
+            Text("Chưa có dữ liệu bảng công OT trong tháng \(vnMonth(month.isEmpty ? initialMonth : month)).")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+            Spacer()
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(timesheetRows) { row in
+                        timesheetRowCard(row: row)
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func timesheetRowCard(row: IosOtTimesheetRowItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.fullName)
+                        .font(.system(size: 13.5, weight: .bold))
+                    if !row.employeeCode.isEmpty {
+                        Text("MNV: \(row.employeeCode) • \(row.title)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(fmtHours(row.totalHours)) / 40h")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(row.over40Limit ? Color(hex: "#DC2626") : Color(hex: "#003087"))
+                    Text(String(format: "Quy đổi: %.2f công", row.convertedWorkDays))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(hex: "#059669"))
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    if row.c1NormalDay > 0 { tierChip("Thường ×1.5: \(fmtHours(row.c1NormalDay))", bg: "#EFF6FF", fg: "#1D4ED8") }
+                    if row.c2OffDay > 0 { tierChip("Nghỉ tuần ×2.0: \(fmtHours(row.c2OffDay))", bg: "#FEF3C7", fg: "#B45309") }
+                    if row.c3HolidayDay > 0 { tierChip("Lễ ×3.0: \(fmtHours(row.c3HolidayDay))", bg: "#FEE2E2", fg: "#BE123C") }
+                    if row.c4NormalNightNoDayOt > 0 { tierChip("Đêm ×2.0: \(fmtHours(row.c4NormalNightNoDayOt))", bg: "#F3E8FF", fg: "#7E22CE") }
+                    if row.c5NormalNightWithDayOt > 0 { tierChip("Đêm ×2.1: \(fmtHours(row.c5NormalNightWithDayOt))", bg: "#F3E8FF", fg: "#7E22CE") }
+                    if row.c6OffNight > 0 { tierChip("Đêm nghỉ ×2.7: \(fmtHours(row.c6OffNight))", bg: "#FCE7F3", fg: "#BE185D") }
+                    if row.c7HolidayNight > 0 { tierChip("Đêm Lễ ×3.9: \(fmtHours(row.c7HolidayNight))", bg: "#FEE2E2", fg: "#991B1B") }
+                }
+            }
+            if row.missingGpsCount > 0 {
+                Text("⚠️ Thiếu dấu GPS OT: \(row.missingGpsCount) ngày")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Color(hex: "#D97706"))
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemBackground))
+        .cornerRadius(12)
+    }
+
+    private func tierChip(_ text: String, bg: String, fg: String) -> some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundColor(Color(hex: fg))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color(hex: bg))
+            .cornerRadius(6)
+    }
+
+    @ViewBuilder
+    private var createOtFormView: some View {
+        // Header
+        HStack {
+            Button(action: { isCreatingOt = false }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                    Text("Quay lại")
+                }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(.white)
+            }
+            Spacer()
+            Text("Lập Phiếu Đề Xuất OT")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(.white)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(LinearGradient(colors: [Color(hex: "#003087"), Color(hex: "#1565C0")], startPoint: .leading, endPoint: .trailing))
+
+        let holidayCandidates = candidates.filter { $0.isHolidayWork && $0.tier == "HOLIDAY_SCHEDULED" }
+        let q = candidateSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filteredCandidates = Array((q.isEmpty ? candidates : candidates.filter {
+            $0.fullName.lowercased().contains(q) ||
+            $0.employeeCode.lowercased().contains(q) ||
+            $0.cluster.lowercased().contains(q) ||
+            $0.email.lowercased().contains(q)
+        }).prefix(50))
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Lý do làm thêm giờ *", text: $createReason)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Địa điểm làm thêm giờ *", text: $createLocation)
+                    .textFieldStyle(.roundedBorder)
+
+                Text("Ngày OT (YYYY-MM-DD)")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Color(hex: "#003087"))
+                if !weekDateKeys.isEmpty {
+                    let dayNames = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(weekDateKeys.enumerated()), id: \.offset) { idx, dk in
+                                let sel = createDate == dk
+                                Button(action: {
+                                    createDate = dk
+                                    loadCandidates(for: dk)
+                                }) {
+                                    Text("\(idx < dayNames.count ? dayNames[idx] : "") \(vnShortDate(dk))")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(sel ? .white : Color(hex: "#003087"))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(sel ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                                        .cornerRadius(8)
+                                }
+                            }
+                        }
+                    }
+                }
+                TextField("YYYY-MM-DD", text: $createDate)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: createDate) { newVal in
+                        if newVal.trimmingCharacters(in: .whitespacesAndNewlines).count == 10 {
+                            loadCandidates(for: newVal)
+                        }
+                    }
+
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Giờ bắt đầu").font(.system(size: 11, weight: .bold))
+                        TextField("17:30", text: $createStartTime).textFieldStyle(.roundedBorder)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(["07:30", "08:00", "13:30", "17:30"], id: \.self) { t in
+                                    Button(action: { createStartTime = t }) {
+                                        Text(t)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .foregroundColor(createStartTime == t ? .white : Color(hex: "#003087"))
+                                            .padding(.horizontal, 6).padding(.vertical, 3)
+                                            .background(createStartTime == t ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                                            .cornerRadius(6)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Số giờ OT").font(.system(size: 11, weight: .bold))
+                        TextField("4", text: $createOtHours).textFieldStyle(.roundedBorder)
+                        HStack(spacing: 4) {
+                            ForEach(["2", "4", "8"], id: \.self) { h in
+                                Button(action: { createOtHours = h }) {
+                                    Text("\(h)h")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(createOtHours == h ? .white : Color(hex: "#003087"))
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background(createOtHours == h ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                                        .cornerRadius(6)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !holidayCandidates.isEmpty {
+                    Button(action: {
+                        let existing = Set(draftEntries.map { "\($0.email.lowercased())|\($0.date)" })
+                        let added: [IosOtDraftEntryItem] = holidayCandidates.compactMap { c in
+                            let k = "\(c.email.lowercased())|\(createDate)"
+                            if existing.contains(k) { return nil }
+                            let sc = c.shiftCode.uppercased()
+                            let st: String = (sc == "SL" || sc == "S-LE" || sc == "S-LỄ" || sc == "S_LE") ? "07:30"
+                                : ((sc == "CL" || sc == "C-LE" || sc == "C-LỄ" || sc == "C_LE") ? "13:30" : "08:00")
+                            return IosOtDraftEntryItem(
+                                email: c.email,
+                                employeeCode: c.employeeCode,
+                                fullName: c.fullName,
+                                date: createDate,
+                                otHours: 8.0,
+                                startTime: st
+                            )
+                        }
+                        if !added.isEmpty { draftEntries.append(contentsOf: added) }
+                        if createReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            createReason = "Trực Lễ \(vnDate(createDate))"
+                        }
+                        if createLocation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            createLocation = "Các đơn vị trực thuộc Cụm"
+                        }
+                    }) {
+                        Text("⚡ Nạp nhanh \(holidayCandidates.count) KTV Trực Lễ (SL/CL/HCL)")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color(hex: "#BE123C"))
+                            .cornerRadius(10)
+                    }
+                }
+
+                if !draftEntries.isEmpty {
+                    Text("Danh sách đã chọn (\(draftEntries.count))")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(Color(hex: "#059669"))
+                    ForEach(draftEntries) { d in
+                        HStack {
+                            Text("\(d.fullName) • \(vnDate(d.date)) (+\(fmtHours(d.otHours)) từ \(d.startTime))")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(Color(hex: "#065F46"))
+                            Spacer()
+                            Button(action: { draftEntries.removeAll(where: { $0.id == d.id }) }) {
+                                Image(systemName: "xmark.circle.fill").foregroundColor(Color(hex: "#DC2626"))
+                            }
+                        }
+                        .padding(8)
+                        .background(Color(hex: "#ECFDF5"))
+                        .cornerRadius(8)
+                    }
+                }
+
+                Text("Chọn KTV (hiển thị tối đa 50 người)")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(Color(hex: "#003087"))
+                TextField("Tìm tên, MNV, cụm...", text: $candidateSearch)
+                    .textFieldStyle(.roundedBorder)
+
+                if let cErr = candidatesError {
+                    Text("⚠️ \(cErr)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Color(hex: "#BE123C"))
+                }
+
+                if candidatesLoading {
+                    HStack { Spacer(); ProgressView(); Spacer() }.padding()
+                } else {
+                    ForEach(filteredCandidates) { c in
+                        candidateRowView(c: c)
+                    }
+                }
+            }
+            .padding(12)
+        }
+
+        // Bottom submit bar
+        HStack(spacing: 10) {
+            Button(action: { isCreatingOt = false }) {
+                Text("Hủy")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color(.secondarySystemBackground))
+                    .cornerRadius(10)
+            }
+            .disabled(isSubmittingCreate)
+            Button(action: { submitCreateRequest() }) {
+                Text(isSubmittingCreate ? "Đang gửi..." : "Gửi phiếu OT (\(draftEntries.count))")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color(hex: "#003087").opacity(isSubmittingCreate ? 0.5 : 1.0))
+                    .cornerRadius(10)
+            }
+            .disabled(isSubmittingCreate)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemBackground))
+    }
+
+    @ViewBuilder
+    private func candidateRowView(c: IosOtCandidateItem) -> some View {
+        let isBlocked = c.tier == "BLOCKED"
+        let isPicked = draftEntries.contains(where: { $0.email.lowercased() == c.email.lowercased() && $0.date == createDate })
+        Button(action: {
+            guard !isBlocked else { return }
+            if isPicked {
+                draftEntries.removeAll(where: { $0.email.lowercased() == c.email.lowercased() && $0.date == createDate })
+            } else {
+                let hrs = min(12.0, max(0.5, Double(createOtHours.replacingOccurrences(of: ",", with: ".")) ?? 4.0))
+                let sc = c.shiftCode.uppercased()
+                let st: String = (sc == "SL" || sc == "S-LE" || sc == "S-LỄ" || sc == "S_LE") ? "07:30"
+                    : ((sc == "CL" || sc == "C-LE" || sc == "C-LỄ" || sc == "C_LE") ? "13:30"
+                    : ((sc == "HCL" || sc == "HC-LE" || sc == "HC-LỄ" || sc == "HC_LE") ? "08:00" : createStartTime.trimmingCharacters(in: .whitespacesAndNewlines)))
+                draftEntries.append(IosOtDraftEntryItem(
+                    email: c.email,
+                    employeeCode: c.employeeCode,
+                    fullName: c.fullName,
+                    date: createDate,
+                    otHours: hrs,
+                    startTime: st.isEmpty ? "17:30" : st
+                ))
+            }
+        }) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("\(isPicked ? "✓ " : "")\(c.fullName)\(c.employeeCode.isEmpty ? "" : " (\(c.employeeCode))")")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(isBlocked ? .secondary : .primary)
+                        .lineLimit(1)
+                    Spacer()
+                    if !c.cluster.isEmpty {
+                        Text(c.cluster)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(hex: "#003087"))
+                    }
+                }
+                Text(c.badge.isEmpty ? "Ca: \(c.shiftCode.isEmpty ? "—" : c.shiftCode) • Còn \(fmtHours(c.remainingHours))" : c.badge)
+                    .font(.system(size: 11))
+                    .foregroundColor(isBlocked ? Color(hex: "#DC2626") : .secondary)
+                if isBlocked && !c.blockReason.isEmpty {
+                    Text(c.blockReason)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color(hex: "#DC2626"))
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isPicked ? Color(hex: "#DBEAFE") : Color(.secondarySystemBackground))
+            .cornerRadius(10)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(isPicked ? Color(hex: "#2563EB") : Color.clear, lineWidth: 1))
+        }
+        .disabled(isBlocked)
     }
 }

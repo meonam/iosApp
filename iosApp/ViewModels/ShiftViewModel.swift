@@ -131,7 +131,18 @@ public class ShiftViewModel: ObservableObject {
     public func loadApprovedOtBadges() {
         let comp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let months = Set(fullDateKeys.compactMap { $0.count >= 7 ? String($0.prefix(7)) : nil })
-        let primaryMonth = fullDateKeys.count > 3 ? String(fullDateKeys[3].prefix(7)) : (months.first ?? "")
+        let todayDf = DateFormatter()
+        todayDf.dateFormat = "yyyy-MM-dd"
+        let todayIso = todayDf.string(from: Date())
+        let primaryMonth: String = {
+            if fullDateKeys.contains(todayIso) {
+                return String(todayIso.prefix(7))
+            }
+            if fullDateKeys.count > 3 {
+                return String(fullDateKeys[3].prefix(7))
+            }
+            return months.first ?? ""
+        }()
         let tok = freshIdToken
         guard !comp.isEmpty, !months.isEmpty, !tok.isEmpty else { return }
         let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

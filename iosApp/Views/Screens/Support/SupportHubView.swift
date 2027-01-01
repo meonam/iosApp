@@ -307,6 +307,11 @@ public struct SupportHubView: View {
             // Hàng 2: Omni-Channel Filter Chips (Tất cả, App, Email, Phòng ban - bỏ Zalo)
             omniChannelChipsRow
 
+            // Hàng 2b: Bộ lọc nâng cao SLA / Ưu tiên / Cụm cho Admin, HelpDesk & Trưởng cụm
+            if viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk || viewModel.user.isClusterLeader {
+                advancedFilterChipsRow
+            }
+
             // Hàng 3: Ô tìm kiếm
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -381,6 +386,70 @@ public struct SupportHubView: View {
             .background(isSelected ? activeBg : Color.clear)
             .cornerRadius(7)
             .shadow(color: isSelected ? Color.black.opacity(0.06) : Color.clear, radius: 1, y: 1)
+        }
+    }
+
+    // MARK: - ADVANCED SLA / PRIORITY / CLUSTER CHIPS
+    @ViewBuilder
+    private var advancedFilterChipsRow: some View {
+        let isHelpDeskOrAdmin = viewModel.user.isAdmin || viewModel.user.isSuperAdmin || viewModel.user.isHelpDesk
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        viewModel.filterSlaBreached.toggle()
+                    }
+                }) {
+                    Text("⏰ Trễ SLA")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(viewModel.filterSlaBreached ? .white : Color(hex: "#DC2626"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(viewModel.filterSlaBreached ? Color(hex: "#DC2626") : Color(hex: "#FEF2F2"))
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(hex: "#FCA5A5"), lineWidth: 1))
+                }
+
+                ForEach([("URGENT", "🔥 Khẩn", "#BE123C"), ("HIGH", "🟠 Cao", "#D97706"), ("NORMAL", "🔵 TB", "#2563EB"), ("LOW", "⚪ Thấp", "#475569")], id: \.0) { code, label, hexColor in
+                    let sel = viewModel.filterPriority == code
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            viewModel.filterPriority = sel ? "ALL" : code
+                        }
+                    }) {
+                        Text(label)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(sel ? .white : Color(hex: hexColor))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(sel ? Color(hex: hexColor) : Color.appSurfaceVariant)
+                            .cornerRadius(16)
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(hex: hexColor).opacity(0.35), lineWidth: 1))
+                    }
+                }
+
+                if isHelpDeskOrAdmin {
+                    ForEach(["HCM1", "HCM2", "HCM3", "HO", "L2"], id: \.self) { cl in
+                        let sel = viewModel.filterCluster == cl
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.filterCluster = sel ? "ALL" : cl
+                            }
+                        }) {
+                            Text(cl)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(sel ? .white : Color(hex: "#003087"))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(sel ? Color(hex: "#003087") : Color(hex: "#EFF6FF"))
+                                .cornerRadius(16)
+                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(hex: "#93C5FD"), lineWidth: 1))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 3)
         }
     }
 

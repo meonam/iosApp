@@ -37,6 +37,8 @@ public struct KtvOnlineLocation: Identifiable {
     public var etaMinutes: Int?
     public var shiftStatus: String = ""
     public var shiftBadgeLabel: String = ""
+    public var violationDecision: String = ""
+    public var violationReviewedBy: String = ""
 
     public init(
         name: String,
@@ -71,7 +73,9 @@ public struct KtvOnlineLocation: Identifiable {
         distanceKm: Double? = nil,
         etaMinutes: Int? = nil,
         shiftStatus: String = "",
-        shiftBadgeLabel: String = ""
+        shiftBadgeLabel: String = "",
+        violationDecision: String = "",
+        violationReviewedBy: String = ""
     ) {
         self.name = name
         self.email = email
@@ -106,6 +110,8 @@ public struct KtvOnlineLocation: Identifiable {
         self.etaMinutes = etaMinutes
         self.shiftStatus = shiftStatus
         self.shiftBadgeLabel = shiftBadgeLabel
+        self.violationDecision = violationDecision
+        self.violationReviewedBy = violationReviewedBy
     }
 
     public var coordinate: CLLocationCoordinate2D {
@@ -1351,6 +1357,21 @@ public struct OnlineKtvMonitorView: View {
             Text("📌 Báo cáo gửi Lãnh đạo xem xét và ra quyết định xử lý.")
                 .font(.system(size: 11))
                 .foregroundColor(Color.appTextSecondary)
+
+            if violator.violationDecision == "APPROVED" || violator.violationDecision == "EXEMPTED" {
+                let isApproved = violator.violationDecision == "APPROVED"
+                Text((isApproved ? "✅ Đã duyệt phạt KPI" : "🛡 Đã miễn trừ vi phạm") + (violator.violationReviewedBy.isEmpty ? "" : " • \(violator.violationReviewedBy)"))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(isApproved ? Color(hex: "#B91C1C") : Color(hex: "#15803D"))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isApproved ? Color(hex: "#FEE2E2") : Color(hex: "#DCFCE7"))
+                    .cornerRadius(6)
+            }
+
+            if supportVM.user.isAdmin || supportVM.user.isSuperAdmin || supportVM.user.isManager {
+                violationDecisionButtons(violator: violator)
+            }
         }
         .padding(12)
         .background(isBlacklist ? Color.dynamic(light: "#FFF1F2", dark: "#4C0519").opacity(0.6) : Color.dynamic(light: "#FFFBEB", dark: "#451A03").opacity(0.6))
@@ -1359,6 +1380,52 @@ public struct OnlineKtvMonitorView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isBlacklist ? Color.dynamic(light: "#FECDD3", dark: "#881337") : Color.dynamic(light: "#FDE68A", dark: "#78350F"), lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private func violationDecisionButtons(violator: KtvOnlineLocation) -> some View {
+        HStack(spacing: 6) {
+            if violator.violationDecision != "APPROVED" {
+                Button(action: {
+                    Task { _ = await supportVM.updateKtvViolationDecision(email: violator.email, decision: "APPROVED") }
+                }) {
+                    Text("✓ Duyệt phạt")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: "#DC2626"))
+                        .cornerRadius(6)
+                }
+            }
+            if violator.violationDecision != "EXEMPTED" {
+                Button(action: {
+                    Task { _ = await supportVM.updateKtvViolationDecision(email: violator.email, decision: "EXEMPTED") }
+                }) {
+                    Text("🛡 Miễn trừ")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: "#059669"))
+                        .cornerRadius(6)
+                }
+            }
+            if violator.violationDecision == "APPROVED" || violator.violationDecision == "EXEMPTED" {
+                Button(action: {
+                    Task { _ = await supportVM.updateKtvViolationDecision(email: violator.email, decision: "PENDING") }
+                }) {
+                    Text("↺ Hủy")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "#334155"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(.tertiarySystemBackground))
+                        .cornerRadius(6)
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     // MARK: - EMPTY VIEW
