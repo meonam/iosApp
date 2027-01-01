@@ -298,6 +298,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var slaPauseRequested: Bool
     public var slaPauseRequestedBy: String
     public var slaPauseRequestReason: String
+    public var isStoreOutageSuspected: Bool
+    public var sameUnitBurstCount: Int
+    public var possibleDuplicateOf: String
+    public var possibleDuplicateCode: String
+    public var possibleDuplicateSubject: String
     public var reopenedAt: Int64
     public var reopenedByEmail: String
     public var reopenedByName: String
@@ -418,6 +423,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         slaPauseRequested: Bool = false,
         slaPauseRequestedBy: String = "",
         slaPauseRequestReason: String = "",
+        isStoreOutageSuspected: Bool = false,
+        sameUnitBurstCount: Int = 0,
+        possibleDuplicateOf: String = "",
+        possibleDuplicateCode: String = "",
+        possibleDuplicateSubject: String = "",
         reopenedAt: Int64 = 0,
         reopenedByEmail: String = "",
         reopenedByName: String = "",
@@ -537,6 +547,11 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.slaPauseRequested = slaPauseRequested
         self.slaPauseRequestedBy = slaPauseRequestedBy
         self.slaPauseRequestReason = slaPauseRequestReason
+        self.isStoreOutageSuspected = isStoreOutageSuspected
+        self.sameUnitBurstCount = sameUnitBurstCount
+        self.possibleDuplicateOf = possibleDuplicateOf
+        self.possibleDuplicateCode = possibleDuplicateCode
+        self.possibleDuplicateSubject = possibleDuplicateSubject
         self.reopenedAt = reopenedAt
         self.reopenedByEmail = reopenedByEmail
         self.reopenedByName = reopenedByName

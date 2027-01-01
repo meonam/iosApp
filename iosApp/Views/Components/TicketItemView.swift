@@ -359,6 +359,23 @@ public struct TicketItemView: View {
                             )
                     }
 
+                    if isOpen && (ticket.isStoreOutageSuspected || !ticket.possibleDuplicateCode.isEmpty) {
+                        let isOutage = ticket.isStoreOutageSuspected
+                        Text(isOutage ? "🚨 Diện rộng (\(max(3, ticket.sameUnitBurstCount))+ phiếu/60p)" : "🔁 Có thể trùng #\(ticket.possibleDuplicateCode)")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(isOutage ? (isDark ? Color(hex: "#FDA4AF") : Color(hex: "#9F1239")) : (isDark ? Color(hex: "#FCD34D") : Color(hex: "#92400E")))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(isOutage ? (isDark ? Color(hex: "#4C0519") : Color(hex: "#FFE4E6")) : (isDark ? Color(hex: "#451A03") : Color(hex: "#FEF3C7")))
+                            .cornerRadius(6)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isOutage ? Color(hex: "#FDA4AF") : Color(hex: "#FCD34D"), lineWidth: 0.8)
+                            )
+                    }
+
                     // ── DÒNG 3: Tên người gửi nổi bật · Đơn vị thực tế + [📎 N] + Trạng thái ──
                     HStack(spacing: 6) {
                         HStack(spacing: 0) {
