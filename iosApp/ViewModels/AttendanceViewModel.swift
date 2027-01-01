@@ -3099,7 +3099,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                             note: (o["note"] as? String) ?? "",
                             companyId: (o["companyId"] as? String) ?? cleanComp,
                             shiftType: (o["shiftType"] as? String) ?? "HC",
+                            shiftName: (o["shiftName"] as? String) ?? "",
                             scheduledShiftCode: (o["scheduledShiftCode"] as? String) ?? "",
+                            isOvertime: (o["isOvertime"] as? Bool) ?? false,
+                            isHolidayShift: (o["isHolidayShift"] as? Bool) ?? false,
+                            otDayType: (o["otDayType"] as? String) ?? "",
                             isUnscheduled: (o["isUnscheduled"] as? Bool) ?? false
                         ))
                     }
@@ -3155,7 +3159,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                                         note: DatabaseHelper.getString(fields["note"] as? [String: Any]),
                                         companyId: cleanComp,
                                         shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
+                                        shiftName: DatabaseHelper.getString(fields["shiftName"] as? [String: Any]),
                                         scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
+                                        isOvertime: (fields["isOvertime"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                        isHolidayShift: (fields["isHolidayShift"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                        otDayType: DatabaseHelper.getString(fields["otDayType"] as? [String: Any]),
                                         isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                                     )
                                     records.append(record)
@@ -3229,7 +3237,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                                 note: DatabaseHelper.getString(f["note"] as? [String: Any]),
                                 companyId: self.companyId,
                                 shiftType: DatabaseHelper.getString(f["shiftType"] as? [String: Any]),
+                                shiftName: DatabaseHelper.getString(f["shiftName"] as? [String: Any]),
                                 scheduledShiftCode: DatabaseHelper.getString(f["scheduledShiftCode"] as? [String: Any]),
+                                isOvertime: (f["isOvertime"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                isHolidayShift: (f["isHolidayShift"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                otDayType: DatabaseHelper.getString(f["otDayType"] as? [String: Any]),
                                 isUnscheduled: (f["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                             )
                             records.append(rec)
@@ -3274,7 +3286,11 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
             note: DatabaseHelper.getString(fields["note"] as? [String: Any]),
             companyId: self.companyId,
             shiftType: DatabaseHelper.getString(fields["shiftType"] as? [String: Any]),
+            shiftName: DatabaseHelper.getString(fields["shiftName"] as? [String: Any]),
             scheduledShiftCode: DatabaseHelper.getString(fields["scheduledShiftCode"] as? [String: Any]),
+            isOvertime: (fields["isOvertime"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+            isHolidayShift: (fields["isHolidayShift"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+            otDayType: DatabaseHelper.getString(fields["otDayType"] as? [String: Any]),
             isUnscheduled: (fields["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
             isOnTempLeave: (fields["isOnTempLeave"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
             tempLeaveStatus: DatabaseHelper.getString(fields["tempLeaveStatus"] as? [String: Any]),

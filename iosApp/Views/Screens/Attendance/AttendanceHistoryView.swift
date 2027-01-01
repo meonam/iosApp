@@ -563,7 +563,11 @@ public struct AttendanceHistoryView: View {
                         note: (o["note"] as? String) ?? "",
                         companyId: (o["companyId"] as? String) ?? comp,
                         shiftType: (o["shiftType"] as? String) ?? "HC",
+                        shiftName: (o["shiftName"] as? String) ?? "",
                         scheduledShiftCode: (o["scheduledShiftCode"] as? String) ?? "",
+                        isOvertime: (o["isOvertime"] as? Bool) ?? false,
+                        isHolidayShift: (o["isHolidayShift"] as? Bool) ?? false,
+                        otDayType: (o["otDayType"] as? String) ?? "",
                         isUnscheduled: (o["isUnscheduled"] as? Bool) ?? false
                     )
                     list.append(rec)
@@ -625,7 +629,11 @@ public struct AttendanceHistoryView: View {
                                     note: DatabaseHelper.getString(f["note"] as? [String: Any]),
                                     companyId: comp,
                                     shiftType: DatabaseHelper.getString(f["shiftType"] as? [String: Any]),
+                                    shiftName: DatabaseHelper.getString(f["shiftName"] as? [String: Any]),
                                     scheduledShiftCode: DatabaseHelper.getString(f["scheduledShiftCode"] as? [String: Any]),
+                                    isOvertime: (f["isOvertime"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                    isHolidayShift: (f["isHolidayShift"] as? [String: Any])?["booleanValue"] as? Bool ?? false,
+                                    otDayType: DatabaseHelper.getString(f["otDayType"] as? [String: Any]),
                                     isUnscheduled: (f["isUnscheduled"] as? [String: Any])?["booleanValue"] as? Bool ?? false
                                 )
                                 list.append(rec)

@@ -446,8 +446,12 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
     public var totalWorkMinutes: Int
     public var note: String
     public var companyId: String
-    public var shiftType: String                 // "HC", "SHIFT_1", "SHIFT_2", "NIGHT"
+    public var shiftType: String                 // "HC", "SHIFT_1", "SHIFT_2", "NIGHT", "OT"
+    public var shiftName: String
     public var scheduledShiftCode: String        // "S", "C", "HC", "TR", "NC", "P", "NL"
+    public var isOvertime: Bool
+    public var isHolidayShift: Bool
+    public var otDayType: String
     public var isUnscheduled: Bool
     public var checkInDeviceId: String
     public var checkInDeviceName: String
@@ -485,7 +489,11 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         note: String = "",
         companyId: String = "",
         shiftType: String = "HC",
+        shiftName: String = "",
         scheduledShiftCode: String = "",
+        isOvertime: Bool = false,
+        isHolidayShift: Bool = false,
+        otDayType: String = "",
         isUnscheduled: Bool = false,
         checkInDeviceId: String = "",
         checkInDeviceName: String = "",
@@ -522,7 +530,11 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         self.note = note
         self.companyId = companyId
         self.shiftType = shiftType
+        self.shiftName = shiftName
         self.scheduledShiftCode = scheduledShiftCode
+        self.isOvertime = isOvertime
+        self.isHolidayShift = isHolidayShift
+        self.otDayType = otDayType
         self.isUnscheduled = isUnscheduled
         self.checkInDeviceId = checkInDeviceId
         self.checkInDeviceName = checkInDeviceName
@@ -560,12 +572,34 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
     }
 
     public var shiftDisplayName: String {
-        switch shiftType.uppercased() {
-        case "SHIFT_1": return "Ca 1 (Sáng)"
-        case "SHIFT_2": return "Ca 2 (Chiều)"
-        case "NIGHT", "SHIFT_3": return "Ca 3 (Đêm)"
-        case "DAY", "HC": return "Hành chính"
-        default: return shiftType
+        let st = shiftType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let sc = scheduledShiftCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let dt = otDayType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let holidayCodes: Set<String> = ["SL", "S-LE", "S-LỄ", "S_LE", "CL", "C-LE", "C-LỄ", "C_LE", "HCL", "HC-LE", "HC-LỄ", "HC_LE"]
+        let isHol = isHolidayShift || dt == "HOLIDAY" || holidayCodes.contains(sc)
+        let isOt = isOvertime || isHol || st == "OT" || st == "EXTRA"
+        if isOt {
+            if isHol {
+                switch sc {
+                case "SL", "S-LE", "S-LỄ", "S_LE": return "OT Lễ (S-Lễ • 300%)"
+                case "CL", "C-LE", "C-LỄ", "C_LE": return "OT Lễ (C-Lễ • 300%)"
+                case "HCL", "HC-LE", "HC-LỄ", "HC_LE": return "OT Lễ (HC-Lễ • 300%)"
+                default: return "OT Lễ (300%)"
+                }
+            }
+            let offCodes: Set<String> = ["OFF", "NC", "CN", "P", "NL", "NM"]
+            if dt == "WEEKEND" || offCodes.contains(sc) {
+                return "OT Ngày nghỉ (200%)"
+            }
+            return (!shiftName.isEmpty && shiftName.uppercased().contains("OT")) ? shiftName : "OT Ngày thường (150%)"
+        }
+        switch st {
+        case "SHIFT_1", "S", "CA1", "CA 1": return "Ca 1 (Sáng)"
+        case "SHIFT_2", "C", "CA2", "CA 2": return "Ca 2 (Chiều)"
+        case "NIGHT", "SHIFT_3", "TR": return "Ca 3 (Đêm)"
+        case "T7", "SANG_T7": return "Sáng Thứ 7"
+        case "DAY", "HC", "": return sc == "T7" ? "Sáng Thứ 7" : "Hành chính"
+        default: return shiftName.isEmpty ? shiftType : shiftName
         }
     }
 
@@ -574,6 +608,8 @@ public struct AttendanceRecord: Identifiable, Codable, Hashable {
         case "SHIFT_1": return "Ca 1"
         case "SHIFT_2": return "Ca 2"
         case "NIGHT", "SHIFT_3": return "Ca 3"
+        case "T7": return "Sáng T7"
+        case "OT", "EXTRA": return isHolidayShift ? "OT Lễ" : "OT"
         default: return "HC"
         }
     }
