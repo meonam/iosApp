@@ -34,7 +34,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
     @Published public var approvedOtLocationToday: String = ""
     @Published public var isOtCheckInWindowOpen: Bool = true
     @Published public var approvedOtUnlockTimeToday: String = ""
-    @Published public var approvedOtUnlockLeadMinutes: Int = 30
+    @Published public var approvedOtUnlockLeadMinutes: Int = 60
     @Published public var allowEarlyCheckout: Bool = false
     @Published public var allowTempLeave: Bool = false
 
@@ -1704,7 +1704,7 @@ public class AttendanceViewModel: NSObject, ObservableObject, CLLocationManagerD
                 let loc = (json["location"] as? String) ?? ""
                 let winOpen = (json["isOtCheckInWindowOpen"] as? Bool) ?? true
                 let unlockT = (json["unlockTime"] as? String) ?? ""
-                let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 30
+                let leadMins = (json["unlockLeadMinutes"] as? Int) ?? 60
                 let onsiteU = (json["todayOnsiteUnit"] as? String) ?? ""
                 let schedOnsiteU = (json["scheduledOnsiteUnit"] as? String) ?? ""
                 let isSchedOnsite = (json["isScheduledOnsiteToday"] as? Bool) ?? false
