@@ -4236,7 +4236,10 @@ public class SupportViewModel: ObservableObject {
                             let uLng = (item["lastLng"] as? Double) ?? 0
                             let shiftStatus = (item["shiftStatus"] as? String) ?? ""
                             let shiftBadgeLabel = (item["shiftBadgeLabel"] as? String) ?? ""
-                            let currentYm = SupportViewModel.currentVnMonthString()
+                            let ymDf = DateFormatter()
+                            ymDf.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+                            ymDf.dateFormat = "yyyy-MM"
+                            let currentYm = ymDf.string(from: Date())
                             let vdAll = item["violationDecisions"] as? [String: Any]
                             let vdMonth = vdAll?[currentYm] as? [String: Any]
                             let vdDecision = (vdMonth?["decision"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()

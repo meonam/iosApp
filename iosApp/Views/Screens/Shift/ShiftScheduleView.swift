@@ -180,45 +180,7 @@ public struct ShiftScheduleView: View {
                 }
             }
         )) { token in
-            switch token.id {
-            case "weeklyKtv":
-                if let ktv = weeklyPreviewKtv {
-                    weeklyKtvPreviewSheet(entry: ktv)
-                }
-            case "ot":
-                let df = DateFormatter()
-                df.dateFormat = "yyyy-MM-dd"
-                let todayIso = df.string(from: Date())
-                let activeMonth: String = {
-                    if viewModel.fullDateKeys.contains(todayIso) {
-                        return String(todayIso.prefix(7))
-                    }
-                    if viewModel.fullDateKeys.count > 3 {
-                        return String(viewModel.fullDateKeys[3].prefix(7))
-                    }
-                    return viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? String(todayIso.prefix(7))
-                }()
-                OvertimeQuickApprovalSheet(
-                    companyId: viewModel.companyId,
-                    idToken: viewModel.freshIdToken,
-                    initialMonth: activeMonth,
-                    weekDateKeys: viewModel.fullDateKeys,
-                    currentUserEmail: viewModel.user.email,
-                    onDecisionSuccess: {
-                        viewModel.loadApprovedOtBadges()
-                    }
-                )
-            case "edit":
-                if let cell = selectedCell {
-                    editShiftCellSheet(cell: cell)
-                }
-            case "addKtv":
-                addKtvSheetView
-            case "quickAssign":
-                quickAssignSheetView
-            default:
-                ActivityViewController(activityItems: [shareText])
-            }
+            shiftSheetContent(for: token.id)
         }
         // Alert xác nhận sao chép tuần trước
         .alert("Sao chép phân ca tuần trước?", isPresented: $showingConfirmCopyAlert) {
@@ -241,6 +203,50 @@ public struct ShiftScheduleView: View {
                 },
                 secondaryButton: .cancel(Text("Hủy"))
             )
+        }
+    }
+
+    private func activeOtMonth() -> String {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        let todayIso = df.string(from: Date())
+        if viewModel.fullDateKeys.contains(todayIso) {
+            return String(todayIso.prefix(7))
+        }
+        if viewModel.fullDateKeys.count > 3 {
+            return String(viewModel.fullDateKeys[3].prefix(7))
+        }
+        return viewModel.fullDateKeys.first.map { String($0.prefix(7)) } ?? String(todayIso.prefix(7))
+    }
+
+    @ViewBuilder
+    private func shiftSheetContent(for tokenId: String) -> some View {
+        switch tokenId {
+        case "weeklyKtv":
+            if let ktv = weeklyPreviewKtv {
+                weeklyKtvPreviewSheet(entry: ktv)
+            }
+        case "ot":
+            OvertimeQuickApprovalSheet(
+                companyId: viewModel.companyId,
+                idToken: viewModel.freshIdToken,
+                initialMonth: activeOtMonth(),
+                weekDateKeys: viewModel.fullDateKeys,
+                currentUserEmail: viewModel.user.email,
+                onDecisionSuccess: {
+                    viewModel.loadApprovedOtBadges()
+                }
+            )
+        case "edit":
+            if let cell = selectedCell {
+                editShiftCellSheet(cell: cell)
+            }
+        case "addKtv":
+            addKtvSheetView
+        case "quickAssign":
+            quickAssignSheetView
+        default:
+            ActivityViewController(activityItems: [shareText])
         }
     }
 
