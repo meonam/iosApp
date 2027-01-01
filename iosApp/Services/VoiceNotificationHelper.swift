@@ -835,7 +835,8 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
     public func notifyTicketResolved(ticketId: String, donViName: String, subject: String = "", techName: String, resolvedReason: String = "", isSpecialist: Bool = false) {
         markTicketResolvedOrClosed(ticketId: ticketId)
         let dv = cleanDonViName(donViName)
-        let isSelfResolved = resolvedReason.uppercased() == "SELF_RESOLVED"
+        let isBm710Returned = resolvedReason.uppercased() == "BM710_PENDING_FORM"
+        let isSelfResolved = !isBm710Returned && resolvedReason.uppercased() == "SELF_RESOLVED"
         let rawTech = techName.trimmingCharacters(in: .whitespacesAndNewlines)
         let sanitizedTech = rawTech
             .replacingOccurrences(of: "(?i)^(KTV|Kỹ thuật viên|Chuyên viên|CV)\\s*[:-]?\\s*", with: "", options: .regularExpression)
@@ -845,11 +846,13 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             ? "\(rolePrefix) \(sanitizedTech)"
             : rolePrefix
 
-        let title = isSelfResolved ? "💡 NGƯỜI YÊU CẦU ĐÃ TỰ XỬ LÝ" : (isSpecialist ? "💻 CHUYÊN VIÊN ĐÃ XỬ LÝ XONG" : "🛠️ ĐÃ XỬ LÝ XONG SỰ CỐ")
-        let message = isSelfResolved ? "📍 \(dv) - Người yêu cầu đã tự xử lý xong sự cố • Dừng KTV" : "📍 \(dv) - \(displayName) đã xử lý xong\n(Bấm để kiểm tra và nghiệm thu)"
-        let text = isSelfResolved
-            ? "Người yêu cầu tại \(dv) đã tự xử lý xong sự cố."
-            : "\(displayName) đã xử lý xong sự cố tại \(dv), mời bạn đánh giá và nghiệm thu."
+        let title = isBm710Returned ? "📋 TỰ ĐỘNG TRẢ VỀ — THIẾU BIỂU MẪU BM-710" : (isSelfResolved ? "💡 NGƯỜI YÊU CẦU ĐÃ TỰ XỬ LÝ" : (isSpecialist ? "💻 CHUYÊN VIÊN ĐÃ XỬ LÝ XONG" : "🛠️ ĐÃ XỬ LÝ XONG SỰ CỐ"))
+        let message = isBm710Returned ? "📍 \(dv) - Tự động trả về yêu cầu bổ sung biểu mẫu đã ký duyệt" : (isSelfResolved ? "📍 \(dv) - Người yêu cầu đã tự xử lý xong sự cố • Dừng KTV" : "📍 \(dv) - \(displayName) đã xử lý xong\n(Bấm để kiểm tra và nghiệm thu)")
+        let text = isBm710Returned
+            ? "Phiếu yêu cầu tại \(dv) đã được tự động trả về do thiếu biểu mẫu BM 710."
+            : (isSelfResolved
+                ? "Người yêu cầu tại \(dv) đã tự xử lý xong sự cố."
+                : "\(displayName) đã xử lý xong sự cố tại \(dv), mời bạn đánh giá và nghiệm thu.")
 
         showHeadsUpNotification(
             title: title,
@@ -1313,9 +1316,11 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                 }
             }
 
-            // 4. KTV BÁO ĐÃ XỬ LÝ XONG SỰ CỐ / NGƯỜI YÊU CẦU TỰ XỬ LÝ
-            let isSelf = t.isSelfResolved || t.resolvedReason.uppercased() == "SELF_RESOLVED"
-            let isResolvedCase = (t.resolvedAt > 0 && t.isResolved) || (isSelf && (t.isClosed || t.isResolved))
+            // 4. KTV BÁO ĐÃ XỬ LÝ XONG SỰ CỐ / NGƯỜI YÊU CẦU TỰ XỬ LÝ / TỰ ĐỘNG TRẢ VỀ BM-710
+            let isBm710 = t.resolvedReason.uppercased() == "BM710_PENDING_FORM" ||
+                (t.lastMessage.contains("TỰ ĐỘNG TRẢ VỀ") && t.lastMessage.contains("YÊU CẦU BIỂU MẪU"))
+            let isSelf = !isBm710 && (t.isSelfResolved || t.resolvedReason.uppercased() == "SELF_RESOLVED")
+            let isResolvedCase = (t.resolvedAt > 0 && t.isResolved) || ((isSelf || isBm710) && (t.isClosed || t.isResolved))
             let resolvedByEmail = t.resolvedBy.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let isMeResolved = !cleanEmail.isEmpty && (
                 resolvedByEmail == cleanEmail ||
@@ -1323,9 +1328,11 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
             )
             let isSelfCreated = t.creatorEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail
             let isAssignedTech = isPrimary || t.isUserAssigned(email: cleanEmail) || t.coTechnicians.contains(where: { $0.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cleanEmail })
-            let isStaffTarget = isSelf
-                ? (!isSelfCreated && (currentUser.isAdmin || currentUser.isHelpDesk || isAssignedTech || isClusterMatch || isSpecialistMatch))
-                : (!isMeResolved && (currentUser.isAdmin || currentUser.isHelpDesk || isSelfCreated))
+            let isStaffTarget = isBm710
+                ? (currentUser.isAdmin || currentUser.isHelpDesk || isSelfCreated)
+                : (isSelf
+                    ? (!isSelfCreated && (currentUser.isAdmin || currentUser.isHelpDesk || isAssignedTech || isClusterMatch || isSpecialistMatch))
+                    : (!isMeResolved && (currentUser.isAdmin || currentUser.isHelpDesk || isSelfCreated)))
             if isResolvedCase && isStaffTarget {
                 let resolvedTimestamp = t.resolvedAt > 0 ? t.resolvedAt : t.closedAt
                 let lastSeenRes = seenResolved[t.id] ?? 0
@@ -1338,7 +1345,7 @@ public class VoiceNotificationHelper: NSObject, AVSpeechSynthesizerDelegate {
                         donViName: effectiveDonVi,
                         subject: t.subject,
                         techName: t.resolvedByName,
-                        resolvedReason: t.resolvedReason,
+                        resolvedReason: isBm710 ? "BM710_PENDING_FORM" : t.resolvedReason,
                         isSpecialist: isSpecialist
                     )
                 } else if lastSeenRes == 0 {

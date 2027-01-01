@@ -690,7 +690,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
 
     public var isAutoRateEligible: Bool {
         if isRejected || isInvalid || !invalidReason.isEmpty || status.uppercased() == "CANCELED" { return false }
-        if isSelfResolved || !hasAssignee { return false }
+        if isSelfResolved || resolvedReason.uppercased() == "BM710_PENDING_FORM" || !hasAssignee { return false }
         if rating >= 1 && rating <= 5 { return false }
         let isDone = status.uppercased() == "CLOSED" || resolvedAt > 0 || ratingRequested || ratingEmailSent
         if !isDone { return false }
@@ -723,7 +723,7 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         let st = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if isInvalid || !invalidReason.isEmpty || st == "CANCELED" || st == "CANCELLED" || st == "REJECTED" || st == "TU_CHOI" { return false }
         if isAutoRated { return true }
-        if isSelfResolved || !hasAssignee { return false }
+        if isSelfResolved || resolvedReason.uppercased() == "BM710_PENDING_FORM" || !hasAssignee { return false }
         return rating <= 0 && isAutoRateEligible
     }
 
