@@ -78,6 +78,7 @@ public struct TicketChatDetailView: View {
     @State private var isInternalNote: Bool = false
     @State private var showChangePriorityDialog: Bool = false
     @State private var showPauseSlaDialog: Bool = false
+    @State private var showBossOverridePauseAlert: Bool = false
     @State private var showRequestPauseSlaAlert: Bool = false
     @State private var requestPauseSlaText: String = ""
     @State private var isHeaderExpanded: Bool = false
@@ -1142,10 +1143,22 @@ public struct TicketChatDetailView: View {
                 .padding(.vertical, 7)
                 .background(Color(hex: "#EDE9FE"))
                 .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#C4B5FD")), alignment: .bottom)
-            } else if isAdminOrHelpDesk {
+            } else if isAdminOrHelpDesk || currentTicket.slaPauseBossApproverEmails.contains(viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                let myEmailLowPause = viewModel.user.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let isConfiguredBossPause = !myEmailLowPause.isEmpty && currentTicket.slaPauseBossApproverEmails.contains(myEmailLowPause)
+                let needsBossWarnPause = currentTicket.slaPauseRequiresBossApproval && !isConfiguredBossPause
                 if currentTicket.slaPauseRequested {
                     HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            if currentTicket.slaPauseRequiresBossApproval {
+                                Text("⚠️ SLA Chuyên viên L2 — Cần Sếp phê duyệt")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: "#E11D48"))
+                                    .cornerRadius(4)
+                            }
                             Text("⏳ \(currentTicket.slaPauseRequestedBy.isEmpty ? "KTV/Chuyên viên" : currentTicket.slaPauseRequestedBy) xin tạm ngưng SLA")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(Color(hex: "#92400E"))
@@ -1156,15 +1169,19 @@ public struct TicketChatDetailView: View {
                         }
                         Spacer()
                         Button(action: {
-                            let r = currentTicket.slaPauseRequestReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason
-                            viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: r)
+                            if needsBossWarnPause {
+                                showBossOverridePauseAlert = true
+                            } else {
+                                let r = currentTicket.slaPauseRequestReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason
+                                viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: r)
+                            }
                         }) {
-                            Text("✅ Duyệt")
+                            Text(needsBossWarnPause ? "⚠️ Duyệt thay" : "✅ Duyệt")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(Color(hex: "#059669"))
+                                .background(Color(hex: needsBossWarnPause ? "#D97706" : "#059669"))
                                 .cornerRadius(7)
                         }
                         .buttonStyle(PlainButtonStyle())
@@ -1184,9 +1201,18 @@ public struct TicketChatDetailView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color(hex: "#FEF3C7"))
-                    .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: "#F59E0B")), alignment: .bottom)
-                } else {
+                    .background(Color(hex: currentTicket.slaPauseRequiresBossApproval ? "#FFF1F2" : "#FEF3C7"))
+                    .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: currentTicket.slaPauseRequiresBossApproval ? "#FDA4AF" : "#F59E0B")), alignment: .bottom)
+                    .alert("⚠️ Cảnh báo: SLA cần Sếp phê duyệt", isPresented: $showBossOverridePauseAlert) {
+                        Button("Hủy", role: .cancel) {}
+                        Button("Xác nhận duyệt thay") {
+                            let r = currentTicket.slaPauseRequestReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason
+                            viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: r)
+                        }
+                    } message: {
+                        Text("Yêu cầu tạm ngưng SLA này của Chuyên viên L2 cần Sếp phê duyệt. Bạn có chắc chắn muốn duyệt thay Sếp không?")
+                    }
+                } else if isAdminOrHelpDesk {
                     HStack {
                         Button(action: { showPauseSlaDialog = true }) {
                             Text("⏸️ Tạm ngưng SLA (KTV/L2 báo tìm nguyên nhân)")

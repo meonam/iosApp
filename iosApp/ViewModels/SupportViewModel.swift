@@ -1857,6 +1857,8 @@ public class SupportViewModel: ObservableObject {
                     slaPauseRequested: DatabaseHelper.getBool(fields["slaPauseRequested"] as? [String: Any]),
                     slaPauseRequestedBy: DatabaseHelper.getString(fields["slaPauseRequestedBy"] as? [String: Any]),
                     slaPauseRequestReason: DatabaseHelper.getString(fields["slaPauseRequestReason"] as? [String: Any]),
+                    slaPauseRequiresBossApproval: DatabaseHelper.getBool(fields["slaPauseRequiresBossApproval"] as? [String: Any]),
+                    slaPauseBossApproverEmails: DatabaseHelper.getStringArray(fields["slaPauseBossApproverEmails"] as? [String: Any]),
                     isStoreOutageSuspected: DatabaseHelper.getBool(fields["isStoreOutageSuspected"] as? [String: Any]),
                     sameUnitBurstCount: DatabaseHelper.getInt(fields["sameUnitBurstCount"] as? [String: Any]),
                     possibleDuplicateOf: DatabaseHelper.getString(fields["possibleDuplicateOf"] as? [String: Any]),

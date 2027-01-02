@@ -298,6 +298,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
     public var slaPauseRequested: Bool
     public var slaPauseRequestedBy: String
     public var slaPauseRequestReason: String
+    public var slaPauseRequiresBossApproval: Bool
+    public var slaPauseBossApproverEmails: [String]
     public var isStoreOutageSuspected: Bool
     public var sameUnitBurstCount: Int
     public var possibleDuplicateOf: String
@@ -423,6 +425,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         slaPauseRequested: Bool = false,
         slaPauseRequestedBy: String = "",
         slaPauseRequestReason: String = "",
+        slaPauseRequiresBossApproval: Bool = false,
+        slaPauseBossApproverEmails: [String] = [],
         isStoreOutageSuspected: Bool = false,
         sameUnitBurstCount: Int = 0,
         possibleDuplicateOf: String = "",
@@ -547,6 +551,8 @@ public struct SupportTicket: Identifiable, Codable, Hashable {
         self.slaPauseRequested = slaPauseRequested
         self.slaPauseRequestedBy = slaPauseRequestedBy
         self.slaPauseRequestReason = slaPauseRequestReason
+        self.slaPauseRequiresBossApproval = slaPauseRequiresBossApproval
+        self.slaPauseBossApproverEmails = slaPauseBossApproverEmails
         self.isStoreOutageSuspected = isStoreOutageSuspected
         self.sameUnitBurstCount = sameUnitBurstCount
         self.possibleDuplicateOf = possibleDuplicateOf
