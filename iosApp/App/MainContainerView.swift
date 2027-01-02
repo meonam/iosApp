@@ -339,7 +339,7 @@ private struct IosExecutiveApprovalView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            NavigationStack {
+            NavigationView {
                 VStack(spacing: 0) {
                     Picker("", selection: $subTab) {
                         Text("⏳ Chờ duyệt (\(pending.count))").tag(0)
@@ -420,6 +420,7 @@ private struct IosExecutiveApprovalView: View {
                     }
                 }
             }
+            .navigationViewStyle(.stack)
             .tabItem {
                 Label("Phê duyệt", systemImage: "checkmark.seal.fill")
             }
@@ -447,7 +448,7 @@ private struct IosExecutiveApprovalView: View {
             }
             .tag(1)
 
-            NavigationStack {
+            NavigationView {
                 List {
                     Section("Tài khoản Trưởng phòng") {
                         Text(user.fullName.isEmpty ? user.email : user.fullName).font(.headline)
@@ -466,6 +467,7 @@ private struct IosExecutiveApprovalView: View {
                 }
                 .navigationTitle("Thông tin")
             }
+            .navigationViewStyle(.stack)
             .tabItem {
                 Label("Thông tin", systemImage: "info.circle.fill")
             }
