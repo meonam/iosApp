@@ -1151,7 +1151,7 @@ public struct TicketChatDetailView: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
                             if currentTicket.slaPauseRequiresBossApproval {
-                                Text("⚠️ SLA Chuyên viên L2 — Cần Sếp phê duyệt")
+                                Text("⚠️ SLA Chuyên viên L2 — Cần Trưởng phòng phê duyệt")
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 6)
@@ -1203,14 +1203,14 @@ public struct TicketChatDetailView: View {
                     .padding(.vertical, 6)
                     .background(Color(hex: currentTicket.slaPauseRequiresBossApproval ? "#FFF1F2" : "#FEF3C7"))
                     .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: currentTicket.slaPauseRequiresBossApproval ? "#FDA4AF" : "#F59E0B")), alignment: .bottom)
-                    .alert("⚠️ Cảnh báo: SLA cần Sếp phê duyệt", isPresented: $showBossOverridePauseAlert) {
+                    .alert("⚠️ Cảnh báo: SLA cần Trưởng phòng phê duyệt", isPresented: $showBossOverridePauseAlert) {
                         Button("Hủy", role: .cancel) {}
                         Button("Xác nhận duyệt thay") {
                             let r = currentTicket.slaPauseRequestReason.isEmpty ? "Đang phân tích / tìm nguyên nhân lỗi" : currentTicket.slaPauseRequestReason
                             viewModel.pauseTicketSla(ticketId: currentTicket.id, reason: r)
                         }
                     } message: {
-                        Text("Yêu cầu tạm ngưng SLA này của Chuyên viên L2 cần Sếp phê duyệt. Bạn có chắc chắn muốn duyệt thay Sếp không?")
+                        Text("Yêu cầu tạm ngưng SLA này của Chuyên viên L2 cần Trưởng phòng phê duyệt. Bạn có chắc chắn muốn duyệt thay Trưởng phòng không?")
                     }
                 } else if isAdminOrHelpDesk {
                     HStack {
