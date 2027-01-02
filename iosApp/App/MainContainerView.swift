@@ -273,6 +273,289 @@ private final class AppNavigationRouter: ObservableObject {
 }
 
 // MARK: - MAIN CONTAINER VIEW (ĐỒNG BỘ 1:1 THEO MAINACTIVITY.KT TRÊN ANDROID)
+@MainActor
+private final class IosExecutiveModeState: ObservableObject {
+    @Published var isExecutiveMode: Bool = false
+    private var lastCheckedKey: String = ""
+
+    func checkIfNeeded(companyId: String, user: User, token: String) {
+        let roleUp = user.role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if user.isAdmin || ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "ADMIN_OPS", "HELPDESK", "HELP_DESK"].contains(roleUp) {
+            isExecutiveMode = false
+            return
+        }
+        let cleanComp = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let key = "\(cleanComp)_\(user.email.lowercased())"
+        if key == lastCheckedKey || cleanComp.isEmpty || token.isEmpty { return }
+        lastCheckedKey = key
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/companies/\(cleanComp)/boss/approvals") else { return }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        Task {
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  (200...299).contains(resp.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let isExec = (json["isExecutiveMode"] as? Bool) ?? false
+            await MainActor.run { self.isExecutiveMode = isExec }
+        }
+    }
+}
+
+private struct IosExecApprovalItem: Identifiable {
+    let id: String
+    let kind: String
+    let title: String
+    let subtitle: String
+    let requesterName: String
+    let unitOrTeam: String
+    let reason: String
+    let metaText: String
+    let status: String
+    let createdAt: Int64
+    let decidedBy: String
+}
+
+private struct IosExecutiveApprovalView: View {
+    let companyId: String
+    let user: User
+    let token: String
+    let onLogout: () -> Void
+
+    @State private var selectedTab: Int = 0
+    @State private var subTab: Int = 0
+    @State private var loading: Bool = true
+    @State private var pending: [IosExecApprovalItem] = []
+    @State private var history: [IosExecApprovalItem] = []
+    @State private var alertMessage: String? = nil
+    @State private var rejectTarget: IosExecApprovalItem? = nil
+    @State private var rejectReason: String = ""
+    @State private var showRejectPrompt: Bool = false
+
+    private var cleanComp: String {
+        let c = companyId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return c.isEmpty ? "SGCOOP" : c
+    }
+
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            NavigationStack {
+                VStack(spacing: 0) {
+                    Picker("", selection: $subTab) {
+                        Text("⏳ Chờ duyệt (\(pending.count))").tag(0)
+                        Text("📋 Lịch sử (\(history.count))").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding()
+
+                    let items = subTab == 0 ? pending : history
+                    if loading && items.isEmpty {
+                        Spacer()
+                        ProgressView("Đang tải...")
+                        Spacer()
+                    } else if items.isEmpty {
+                        Spacer()
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 44))
+                                .foregroundColor(.green)
+                            Text(subTab == 0 ? "Không có đề xuất nào đang chờ duyệt" : "Chưa có lịch sử phê duyệt")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    } else {
+                        List(items, id: \.id) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.title)
+                                    .font(.subheadline.weight(.bold))
+                                if !item.subtitle.isEmpty {
+                                    Text(item.subtitle)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                }
+                                Text("👤 \(item.requesterName)" + (item.unitOrTeam.isEmpty ? "" : " • 🏢 \(item.unitOrTeam)"))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                if !item.reason.isEmpty {
+                                    Text("Lý do: \(item.reason)")
+                                        .font(.caption)
+                                        .padding(6)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(.secondarySystemBackground))
+                                        .cornerRadius(6)
+                                }
+                                if subTab == 0 {
+                                    HStack(spacing: 10) {
+                                        Button("✅ Phê duyệt") {
+                                            sendDecision(item: item, decision: "APPROVE", reason: "")
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(.green)
+                                        Button("❌ Từ chối") {
+                                            rejectTarget = item
+                                            rejectReason = ""
+                                            showRejectPrompt = true
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .tint(.red)
+                                    }
+                                    .padding(.top, 4)
+                                } else {
+                                    Text(item.status == "APPROVED" ? "✅ Đã duyệt" : "❌ Đã từ chối")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundColor(item.status == "APPROVED" ? .green : .red)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .listStyle(.plain)
+                        .refreshable { loadData() }
+                    }
+                }
+                .navigationTitle("Phê duyệt Trưởng phòng")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(action: loadData) { Image(systemName: "arrow.clockwise") }
+                    }
+                }
+            }
+            .tabItem {
+                Label("Phê duyệt", systemImage: "checkmark.seal.fill")
+            }
+            .badge(pending.count)
+            .tag(0)
+
+            SystemNotificationsView(
+                companyId: cleanComp,
+                idToken: token,
+                userEmail: user.email,
+                userRole: user.role,
+                userDept: user.departmentId,
+                userTeam: user.toNghiepVu,
+                userFullName: user.fullName,
+                isAdmin: false,
+                isHelpDesk: false,
+                isManager: true,
+                companyBannerText: "",
+                companyBannerType: "INFO",
+                isCompanyBannerActive: false,
+                onBack: { selectedTab = 0 }
+            )
+            .tabItem {
+                Label("Thông báo", systemImage: "bell.fill")
+            }
+            .tag(1)
+
+            NavigationStack {
+                List {
+                    Section("Tài khoản Trưởng phòng") {
+                        Text(user.fullName.isEmpty ? user.email : user.fullName).font(.headline)
+                        Text(user.email).font(.subheadline).foregroundColor(.secondary)
+                    }
+                    Section("Thông tin ứng dụng") {
+                        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.54"
+                        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "310"
+                        Text("IT Service & Assets • Saigon Co.op")
+                        Text("Phiên bản: v\(ver) (Build \(build))")
+                        Text("Chế độ: Cổng Phê Duyệt Tối Giản").foregroundColor(.secondary)
+                    }
+                    Section {
+                        Button("Đăng xuất tài khoản", role: .destructive, action: onLogout)
+                    }
+                }
+                .navigationTitle("Thông tin")
+            }
+            .tabItem {
+                Label("Thông tin", systemImage: "info.circle.fill")
+            }
+            .tag(2)
+        }
+        .onAppear { loadData() }
+        .alert("Thông báo", isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
+            Button("Đóng", role: .cancel) {}
+        } message: {
+            Text(alertMessage ?? "")
+        }
+        .alert("Từ chối đề xuất", isPresented: $showRejectPrompt) {
+            TextField("Lý do từ chối (tùy chọn)", text: $rejectReason)
+            Button("Hủy", role: .cancel) {}
+            Button("Xác nhận từ chối", role: .destructive) {
+                if let t = rejectTarget {
+                    sendDecision(item: t, decision: "REJECT", reason: rejectReason)
+                }
+            }
+        }
+    }
+
+    private func loadData() {
+        loading = true
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/companies/\(cleanComp)/boss/approvals") else {
+            loading = false
+            return
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        Task {
+            defer { Task { @MainActor in loading = false } }
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req),
+                  (200...299).contains(resp.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            func parseArr(_ key: String) -> [IosExecApprovalItem] {
+                guard let arr = json[key] as? [[String: Any]] else { return [] }
+                return arr.map { o in
+                    IosExecApprovalItem(
+                        id: "\(o["kind"] as? String ?? "")_\(o["id"] as? String ?? "")",
+                        kind: o["kind"] as? String ?? "",
+                        title: o["title"] as? String ?? "",
+                        subtitle: o["subtitle"] as? String ?? "",
+                        requesterName: o["requesterName"] as? String ?? "",
+                        unitOrTeam: o["unitOrTeam"] as? String ?? "",
+                        reason: o["reason"] as? String ?? "",
+                        metaText: o["metaText"] as? String ?? "",
+                        status: o["status"] as? String ?? "",
+                        createdAt: (o["createdAt"] as? NSNumber)?.int64Value ?? 0,
+                        decidedBy: o["decidedBy"] as? String ?? ""
+                    )
+                }
+            }
+            let p = parseArr("pending")
+            let h = parseArr("history")
+            await MainActor.run {
+                self.pending = p
+                self.history = h
+            }
+        }
+    }
+
+    private func sendDecision(item: IosExecApprovalItem, decision: String, reason: String) {
+        let base = ServerConfig.serverBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let rawId = item.id.replacingOccurrences(of: "\(item.kind)_", with: "")
+        guard let url = URL(string: "\(base)/api/companies/\(cleanComp)/boss/approvals/decision") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "kind": item.kind,
+            "itemId": rawId,
+            "decision": decision,
+            "reason": reason
+        ])
+        Task {
+            guard let (data, resp) = await DatabaseHelper.executeSafeRequest(req) else { return }
+            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let ok = (200...299).contains(resp.statusCode) && ((json["ok"] as? Bool) ?? false)
+            let msg = (json["message"] as? String) ?? (json["error"] as? String) ?? (ok ? "Thành công" : "Lỗi phê duyệt")
+            await MainActor.run {
+                self.alertMessage = msg
+                if ok { loadData() }
+            }
+        }
+    }
+}
+
 public struct MainContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var authViewModel = AuthViewModel()
@@ -281,6 +564,7 @@ public struct MainContainerView: View {
     @StateObject private var sessionVMs = SessionViewModelsHolder()
     @StateObject private var networkMonitor = IosNetworkMonitor()
     @StateObject private var otaUpdateManager = IosOtaUpdateManager()
+    @StateObject private var execModeState = IosExecutiveModeState()
     @ObservedObject private var incomingCallManager = IncomingCallManager.shared
     private var supportViewModel: SupportViewModel { sessionVMs.supportViewModel }
     private var adminViewModel: AdminViewModel { sessionVMs.adminViewModel }
@@ -405,6 +689,17 @@ public struct MainContainerView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(.systemBackground))
+                    } else if execModeState.isExecutiveMode {
+                        IosExecutiveApprovalView(
+                            companyId: compId,
+                            user: user,
+                            token: token,
+                            onLogout: {
+                                incomingCallManager.stopListening()
+                                execModeState.isExecutiveMode = false
+                                authViewModel.logout()
+                            }
+                        )
                     } else {
                         ZStack(alignment: .leading) {
                             // MÀN HÌNH CHÍNH THEO DESTINATION + BOTTOM BAR + FAB
@@ -581,6 +876,7 @@ public struct MainContainerView: View {
                         }
                     }
                     .onAppear {
+                        execModeState.checkIfNeeded(companyId: compId, user: user, token: token)
                         SseRealtimeClient.shared.start(idToken: token)
                         otaUpdateManager.checkForUpdate(companyId: compId, idToken: token, forceCheck: true)
                         incomingCallManager.startListening(user: user, companyId: compId, idToken: token)
