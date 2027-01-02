@@ -3877,7 +3877,7 @@ public class SupportViewModel: ObservableObject {
                 isCoTech: isCoTech
             )
 
-            sendMessage(ticketId: ticketId, text: msg)
+            sendMessage(ticketId: ticketId, text: msg, isSystemMessage: true)
             self.fetchTickets()
             DispatchQueue.main.async { completion?(true) }
         }
@@ -4036,7 +4036,7 @@ public class SupportViewModel: ObservableObject {
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["fields": f])
             _ = await DatabaseHelper.executeSafeRequest(request)
 
-            sendMessage(ticketId: ticketId, text: msg)
+            sendMessage(ticketId: ticketId, text: msg, isSystemMessage: true)
             self.fetchTickets()
             DispatchQueue.main.async { completion?(true) }
         }

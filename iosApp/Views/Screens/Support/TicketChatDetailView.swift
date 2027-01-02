@@ -2770,6 +2770,8 @@ public struct TicketChatDetailView: View {
                t.contains("[Đổi phương án]") ||
                t.contains("đến hiện trường") ||
                t.contains("đến điểm onsite") ||
+               t.localizedCaseInsensitiveContains("đã bắt đầu di chuyển tới điểm hỗ trợ") ||
+               t.localizedCaseInsensitiveContains("đã đến điểm hỗ trợ an toàn") ||
                t.contains("báo cáo đã xử lý xong") ||
                t.contains("KTV báo xong") ||
                t.contains("Chuyên viên báo xong") ||
